@@ -9,11 +9,13 @@ import type { ActionResult } from './products'
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { marketSupports } from '@/lib/market'
 import { saleSettlementSchema } from '@/lib/sale-settlement-validation'
+import { stockUnitKeySchema } from '@/lib/stock'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { getMarketContext } from '@/services/settings'
 
 const optionalText = z.string().trim().max(500).optional()
 const historicalSaleSchema = z.object({
+  deductHistoricalStock: z.boolean().optional(),
   employeeId: z.uuid().nullable().optional(),
   externalReference: z
     .string()
@@ -27,6 +29,7 @@ const historicalSaleSchema = z.object({
     .array(
       z.object({
         productId: z.uuid().optional(),
+        stockUnitKey: stockUnitKeySchema.optional(),
         descriptionEnglish: optionalText,
         descriptionBangla: optionalText,
         descriptionArabic: optionalText,
@@ -75,6 +78,7 @@ export async function recordHistoricalSaleAction(
       },
       {
         entrySource: 'paperBackfill',
+        deductHistoricalStock: parsed.data.deductHistoricalStock,
         externalReference: parsed.data.externalReference,
         generateQr: false,
         issuedAt,
@@ -92,6 +96,7 @@ export async function recordHistoricalSaleAction(
     revalidatePath('/reports/cash')
     revalidatePath('/reports/print')
     revalidatePath('/service-board')
+    revalidatePath('/stock', 'layout')
     return { ok: true, data: { id: invoice.id } }
   } catch (error) {
     return {

@@ -28,7 +28,7 @@ const accountSchema = z.object({
   dueDate: z.iso.date().optional(),
   idempotencyKey: z.uuid(),
   invoiceId: z.uuid().optional(),
-  kind: z.enum(['unpaidInvoice', 'moneyLent', 'supplierCredit', 'borrowedMoney', 'other']),
+  kind: z.enum(['unpaidInvoice', 'moneyLent', 'supplierCredit', 'pastTransaction', 'borrowedMoney', 'other']),
   note: optionalText(500),
   originalAmountMinor: z.number().int().positive().max(99_999_999_999).optional(),
   personId: z.uuid(),
@@ -87,6 +87,9 @@ function revalidateMoney(invoiceId?: string) {
   revalidatePath('/people')
   revalidatePath('/money/owed-to-us')
   revalidatePath('/money/we-owe')
+  revalidatePath('/stock', 'layout')
+  revalidatePath('/expenses')
+  revalidatePath('/expenses/stock-purchases')
   revalidatePath('/service-board')
   revalidatePath('/reports')
   revalidatePath('/reports/cash')

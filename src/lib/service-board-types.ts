@@ -17,6 +17,7 @@ export type ServiceBoardCard = {
   paymentStatus: InvoicePaymentStatus
   productId: string
   quantityMilliunits: number
+  stockUnitName?: string
   remainingMinor: number
   totalMinor: number
   unitPriceMinor: number

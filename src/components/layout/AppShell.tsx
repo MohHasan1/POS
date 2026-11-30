@@ -23,8 +23,8 @@ export function AppShell({
   marketProfile: MarketProfile
 }) {
   return (
-    <div className="min-h-screen bg-muted/30">
-      <header className="no-print sticky top-0 z-40 border-b bg-background">
+    <div className="min-h-screen bg-muted/30 dark:bg-background">
+      <header className="no-print sticky top-0 z-40 border-b bg-background dark:bg-card">
         <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4">
           <Link
             href="/"

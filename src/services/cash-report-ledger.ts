@@ -4,14 +4,14 @@ import type { CashLedger, Invoice } from '@/payload-types'
 import type { CashRequest } from './cash-postings'
 
 export type CashOpeningBalance = Pick<CashLedger, 'effectiveAt' | 'cashMinor' | 'bankMinor'>
-export type PaymentSource = { kind: 'salesReceived'; invoiceId: string } | { kind: 'expensesPaid' | 'moneyPaidToPeople' }
+export type PaymentSource = { kind: 'salesReceived'; invoiceId: string } | { kind: 'expensesPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' }
 type InvoiceVat = Pick<Invoice, 'totalMinor' | 'vatMinor'>
 
 const accounts = ['cashMinor', 'bankMinor'] as const
 const legacyCountKinds = new Set(['outflow', 'transfer', 'reconcile', 'ownerPickup'])
 
 export function usesRecordedBalance(row: CashLedger) {
-  return legacyCountKinds.has(row.kind) && !row.source?.includes(':net:')
+  return legacyCountKinds.has(row.kind) && !row.source?.includes(':net:') && !row.source?.startsWith('stockPurchase:')
 }
 
 export function groupCashMovements(rows: CashLedger[]) {

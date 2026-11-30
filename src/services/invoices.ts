@@ -19,11 +19,14 @@ import type { Invoice, Product } from '@/payload-types'
 
 import { getEmployee } from './employees'
 import { getActiveCommissionRateMap } from './payroll'
+import { activePerson } from './money'
+import { prepareStockMovement, resolveStockUnit, saveStockMovement, stockPerson, withStockTransaction, type StockRequest } from './stock-ledger'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from './settings'
 
 export type FinalizeInvoiceOptions = {
   bankPending?: boolean
   cashAccount?: CashAccount
+  deductHistoricalStock?: boolean
   unpaid?: boolean
   entrySource?: Invoice['entrySource']
   externalReference?: string
@@ -89,17 +92,10 @@ function isUniqueConstraintError(error: unknown): boolean {
 }
 
 async function resolveItem(
-  item: FinalizeInvoiceInput['items'][number],
+  item: FinalizeInvoiceInput['items'][number], product: Product | undefined,
   profile: MarketProfile,
   commissionRates: Map<string, number>,
-  req?: Partial<PayloadRequest>,
 ) {
-  let product: Product | null = null
-  if (item.productId) {
-    const payload = await getPayload({ config })
-    product = await payload.findByID({ collection: 'products', id: item.productId, req })
-  }
-
   const descriptionEnglish = product?.nameEnglish || item.descriptionEnglish?.trim()
   if (!descriptionEnglish) throw new Error('Every invoice item requires an English description.')
   const translations = normalizedTranslations(product?.translations || item.translations, {
@@ -159,6 +155,10 @@ export async function finalizeInvoice(
   options: FinalizeInvoiceOptions = {},
   req?: Partial<PayloadRequest>,
 ): Promise<Invoice> {
+  const postsStock = options.entrySource !== 'paperBackfill' || options.deductHistoricalStock === true
+  if (req?.transactionID == null && postsStock && input.items.some((item) => item.productId)) {
+    return withStockTransaction((transaction) => finalizeInvoice(input, options, transaction))
+  }
   const existing = await findByIdempotencyKey(input.idempotencyKey, req)
   if (existing) return existing
 
@@ -167,7 +167,7 @@ export async function finalizeInvoice(
     throw new Error('This paper reference has already been recorded.')
   }
 
-  const settings = await getShopSettings()
+  const settings = await getShopSettings(req)
   if (!areShopSettingsComplete(settings)) {
     throw new Error('Complete the business information before finalizing an invoice.')
   }
@@ -213,9 +213,38 @@ export async function finalizeInvoice(
   const issuedAt = options.issuedAt ? new Date(options.issuedAt) : new Date()
   if (Number.isNaN(issuedAt.getTime())) throw new Error('Enter a valid sale date.')
   issuedAt.setMilliseconds(0)
-  const items = await Promise.all(
-    input.items.map((item) => resolveItem(item, profile, commissionRates, req)),
-  )
+  const payload = req?.payload ?? await getPayload({ config })
+  const transaction = req?.transactionID == null ? undefined : { payload, transactionID: req.transactionID } satisfies StockRequest
+  const customer = input.customerPersonId ? await activePerson(input.customerPersonId, req) : undefined
+  const items: Invoice['items'] = []
+  const movements: Awaited<ReturnType<typeof prepareStockMovement>>[] = []
+  const postedAt = new Date().toISOString()
+  for (const item of input.items) {
+    const product = item.productId
+      ? await payload.findByID({ collection: 'products', id: item.productId, req, depth: 0 })
+      : undefined
+    const line = await resolveItem(item, product, profile, commissionRates)
+    if (product?.trackStock) {
+      if (!product.active && options.entrySource !== 'paperBackfill') throw new Error('This stocked product is inactive.')
+      if (item.quantityMilliunits % 1_000) throw new Error('Enter a whole quantity for stocked products.')
+      const unit = resolveStockUnit(product, item.stockUnitKey, 'sell')
+      const quantity = item.quantityMilliunits / 1_000
+      const pieces = quantity * unit.pieces
+      const movement = postsStock && transaction
+        ? await prepareStockMovement(transaction, product, -pieces, postedAt, { kind: 'sale', ...stockPerson(customer) })
+        : undefined
+      if (postsStock && !movement) throw new Error('Stock changes require a database transaction.')
+      if (movement) movements.push(movement)
+      const cost = movement?.costMinor ?? Math.round((product.unitCostMinor ?? 0) * pieces)
+      items.push({
+        ...line,
+        cost: { unitCostMinor: Math.round(cost / quantity), totalCostMinor: cost },
+        stock: { unitKey: unit.key, unitName: unit.name, piecesPerUnit: unit.pieces, pieces, posted: postsStock, estimated: Boolean(movement?.estimatedPieces) },
+      })
+    } else {
+      items.push(line)
+    }
+  }
   const totals = calculateInvoiceTotals(items)
   const seller = {
     nameArabic: settings.sellerNameArabic || undefined,
@@ -236,11 +265,11 @@ export async function finalizeInvoice(
         })
       : undefined
 
-  const payload = await getPayload({ config })
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const invoiceNumber = await allocateInvoiceNumber(issuedAt, profile, req)
+    let invoice: Invoice
     try {
-      return await payload.create({
+      invoice = await payload.create({
         collection: 'invoices',
         context: { cashInvoiceUnpaid: options.unpaid },
         data: {
@@ -262,6 +291,8 @@ export async function finalizeInvoice(
           cashAccount: options.unpaid ? null : options.cashAccount,
           bankPending: !options.unpaid && options.cashAccount === 'bank' && options.bankPending === true,
           employee: employee?.id,
+          customerPerson: customer?.id,
+          customerSnapshotName: customer?.name,
           employeeSnapshot: employee ? { name: employee.name } : undefined,
           seller,
           buyer,
@@ -274,12 +305,17 @@ export async function finalizeInvoice(
       })
     } catch (error) {
       const duplicate = await findByIdempotencyKey(input.idempotencyKey, req)
-      if (duplicate) return duplicate
+      if (duplicate && !movements.length) return duplicate
       if (externalReference && (await findByExternalReference(externalReference, req))) {
         throw new Error('This paper reference has already been recorded.')
       }
       if (!isUniqueConstraintError(error) || attempt === 4) throw error
+      continue
     }
+    if (transaction) {
+      for (const movement of movements) await saveStockMovement(transaction, { ...movement, invoice: invoice.id })
+    }
+    return invoice
   }
 
   throw new Error('Unable to allocate a unique invoice number.')

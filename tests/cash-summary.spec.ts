@@ -454,14 +454,17 @@ describe('cash tracking with real source records', () => {
     // Even an amount left after closing belongs to the selected day.
     await recordCashMovement({ id: randomUUID(), kind: 'income', date: today, cashMinor: 200, bankMinor: 300, note: '' })
     assert.deepEqual(await getCurrentCashBalances(), { cashMinor: 200, bankMinor: 300 })
-    const { nextDayStart } = getPeriodBounds(market)
+    const { nextDayStart, nextMonthStart } = getPeriodBounds(market)
     const tomorrow = await getCashReport({ period: 'today' }, market, 1, nextDayStart)
     assert.deepEqual(tomorrow.balances?.carried, { cashMinor: 0, bankMinor: 0 })
     assert.deepEqual(tomorrow.balances?.closing, { cashMinor: 0, bankMinor: 0 })
     const month = await getCashReport({ period: 'month' }, market, 1, nextDayStart)
     assert.equal(month.dailyBalanceDate, todayDateInput(market, nextDayStart))
-    assert.deepEqual(month.activity.breakdown.salesReceived, { cashMinor: 10_000, bankMinor: 0 })
+    const sameMonth = nextDayStart < nextMonthStart
+    assert.deepEqual(month.activity.breakdown.salesReceived, { cashMinor: sameMonth ? 10_000 : 0, bankMinor: 0 })
     assert.deepEqual(month.balances?.breakdown.salesReceived, { cashMinor: 0, bankMinor: 0 })
+    const priorMonth = await getCashReport({ period: 'previousMonth' }, market, 1, nextMonthStart)
+    assert.deepEqual(priorMonth.activity.breakdown.salesReceived, { cashMinor: 10_000, bankMinor: 0 })
   })
 
   it('prints a selected date with the closing and every cash movement across pages', async () => {

@@ -262,7 +262,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
                   <TableRow key={row.id}>
                     <TableCell>{date(row.effectiveAt)}</TableCell>
                     <TableCell>
-                      <div>{activityLabels[row.kind]}</div>
+                      <div>{row.stockPurchasePayment ? copy.stockPurchasesPaid : activityLabels[row.kind]}</div>
                       {row.note && <p className="max-w-sm text-xs text-muted-foreground wrap-anywhere whitespace-normal">{row.note}</p>}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">{row.cashMinor ? money(row.cashMinor) : '—'}</TableCell>

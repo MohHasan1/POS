@@ -1,4 +1,5 @@
 import config from '@payload-config'
+import { soldStockQuantity } from '@/lib/stock'
 import { getPayload } from 'payload'
 
 import { dateInBusinessRange, resolveBusinessReportPeriod } from '@/lib/business-report-periods'
@@ -30,12 +31,18 @@ import type {
 
 import { getShopSettings, marketContextFromSettings } from './settings'
 
+type ReportInvoice = Pick<Invoice, 'id' | 'invoiceNumber' | 'issuedAt' | 'employee' | 'employeeSnapshot' |
+  'entrySource' | 'salesChannel' | 'totalMinor' | 'vatMinor'> & {
+  items: Array<Pick<Invoice['items'][number], 'id' | 'product' | 'descriptionEnglish' | 'descriptionArabic' |
+    'descriptionBangla' | 'quantityMilliunits' | 'netMinor' | 'totalMinor' | 'cost' | 'commission' | 'stock'>>
+}
+
 type ReportData = {
   commissionOverrides: EmployeeCommissionOverride[]
   costOverrides: InvoiceCostOverride[]
   employees: Employee[]
   expenses: Expense[]
-  invoices: Invoice[]
+  invoices: ReportInvoice[]
   moneyAccounts?: MoneyAccount[]
   moneyPayments?: MoneyPayment[]
   payrollEntries: EmployeePayrollEntry[]
@@ -93,49 +100,25 @@ function emptySummary(): BusinessReportSummary {
   }
 }
 
-function trendBucket(
-  value: string,
-  granularity: TrendGranularity,
-  market: MarketProfile,
-  displayLocale: string,
-) {
-  const date = new Date(value)
-  const dateInput = toMarketDateInput(date, market)
-  if (granularity === 'hour') {
-    const hour = new Intl.DateTimeFormat('en-GB', {
-      hour: '2-digit',
-      hourCycle: 'h23',
-      timeZone: market.timeZone,
-    }).format(date)
-    return {
-      key: `${dateInput}T${hour}`,
-      label: new Intl.DateTimeFormat(displayLocale, {
-        hour: 'numeric',
-        timeZone: market.timeZone,
-      }).format(date),
-    }
+function trendBucketFormatter(granularity: TrendGranularity, market: MarketProfile, displayLocale: string) {
+  const labelOptions: Record<Exclude<TrendGranularity, 'year'>, Intl.DateTimeFormatOptions> = {
+    hour: { hour: 'numeric' },
+    day: { day: 'numeric', month: 'short' },
+    month: { month: 'short', year: 'numeric' },
   }
-  if (granularity === 'day') {
-    return {
-      key: dateInput,
-      label: new Intl.DateTimeFormat(displayLocale, {
-        day: 'numeric',
-        month: 'short',
-        timeZone: market.timeZone,
-      }).format(date),
-    }
+  const label = granularity === 'year' ? undefined
+    : new Intl.DateTimeFormat(displayLocale, { ...labelOptions[granularity], timeZone: market.timeZone })
+  const hour = granularity === 'hour'
+    ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: market.timeZone })
+    : undefined
+
+  return (value: string) => {
+    const date = new Date(value)
+    const dateInput = toMarketDateInput(date, market)
+    const key = hour ? `${dateInput}T${hour.format(date)}`
+      : dateInput.slice(0, granularity === 'year' ? 4 : granularity === 'month' ? 7 : 10)
+    return { key, label: label?.format(date) ?? key }
   }
-  if (granularity === 'month') {
-    return {
-      key: dateInput.slice(0, 7),
-      label: new Intl.DateTimeFormat(displayLocale, {
-        month: 'short',
-        year: 'numeric',
-        timeZone: market.timeZone,
-      }).format(date),
-    }
-  }
-  return { key: dateInput.slice(0, 4), label: dateInput.slice(0, 4) }
 }
 
 function trendGranularity(
@@ -147,17 +130,20 @@ function trendGranularity(
   if (filter.period === 'month' || filter.period === 'previousMonth') return 'day'
   if (filter.period === 'year' || filter.period === 'previousYear') return 'month'
   if (filter.period === 'all') {
-    const dates = [
-      ...data.invoices.map(({ issuedAt }) => issuedAt),
-      ...data.payrollEntries.map(({ entryDate }) => entryDate),
-      ...data.expenses.flatMap(({ billDate, recordType, status }) =>
-        status === 'confirmed' && recordType !== 'capital' ? [billDate] : [],
-      ),
-    ]
-      .map((value) => new Date(value).getTime())
-      .filter(Number.isFinite)
-    if (dates.length < 2) return 'month'
-    return Math.max(...dates) - Math.min(...dates) <= 730 * 86_400_000 ? 'month' : 'year'
+    let first = Infinity
+    let last = -Infinity
+    function include(value: string) {
+      const time = Date.parse(value)
+      if (!Number.isFinite(time)) return
+      first = Math.min(first, time)
+      last = Math.max(last, time)
+    }
+    for (const { issuedAt } of data.invoices) include(issuedAt)
+    for (const { entryDate } of data.payrollEntries) include(entryDate)
+    for (const { billDate, recordType, status } of data.expenses) {
+      if (status === 'confirmed' && recordType !== 'capital') include(billDate)
+    }
+    return last - first <= 730 * 86_400_000 ? 'month' : 'year'
   }
   const duration =
     range.start && range.end ? new Date(range.end).getTime() - new Date(range.start).getTime() : 0
@@ -220,8 +206,9 @@ function calculatePeriod(
     return created
   }
 
+  const trendBucket = trendBucketFormatter(granularity, market, displayLocale)
   const ensureTrend = (date: string) => {
-    const bucket = trendBucket(date, granularity, market, displayLocale)
+    const bucket = trendBucket(date)
     const existing = trend.get(bucket.key)
     if (existing) return existing
     const created: BusinessTrendPoint = {
@@ -298,7 +285,7 @@ function calculatePeriod(
         productId,
         quantityMilliunits: 0,
       }
-      product.quantityMilliunits += item.quantityMilliunits
+      product.quantityMilliunits += soldStockQuantity(item)
       product.netRevenueMinor += item.netMinor
       product.directCostMinor += knownCost ? totalCost : 0
       product.knownCostRevenueMinor += knownCost ? item.netMinor : 0
@@ -609,24 +596,37 @@ export function buildBusinessReport(
   }
 }
 
-async function allInvoices(): Promise<Invoice[]> {
+async function allInvoices(): Promise<ReportInvoice[]> {
   const payload = await getPayload({ config })
-  const values: Invoice[] = []
-  let page = 1
-  let totalPages = 1
-  do {
-    const result = await payload.find({
+  const values: ReportInvoice[] = []
+  const limit = 500
+  const cutoff = new Date().toISOString()
+  let afterId: string | undefined
+  for (;;) {
+    const { docs } = await payload.find({
       collection: 'invoices',
       depth: 0,
-      limit: 500,
-      page,
-      sort: '-issuedAt',
+      limit,
+      pagination: false,
+      sort: 'id',
+      where: {
+        createdAt: { less_than_equal: cutoff },
+        ...(afterId !== undefined && { id: { greater_than: afterId } }),
+      },
+      select: {
+        invoiceNumber: true, issuedAt: true, employee: true, employeeSnapshot: true, entrySource: true,
+        salesChannel: true, totalMinor: true, vatMinor: true,
+        items: {
+          product: true, descriptionEnglish: true, descriptionArabic: true, descriptionBangla: true,
+          quantityMilliunits: true, netMinor: true, totalMinor: true,
+          cost: { totalCostMinor: true }, commission: { amountMinor: true }, stock: { pieces: true },
+        },
+      },
     })
-    values.push(...result.docs)
-    totalPages = result.totalPages
-    page += 1
-  } while (page <= totalPages)
-  return values
+    values.push(...docs)
+    if (docs.length < limit) return values.sort((a, b) => b.issuedAt.localeCompare(a.issuedAt) || a.id.localeCompare(b.id))
+    afterId = docs[docs.length - 1].id
+  }
 }
 
 export async function getBusinessReport(

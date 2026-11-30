@@ -8,7 +8,7 @@ import {
   SalesPrivacyProvider,
 } from '@/components/dashboard/SalesOverviewSection'
 import { buttonVariants } from '@/components/ui/button'
-import { getAppNavigation } from '@/lib/app-navigation'
+import { DashboardQuickActions } from '@/components/dashboard/DashboardQuickActions'
 import { getBusinessLogo } from '@/lib/business-information'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
@@ -39,11 +39,6 @@ export default async function HomePage() {
   }).format(new Date())
   const shopName = settings.displayName || settings.sellerNameEnglish || dictionary.defaultShopName
   const businessLogo = getBusinessLogo(settings)
-  const availableNavigation = getAppNavigation(dashboard.market)
-  const primaryActions = availableNavigation.filter(({ primary }) => primary)
-  const secondaryActions = availableNavigation.filter((item) =>
-    item.href !== '/' && !item.primary && (!('homeVisible' in item) || item.homeVisible !== false),
-  )
   const periods: Array<{ label: string; metric: SalesPeriodMetric }> = [
     { label: dictionary.todaySales, metric: dashboard.today },
     { label: dictionary.monthSales, metric: dashboard.month },
@@ -82,51 +77,6 @@ export default async function HomePage() {
           </div>
         </div>
       </header>
-
-      <section aria-labelledby="quick-actions-heading" className="space-y-3">
-        <h2 id="quick-actions-heading" className="text-sm font-medium">
-          {dictionary.quickActions}
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2">
-          {primaryActions.map(({ href, homeDescriptionKey, homeLabelKey, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className={cn(
-                'flex min-h-20 items-center gap-3 rounded-lg border p-4 text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2',
-                href === '/service-board'
-                  ? 'border-violet-600 bg-violet-500 hover:bg-violet-600 focus-visible:ring-violet-500 dark:border-violet-300 dark:bg-violet-400 dark:text-violet-950 dark:hover:bg-violet-300'
-                  : 'border-emerald-700 bg-emerald-600 hover:bg-emerald-700 focus-visible:ring-emerald-600 dark:border-emerald-400 dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400',
-              )}
-            >
-              <Icon className="size-6 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold">{dictionary[homeLabelKey]}</span>
-                <span className="mt-0.5 block text-sm text-white/80 dark:text-emerald-950/80">
-                  {dictionary[homeDescriptionKey]}
-                </span>
-              </span>
-              <ArrowRight className="size-5 shrink-0" aria-hidden="true" />
-            </Link>
-          ))}
-        </div>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-8">
-          {secondaryActions.map(({ href, homeLabelKey, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className={cn(
-                'flex min-h-14 items-center gap-2 rounded-lg border bg-background p-3 text-sm font-medium transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                href === '/receipt-vouchers' &&
-                  'border-transparent bg-amber-100 text-amber-950 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-200 dark:hover:bg-amber-900',
-              )}
-            >
-              <Icon className="size-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">{dictionary[homeLabelKey]}</span>
-            </Link>
-          ))}
-        </div>
-      </section>
 
       <SalesOverviewSection
         heading={dictionary.salesDashboard}
@@ -199,60 +149,62 @@ export default async function HomePage() {
             ))}
           </div>
         </div>
-
-        <div className="rounded-lg border bg-background">
-          <div className="border-b px-4 py-3">
-            <h3 className="text-sm font-medium">{dictionary.topServicesThisMonth}</h3>
-          </div>
-          {dashboard.topServices.length > 0 ? (
-            <ol className="divide-y">
-              {dashboard.topServices.map((service, index) => (
-                <li
-                  key={`${service.nameEnglish}:${service.nameArabic}`}
-                  className="grid grid-cols-[auto_1fr_auto] items-center gap-3 px-4 py-3"
-                >
-                  <span className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold">
-                    {index + 1}
-                  </span>
-                  <span className="min-w-0 text-left">
-                    <span className="block truncate text-sm font-medium">
-                      {service.nameEnglish}
-                    </span>
-                    <span
-                      className="block truncate text-left text-xs text-muted-foreground"
-                      dir={dashboard.secondaryLanguage === 'ar' ? 'rtl' : 'ltr'}
-                    >
-                      {localizedName(
-                        normalizedTranslations(undefined, {
-                          ar: service.nameArabic,
-                          bn: service.nameBangla,
-                        }),
-                        dashboard.secondaryLanguage,
-                      )}
-                    </span>
-                  </span>
-                  <span className="text-right text-sm tabular-nums">
-                    <span className="block font-medium">
-                      <SalesOverviewValue>
-                        {formatMoney(service.revenueMinor, dashboard.market, dateLocale)}
-                      </SalesOverviewValue>
-                    </span>
-                    <span className="block text-xs text-muted-foreground">
-                      <SalesOverviewValue>
-                        {`×${formatQuantity(service.quantityMilliunits, dateLocale)}`}
-                      </SalesOverviewValue>
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className="p-8 text-center text-sm text-muted-foreground">
-              {dictionary.noSalesData}
-            </p>
-          )}
-        </div>
       </SalesOverviewSection>
+
+      <DashboardQuickActions dictionary={dictionary} market={dashboard.market} />
+
+      <section aria-labelledby="top-products-heading" className="rounded-lg border bg-background">
+        <div className="border-b px-4 py-3">
+          <h2 id="top-products-heading" className="text-sm font-medium">{dictionary.topServicesThisMonth}</h2>
+        </div>
+        {dashboard.topServices.length > 0 ? (
+          <ol className="divide-y">
+            {dashboard.topServices.map((service, index) => (
+              <li
+                key={`${service.nameEnglish}:${service.nameArabic}`}
+                className="grid grid-cols-[auto_1fr_auto] items-center gap-3 px-4 py-3"
+              >
+                <span className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold">
+                  {index + 1}
+                </span>
+                <span className="min-w-0 text-left">
+                  <span className="block truncate text-sm font-medium">
+                    {service.nameEnglish}
+                  </span>
+                  <span
+                    className="block truncate text-left text-xs text-muted-foreground"
+                    dir={dashboard.secondaryLanguage === 'ar' ? 'rtl' : 'ltr'}
+                  >
+                    {localizedName(
+                      normalizedTranslations(undefined, {
+                        ar: service.nameArabic,
+                        bn: service.nameBangla,
+                      }),
+                      dashboard.secondaryLanguage,
+                    )}
+                  </span>
+                </span>
+                <span className="text-right text-sm tabular-nums">
+                  <span className="block font-medium">
+                    <SalesOverviewValue>
+                      {formatMoney(service.revenueMinor, dashboard.market, dateLocale)}
+                    </SalesOverviewValue>
+                  </span>
+                  <span className="block text-xs text-muted-foreground">
+                    <SalesOverviewValue>
+                      {`×${formatQuantity(service.quantityMilliunits, dateLocale)}`}
+                    </SalesOverviewValue>
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="p-8 text-center text-sm text-muted-foreground">
+            {dictionary.noSalesData}
+          </p>
+        )}
+      </section>
 
       {recentInvoices.length > 0 && (
         <section aria-labelledby="recent-invoices-heading" className="space-y-3">

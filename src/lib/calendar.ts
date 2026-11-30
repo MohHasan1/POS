@@ -9,17 +9,24 @@ export type PeriodBounds = {
   yearStart: Date
 }
 
+const zonedPartFormatters = new Map<string, Intl.DateTimeFormat>()
+
 function zonedParts(value: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    day: '2-digit',
-    hour: '2-digit',
-    hourCycle: 'h23',
-    minute: '2-digit',
-    month: '2-digit',
-    second: '2-digit',
-    timeZone,
-    year: 'numeric',
-  }).formatToParts(value)
+  let formatter = zonedPartFormatters.get(timeZone)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      day: '2-digit',
+      hour: '2-digit',
+      hourCycle: 'h23',
+      minute: '2-digit',
+      month: '2-digit',
+      second: '2-digit',
+      timeZone,
+      year: 'numeric',
+    })
+    zonedPartFormatters.set(timeZone, formatter)
+  }
+  const parts = formatter.formatToParts(value)
   const record = Object.fromEntries(parts.map((part) => [part.type, part.value]))
   return {
     day: Number(record.day),

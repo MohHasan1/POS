@@ -1,12 +1,13 @@
 'use client'
 
 import { ContactRound, Mail, MapPin, Pencil, Plus, Search } from 'lucide-react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useMemo, useState, useTransition } from 'react'
 
 import { createMoneyPersonAction, updateMoneyPersonAction } from '@/actions/money'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -220,6 +221,9 @@ export function PeoplePageClient({
                 </TableCell>
                 <TableCell>
                   <div className="flex justify-end gap-1">
+                    <Link href={`/stock/history?person=${person.id}`} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
+                      {dictionary.stock.history}
+                    </Link>
                     <Button
                       type="button"
                       size="icon-sm"

@@ -1,5 +1,5 @@
 import config from '@payload-config'
-import { getPayload } from 'payload'
+import { getPayload, type PayloadRequest } from 'payload'
 
 import type { ShopSetting } from '@/payload-types'
 import {
@@ -51,9 +51,9 @@ export type MarketContext = {
   secondaryLanguage: SecondaryLanguage
 }
 
-export async function getShopSettings(): Promise<ShopSetting> {
-  const payload = await getPayload({ config })
-  return payload.findGlobal({ slug: 'shop-settings', depth: 1 })
+export async function getShopSettings(req?: Partial<PayloadRequest>): Promise<ShopSetting> {
+  const payload = req?.payload ?? await getPayload({ config })
+  return payload.findGlobal({ slug: 'shop-settings', depth: req ? 0 : 1, req })
 }
 
 export function lockScreenIdentity(
@@ -123,17 +123,19 @@ export async function getMarketContext(): Promise<MarketContext> {
 
 export async function isCountryLocked(): Promise<boolean> {
   const payload = await getPayload({ config })
-  const [invoices, vouchers, payrollEntries, expenses, moneyAccounts, cashLedger] = await Promise.all([
+  const [invoices, vouchers, payrollEntries, expenses, moneyAccounts, cashLedger, purchases, stock] = await Promise.all([
     payload.count({ collection: 'invoices' }),
     payload.count({ collection: 'receipt-vouchers' }),
     payload.count({ collection: 'employee-payroll-entries' }),
     payload.count({ collection: 'expenses', where: { status: { equals: 'confirmed' } } }),
     payload.count({ collection: 'money-accounts', where: { status: { equals: 'confirmed' } } }),
     payload.count({ collection: 'cash-ledger' }),
+    payload.count({ collection: 'stock-purchases' }),
+    payload.count({ collection: 'stock-movements' }),
   ])
   return invoices.totalDocs > 0 || vouchers.totalDocs > 0 ||
     payrollEntries.totalDocs > 0 || expenses.totalDocs > 0 || moneyAccounts.totalDocs > 0 ||
-    cashLedger.totalDocs > 0
+    cashLedger.totalDocs > 0 || purchases.totalDocs > 0 || stock.totalDocs > 0
 }
 
 export function areShopSettingsComplete(settings: Partial<ShopSetting>): boolean {

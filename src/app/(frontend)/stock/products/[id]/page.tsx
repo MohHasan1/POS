@@ -1,0 +1,85 @@
+import Link from 'next/link'
+import { notFound } from 'next/navigation'
+
+import { ProductEditorDialog } from '@/components/products/ProductEditorDialog'
+import { StockCountDialog } from '@/components/stock/StockCountDialog'
+import { StockHistoryTable } from '@/components/stock/StockHistoryTable'
+import { StockPagination } from '@/components/stock/StockNavigation'
+import { StockSettingsForm } from '@/components/stock/StockSettingsForm'
+import { StockUnitEquivalents } from '@/components/stock/StockUnitEquivalents'
+import { Badge } from '@/components/ui/badge'
+import { buttonVariants } from '@/components/ui/button'
+import { getDictionary } from '@/lib/localization'
+import { marketLocale } from '@/lib/market'
+import { requirePosAccess } from '@/lib/require-pos-access'
+import { stockRestockHref } from '@/lib/stock'
+import { stockHref, stockQuery } from '@/lib/stock-query'
+import { getShopSettings, marketContextFromSettings } from '@/services/settings'
+import { getStockHistory, getStockProduct } from '@/services/stock'
+
+export default async function StockProductPage({ params, searchParams }: {
+  params: Promise<{ id: string }>; searchParams: Promise<{ page?: string }>
+}) {
+  const { id } = await params
+  const query = await searchParams
+  const path = `/stock/products/${id}`
+  await requirePosAccess(path, query)
+  const { page } = stockQuery(query)
+  const [product, { dictionary, locale }, settings, history] = await Promise.all([
+    getStockProduct(id), getDictionary(), getShopSettings(), getStockHistory({ product: id, page }),
+  ])
+  if (!product) notFound()
+  const { profile, secondaryLanguage, autoTranslateProducts } = marketContextFromSettings(settings)
+  const numberLocale = marketLocale(profile, locale)
+  const copy = dictionary.stock
+  return (
+    <div className="space-y-5">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight">{product.nameEnglish}</h1>
+            <Badge variant="secondary">{product.trackStock ? copy.tracked : copy.service}</Badge>
+          </div>
+          {product.sku && <p className="text-sm text-muted-foreground">SKU · {product.sku}</p>}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/products" className={buttonVariants({ variant: 'outline', size: 'sm' })}>{dictionary.products}</Link>
+          <Link href="/stock" className={buttonVariants({ variant: 'outline', size: 'sm' })}>{copy.title}</Link>
+          <Link href={`/products/${encodeURIComponent(id)}`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+            {dictionary.productDetails.stats}
+          </Link>
+          <ProductEditorDialog
+            showTrigger
+            product={product}
+            dictionary={dictionary}
+            market={profile}
+            secondaryLanguage={secondaryLanguage}
+            autoTranslateProducts={autoTranslateProducts}
+            defaultPriceIncludesVat={settings.defaultPriceIncludesVat ?? false}
+          />
+          {product.trackStock && product.active && (
+            <>
+              <StockCountDialog dictionary={dictionary} market={profile} product={product} />
+              <Link href={stockRestockHref(product.id)} className={buttonVariants({ variant: 'success', size: 'sm' })}>{copy.restock}</Link>
+            </>
+          )}
+        </div>
+      </header>
+      {product.trackStock && (
+        <section className="w-fit rounded-xl bg-card px-4 py-3 shadow-sm">
+          <p className="text-sm text-muted-foreground">{copy.onHand} ({copy.pieces})</p>
+          <p className="text-xl font-semibold tabular-nums">
+            {new Intl.NumberFormat(numberLocale).format(product.stockOnHand ?? 0)}
+          </p>
+          <StockUnitEquivalents product={product} dictionary={dictionary} locale={numberLocale} />
+        </section>
+      )}
+      <StockSettingsForm dictionary={dictionary} market={profile} product={product} />
+      {product.trackStock && <section className="space-y-3">
+        <h2 className="text-lg font-semibold">{copy.history}</h2>
+        <StockHistoryTable dictionary={dictionary} market={profile} rows={history.docs} />
+        <StockPagination dictionary={dictionary} page={page} total={history.totalPages} href={(value) => stockHref(path, { page: value })} />
+      </section>}
+    </div>
+  )
+}

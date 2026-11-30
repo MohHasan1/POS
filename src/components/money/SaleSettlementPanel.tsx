@@ -85,6 +85,7 @@ export function SaleSettlementPanel({
   onPersonSelected,
   paidAmountLabel,
   people,
+  showOptionalPerson,
   today,
   totalMinor,
   value,
@@ -97,6 +98,7 @@ export function SaleSettlementPanel({
   onPersonSelected?: (person: MoneyPerson) => void
   paidAmountLabel?: string
   people: MoneyPerson[]
+  showOptionalPerson?: boolean
   today: string
   totalMinor: number
   value: SaleSettlementDraft
@@ -110,18 +112,23 @@ export function SaleSettlementPanel({
         <Checkbox checked={value.enabled} onCheckedChange={(checked) => onChange({ ...value, enabled: checked === true })} />
         <span><span className="block text-sm font-medium">{dictionary.notFullyPaid}</span><span className="block text-xs text-muted-foreground">{dictionary.notFullyPaidDescription}</span></span>
       </label>
-      {value.enabled && (
-        <div className="grid gap-3 border-t border-amber-200/70 pt-3 sm:grid-cols-2 dark:border-amber-900/60">
+      {(value.enabled || showOptionalPerson) && (
           <MoneyPersonSelector
             dictionary={dictionary}
             idPrefix={idPrefix}
+            label={showOptionalPerson ? dictionary.stock.customer : undefined}
+            optional={!value.enabled}
             people={people}
             value={value.personId}
+            onClear={!value.enabled ? () => onChange({ ...value, personId: '' }) : undefined}
             onValueChange={(person) => {
               onChange({ ...value, personId: person.id })
               onPersonSelected?.(person)
             }}
           />
+      )}
+      {value.enabled && (
+        <div className="grid gap-3 border-t border-amber-200/70 pt-3 sm:grid-cols-2 dark:border-amber-900/60">
           <div className="space-y-1.5">
             <Label htmlFor={`${idPrefix}-paid-now`}>{paidAmountLabel ?? dictionary.paidNowOptional}</Label>
             <Input id={`${idPrefix}-paid-now`} inputMode="decimal" value={value.paidNow} placeholder="0" onChange={(event) => onChange({ ...value, paidNow: event.target.value })} />

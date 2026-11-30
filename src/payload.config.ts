@@ -22,6 +22,7 @@ import { MoneyPeople } from './collections/MoneyPeople'
 import { PosSecurity, PosSessions } from './collections/PosAccess'
 import { Products } from './collections/Products'
 import { ReceiptVouchers } from './collections/ReceiptVouchers'
+import { StockMovements, StockPurchases } from './collections/Stock'
 import { Supplies, SupplyPurchases, SupplyUsages } from './collections/Supplies'
 import { Users } from './collections/Users'
 import { ShopSettings } from './globals/ShopSettings'
@@ -71,6 +72,8 @@ export default buildConfig({
     MoneyPeople,
     MoneyAccounts,
     MoneyPayments,
+    StockPurchases,
+    StockMovements,
     PosSecurity,
     PosSessions,
     InvoiceCostOverrides,

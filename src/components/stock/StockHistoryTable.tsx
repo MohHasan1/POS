@@ -1,0 +1,55 @@
+import Link from 'next/link'
+
+import { Badge } from '@/components/ui/badge'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { formatMarketDateTime } from '@/lib/calendar'
+import type { Dictionary } from '@/lib/localization'
+import type { MarketProfile } from '@/lib/market'
+import { formatMoney } from '@/lib/money'
+import type { StockMovement } from '@/payload-types'
+
+export function StockHistoryTable({ dictionary, market, rows, showProduct }: {
+  dictionary: Dictionary; market: MarketProfile; rows: StockMovement[]; showProduct?: boolean
+}) {
+  const copy = dictionary.stock
+  if (!rows.length) return <p className="rounded-lg bg-muted/30 p-5 text-sm text-muted-foreground">{copy.noHistory}</p>
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>{dictionary.date}</TableHead>{showProduct && <TableHead>{dictionary.products}</TableHead>}
+          <TableHead>{dictionary.type}</TableHead><TableHead>{dictionary.person}</TableHead>
+          <TableHead className="text-right">{copy.change}</TableHead><TableHead className="text-right">{copy.balance}</TableHead>
+          <TableHead className="text-right">{copy.shopCost}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {rows.map((row) => (
+          <TableRow key={row.id}>
+            <TableCell>{formatMarketDateTime(row.postedAt, market, market.locale)}</TableCell>
+            {showProduct && <TableCell>
+              {typeof row.product === 'string' ? '—' : <Link className="font-medium hover:underline" href={`/stock/products/${row.product.id}`}>{row.product.nameEnglish}</Link>}
+            </TableCell>}
+            <TableCell>
+              <p className="font-medium">{copy[row.kind]}</p>
+              {row.invoice && <Link className="text-xs text-primary hover:underline" href={`/invoices/${typeof row.invoice === 'string' ? row.invoice : row.invoice.id}`}>
+                {typeof row.invoice === 'string' ? dictionary.invoices : row.invoice.invoiceNumber}
+              </Link>}
+              {row.purchase && <Link className="text-xs text-primary hover:underline" href={`/stock/purchases/${typeof row.purchase === 'string' ? row.purchase : row.purchase.id}`}>
+                {typeof row.purchase === 'string' ? copy.purchase : row.purchase.number}
+              </Link>}
+              {row.note && <p className="max-w-48 truncate text-xs text-muted-foreground" title={row.note}>{row.note}</p>}
+            </TableCell>
+            <TableCell>{row.personName || '—'}</TableCell>
+            <TableCell className="text-right tabular-nums">{row.quantityPieces > 0 ? '+' : ''}{row.quantityPieces}</TableCell>
+            <TableCell className="text-right tabular-nums">{row.balancePieces}</TableCell>
+            <TableCell className="text-right tabular-nums">
+              {formatMoney(row.costMinor, market)}
+              {!!row.estimatedPieces && <Badge variant="outline" className="ml-2">{copy.estimated}</Badge>}
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  )
+}

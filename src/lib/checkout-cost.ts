@@ -1,0 +1,63 @@
+import { proportionalStockCost } from './stock'
+
+type CostLot = { remainingPieces: number; remainingCostMinor: number }
+
+export type CheckoutStockCosts = Record<string, {
+  lots: CostLot[]
+  fallback: { pieces: number; costMinor: number } | null
+}>
+
+type CostPosition = { index: number; remainder?: CostLot }
+type StockCost = CheckoutStockCosts[string]
+
+export type CheckoutCost = {
+  amountMinor: number
+  source: 'stock' | 'estimated' | 'configured'
+}
+
+export function estimateStockCost(stock: StockCost, pieces: number, position: CostPosition = { index: 0 }): CheckoutCost | undefined {
+  let cost = 0
+  let remaining = pieces
+  while (remaining > 0) {
+    const lot = position.remainder ?? stock.lots[position.index]
+    if (!lot) break
+    const used = Math.min(remaining, lot.remainingPieces)
+    const usedCost = proportionalStockCost(lot.remainingCostMinor, used, lot.remainingPieces)
+    cost += usedCost
+    remaining -= used
+    if (used === lot.remainingPieces) {
+      position.index++
+      position.remainder = undefined
+    } else {
+      position.remainder = { remainingPieces: lot.remainingPieces - used, remainingCostMinor: lot.remainingCostMinor - usedCost }
+    }
+  }
+  if (!remaining) return { amountMinor: cost, source: 'stock' }
+  if (!stock.fallback) return undefined
+  return {
+    amountMinor: cost + proportionalStockCost(stock.fallback.costMinor, remaining, stock.fallback.pieces),
+    source: 'estimated',
+  }
+}
+
+export function configuredCheckoutCost(unitCostMinor?: number | null, quantityMilliunits = 1_000): CheckoutCost | undefined {
+  return unitCostMinor ? { amountMinor: Math.round(unitCostMinor * quantityMilliunits / 1_000), source: 'configured' } : undefined
+}
+
+export function estimateCartCosts(stock: CheckoutStockCosts, lines: readonly {
+  productId?: string
+  quantityMilliunits: number
+  piecesPerUnit?: number
+  unitCostMinor?: number | null
+}[]) {
+  const positions = new Map<string, CostPosition>()
+  return lines.map(({ productId, quantityMilliunits, piecesPerUnit, unitCostMinor }) => {
+    const inventory = productId ? stock[productId] : undefined
+    if (inventory && productId && piecesPerUnit) {
+      const position = positions.get(productId) ?? { index: 0 }
+      positions.set(productId, position)
+      return estimateStockCost(inventory, quantityMilliunits / 1_000 * piecesPerUnit, position)
+    }
+    return configuredCheckoutCost(unitCostMinor, quantityMilliunits)
+  })
+}

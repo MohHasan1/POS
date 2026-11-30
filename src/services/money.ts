@@ -3,6 +3,7 @@ import { getPayload, type PayloadRequest } from 'payload'
 
 import { dateInputToISOString, getPeriodBounds, todayDateInput, toMarketDateInput } from '@/lib/calendar'
 import { getDocumentMarket } from '@/lib/market'
+import { moneyKinds, moneyRelationId as relationshipId, summarizeMoneyAccounts, supportsPayableProducts } from '@/lib/money-accounts'
 import type {
   MoneyAccountInput,
   MoneyAccountUpdateInput,
@@ -12,30 +13,25 @@ import type {
   MoneyInvoiceOption,
   InvoicePaymentSummary,
   MoneyPaymentInput,
-  MoneyPersonBalance,
 } from '@/lib/money-types'
 import type { Invoice, MoneyAccount, MoneyPayment, MoneyPerson, Product } from '@/payload-types'
 
 import { createIssuedReceiptVoucher, voidReceiptVoucher } from './receipt-vouchers'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from './settings'
 
-function relationshipId(value: { id: string } | null | string | undefined): string | undefined {
-  return typeof value === 'string' ? value : value?.id
-}
-
 function optional(value: string | null | undefined) {
   return value?.trim() || undefined
 }
 
-async function activePerson(id: string, req?: Partial<PayloadRequest>): Promise<MoneyPerson> {
+export async function activePerson(id: string, req?: Partial<PayloadRequest>): Promise<MoneyPerson> {
   const payload = await getPayload({ config })
-  const person = await payload.findByID({ collection: 'money-people', id, req })
-  if (!person.active) throw new Error('Choose an active person.')
+  const person = await payload.findByID({ collection: 'money-people', id, req, depth: 0, disableErrors: true })
+  if (!person?.active) throw new Error('Choose an active person.')
   return person
 }
 
-async function currentMarket() {
-  const settings = await getShopSettings()
+async function currentMarket(req?: Partial<PayloadRequest>) {
+  const settings = await getShopSettings(req)
   if (!areShopSettingsComplete(settings)) {
     throw new Error('Complete business setup before recording money owed.')
   }
@@ -101,9 +97,7 @@ export async function updateMoneyPerson(
 }
 
 function allowedKind(direction: MoneyDirection, kind: MoneyAccount['kind']) {
-  return direction === 'owedToUs'
-    ? kind === 'unpaidInvoice' || kind === 'moneyLent' || kind === 'other'
-    : kind === 'supplierCredit' || kind === 'borrowedMoney' || kind === 'other'
+  return moneyKinds[direction].some((option) => option === kind)
 }
 
 function productRowsTotal(products: { quantityMilliunits: number; unitPriceMinor?: number | null }[]) {
@@ -182,13 +176,24 @@ function validateDates(recordDate: string, dueDate: string | undefined, profile:
 
 async function createAccountData(input: MoneyAccountInput, req?: Partial<PayloadRequest>) {
   if (!allowedKind(input.direction, input.kind)) throw new Error('Choose a valid record type.')
-  const profile = await currentMarket()
+  const profile = await currentMarket(req)
   const person = await activePerson(input.personId, req)
   let invoiceId: string | undefined
   let originalAmountMinor = input.originalAmountMinor
   let recordDate = input.recordDate
 
   const payload = await getPayload({ config })
+  if (input.stockPurchaseId) {
+    if (input.direction !== 'weOwe' || input.kind !== 'supplierCredit' || input.invoiceId) {
+      throw new Error('Only supplier credit can link a stock purchase.')
+    }
+    const purchase = await payload.findByID({ collection: 'stock-purchases', id: input.stockPurchaseId, req, depth: 0 })
+    if (relationshipId(purchase.supplier) !== input.personId || purchase.directPaymentAccount) {
+      throw new Error('The supplier does not match the purchase.')
+    }
+    originalAmountMinor = purchase.totalMinor
+    recordDate = toMarketDateInput(purchase.postedAt, profile)
+  }
   if (input.invoiceId) {
     if (input.direction !== 'owedToUs' || input.kind !== 'unpaidInvoice') {
       throw new Error('Only an unpaid-invoice record can link an invoice.')
@@ -206,7 +211,7 @@ async function createAccountData(input: MoneyAccountInput, req?: Partial<Payload
     recordDate = toMarketDateInput(invoice.issuedAt, profile)
   }
   const products =
-    input.direction === 'weOwe' && input.kind === 'supplierCredit'
+    !input.stockPurchaseId && supportsPayableProducts(input.direction, input.kind)
       ? await resolveProducts(input.products, req)
       : []
   if (products.length) originalAmountMinor = productRowsTotal(products)
@@ -223,6 +228,7 @@ async function createAccountData(input: MoneyAccountInput, req?: Partial<Payload
     dueDate: dueISO,
     idempotencyKey: input.idempotencyKey,
     invoice: invoiceId,
+    stockPurchase: input.stockPurchaseId,
     kind: input.kind,
     note: optional(input.note),
     originalAmountMinor: originalAmountMinor!,
@@ -286,6 +292,7 @@ export async function updateMoneyAccount(
   const payload = await getPayload({ config })
   const current = await payload.findByID({ collection: 'money-accounts', id })
   if (current.status !== 'confirmed') throw new Error('A voided record cannot be edited.')
+  if (current.stockPurchase) throw new Error('This balance comes from a posted stock purchase.')
   const currentPersonId = relationshipId(current.person)
   const person = input.personId === currentPersonId ? null : await activePerson(input.personId)
   const profile = getDocumentMarket(current)
@@ -297,7 +304,7 @@ export async function updateMoneyAccount(
   const paidMinor = payments.reduce((sum, payment) => sum + payment.amountMinor, 0)
   if (!allowedKind(current.direction, input.kind)) throw new Error('Choose a valid record type.')
   const products =
-    current.direction === 'weOwe' && input.kind === 'supplierCredit'
+    supportsPayableProducts(current.direction, input.kind)
       ? await resolveProducts(
           input.products,
           undefined,
@@ -340,6 +347,7 @@ export async function voidMoneyAccount(id: string, reason: string): Promise<Mone
   const payload = await getPayload({ config })
   const account = await payload.findByID({ collection: 'money-accounts', id })
   if (account.status !== 'confirmed') throw new Error('This record is already voided.')
+  if (account.stockPurchase) throw new Error('A posted stock purchase balance cannot be voided.')
   if ((await confirmedPayments(id)).length) {
     throw new Error('Void the record payments before voiding this record.')
   }
@@ -425,6 +433,9 @@ export async function createMoneyPaymentInTransaction(
   const payload = await getPayload({ config })
   const account = await payload.findByID({ collection: 'money-accounts', id: input.accountId, req })
   if (account.status !== 'confirmed') throw new Error('Payments cannot be added to a voided record.')
+  if (account.stockPurchase && input.paymentMethod !== 'cash' && input.paymentMethod !== 'bank_transfer') {
+    throw new Error('Choose Cash or Bank for this stock purchase payment.')
+  }
   const profile = getDocumentMarket(account)
   dateInputToISOString(input.paymentDate, profile)
   if (input.paymentDate < todayDateInput(profile, new Date(account.recordDate))) {
@@ -569,33 +580,11 @@ export async function getMoneyDashboard(direction: MoneyDirection): Promise<Mone
     currentMarket(),
   ])
   const accounts = buildViews(accountResult.docs, paymentResult.docs)
-  const confirmed = accounts.filter(({ account }) => account.status === 'confirmed')
-  const personMap = new Map<string, MoneyPersonBalance>()
-  for (const view of confirmed) {
-    const person = typeof view.account.person === 'string'
-      ? people.find(({ id }) => id === view.account.person)
-      : view.account.person
-    if (!person) continue
-    const current = personMap.get(person.id) || { openRecords: 0, person, remainingMinor: 0 }
-    current.remainingMinor += view.remainingMinor
-    if (view.remainingMinor > 0) current.openRecords += 1
-    personMap.set(person.id, current)
-  }
   return {
     accounts,
     market: profile,
     people,
-    personBalances: [...personMap.values()]
-      .filter(({ remainingMinor }) => remainingMinor > 0)
-      .sort((a, b) => b.remainingMinor - a.remainingMinor || a.person.name.localeCompare(b.person.name)),
-    summary: {
-      openRecords: confirmed.filter(({ remainingMinor }) => remainingMinor > 0).length,
-      overdueMinor: confirmed
-        .filter(({ derivedStatus }) => derivedStatus === 'overdue')
-        .reduce((sum, view) => sum + view.remainingMinor, 0),
-      paidMinor: confirmed.reduce((sum, view) => sum + view.paidMinor, 0),
-      remainingMinor: confirmed.reduce((sum, view) => sum + view.remainingMinor, 0),
-    },
+    summary: summarizeMoneyAccounts(accounts),
   }
 }
 

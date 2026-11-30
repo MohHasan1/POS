@@ -15,12 +15,18 @@ import type { MoneyPerson } from '@/payload-types'
 export function MoneyPersonSelector({
   dictionary,
   idPrefix,
+  label,
+  optional,
+  onClear,
   onValueChange,
   people,
   value,
 }: {
   dictionary: Dictionary
   idPrefix: string
+  label?: string
+  optional?: boolean
+  onClear?: () => void
   onValueChange: (person: MoneyPerson) => void
   people: MoneyPerson[]
   value: string
@@ -38,6 +44,7 @@ export function MoneyPersonSelector({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
+    event.stopPropagation()
     const form = event.currentTarget
     const formData = new FormData(form)
     const name = String(formData.get('name') || '')
@@ -66,7 +73,7 @@ export function MoneyPersonSelector({
 
   return (
     <div className="space-y-1.5 sm:col-span-2">
-      <Label htmlFor={`${idPrefix}-person`}>{dictionary.person} <span className="text-destructive">*</span></Label>
+      <Label htmlFor={`${idPrefix}-person`}>{label ?? dictionary.person}{!optional && <span className="text-destructive">*</span>}</Label>
       <div className="flex gap-2">
         <Combobox
           items={availablePeople}
@@ -78,7 +85,7 @@ export function MoneyPersonSelector({
               .filter(Boolean)
               .some((item) => item!.toLocaleLowerCase().includes(normalized))
           }}
-          onValueChange={(person: MoneyPerson | null) => person && onValueChange(person)}
+          onValueChange={(person: MoneyPerson | null) => person ? onValueChange(person) : onClear?.()}
         >
           <ComboboxInputGroup className="min-w-0 flex-1 bg-background">
             <ComboboxInput id={`${idPrefix}-person`} placeholder={dictionary.selectPerson} />
@@ -95,6 +102,7 @@ export function MoneyPersonSelector({
         <Button type="button" variant="outline" onClick={() => setDialogOpen(true)}>
           <Plus /> <span className="hidden sm:inline">{dictionary.create}</span>
         </Button>
+        {optional && value && onClear && <Button type="button" variant="ghost" onClick={onClear}>{dictionary.remove}</Button>}
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

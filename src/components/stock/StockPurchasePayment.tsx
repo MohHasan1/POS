@@ -1,0 +1,54 @@
+'use client'
+
+import { CashAccountSelector } from '@/components/cash/CashAccountSelector'
+import { MoneyPersonSelector } from '@/components/money/MoneyPersonSelector'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import type { CashAccount } from '@/lib/cash'
+import type { Dictionary } from '@/lib/localization'
+import type { MoneyPerson } from '@/payload-types'
+
+const paymentModes = [{ key: 'paid', label: 'paidFull' }, { key: 'partial', label: 'partiallyPaid' }, { key: 'later', label: 'payLater' }] as const
+export type PurchasePaymentMode = (typeof paymentModes)[number]['key']
+
+export function StockPurchasePayment({ account, dictionary, mode, onAccountChange, onModeChange, people, supplierId, onSupplierChange, total, today }: {
+  account: CashAccount; dictionary: Dictionary; mode: PurchasePaymentMode | null; onAccountChange: (value: CashAccount) => void
+  onModeChange: (value: PurchasePaymentMode | null) => void; people: MoneyPerson[]; supplierId: string
+  onSupplierChange: (id: string) => void; total: number; today: string
+}) {
+  const copy = dictionary.stock
+  const due = mode === 'partial' || mode === 'later'
+  const paying = (mode === 'paid' && total > 0) || mode === 'partial'
+  return (
+    <section className="grid gap-4 rounded-xl bg-card p-4 shadow-sm sm:grid-cols-2">
+      <div className="space-y-1.5">
+        <Label htmlFor="purchase-payment-status">{dictionary.paymentStatus}</Label>
+        <Select value={mode} onValueChange={onModeChange}>
+          <SelectTrigger id="purchase-payment-status" className="w-full">
+            <SelectValue>{mode ? copy[paymentModes.find(({ key }) => key === mode)!.label] : copy.selectPayment}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>{paymentModes.map(({ key, label }) => <SelectItem key={key} value={key}>{copy[label]}</SelectItem>)}</SelectContent>
+        </Select>
+      </div>
+      <div className="sm:col-span-2">
+        <MoneyPersonSelector dictionary={dictionary} idPrefix="purchase-supplier" label={copy.supplier}
+          people={people} value={supplierId} optional={!due} onClear={!due ? () => onSupplierChange('') : undefined}
+          onValueChange={(person) => onSupplierChange(person.id)} />
+      </div>
+      {mode === 'partial' && <Label className="grid gap-1.5">{copy.paidNow}<Input name="paid" inputMode="decimal" required /></Label>}
+      {due && <Label className="grid gap-1.5">{dictionary.dueDateOptional}<Input name="dueDate" type="date" min={today} /></Label>}
+      {paying && (
+        <div className="space-y-3 sm:col-span-2">
+          <CashAccountSelector dictionary={dictionary} value={account} onChange={onAccountChange} />
+          {account === 'bank' && supplierId && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Label className="grid gap-1.5">{dictionary.bankName}<Input name="bankName" maxLength={120} required /></Label>
+              <Label className="grid gap-1.5">{dictionary.transactionReference}<Input name="transactionReference" maxLength={120} required /></Label>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}

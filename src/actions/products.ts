@@ -38,7 +38,9 @@ const productSchema = z.object({
   priceIncludesVat: z.boolean(),
 })
 
-export type ProductActionInput = z.input<typeof productSchema>
+const createProductSchema = productSchema.extend({ trackStock: z.boolean().optional() })
+
+export type ProductActionInput = z.input<typeof createProductSchema>
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }
 
 function messageFrom(error: unknown): string {
@@ -49,14 +51,14 @@ export async function createProductAction(
   input: ProductActionInput,
 ): Promise<ActionResult<ProductSummary>> {
   await requirePosAccess()
-  const parsed = productSchema.safeParse(input)
+  const parsed = createProductSchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
 
   try {
     const settings = await getShopSettings()
     if (!settings.countryCode) throw new Error('Choose a country before creating products.')
     const product = await createProduct({
-      ...(parsed.data as ProductInput),
+      ...parsed.data,
       priceIncludesVat:
         settings.countryCode === 'SA' ? (settings.defaultPriceIncludesVat ?? false) : false,
       vatCategory: settings.countryCode === 'SA' ? parsed.data.vatCategory : 'exempt',
@@ -64,6 +66,7 @@ export async function createProductAction(
     revalidatePath('/products')
     revalidatePath('/checkout')
     revalidatePath('/service-board')
+    if (product.trackStock) revalidatePath('/stock', 'layout')
     return { ok: true, data: product }
   } catch (error) {
     return { ok: false, error: messageFrom(error) }

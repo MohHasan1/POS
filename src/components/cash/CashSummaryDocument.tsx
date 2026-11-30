@@ -121,7 +121,7 @@ export function CashSummaryDocument({ cash, closing, dictionary, locale, report 
               {activity.history.map((movement) => (
                 <TableRow key={movement.id} className="professional-report-row border-b border-black/20">
                   <TableCell className="p-1.5 whitespace-nowrap">{date(movement.effectiveAt)}</TableCell>
-                  <TableCell className="p-1.5 font-medium">{movementLabels[movement.kind]}</TableCell>
+                  <TableCell className="p-1.5 font-medium">{movement.stockPurchasePayment ? copy.stockPurchasesPaid : movementLabels[movement.kind]}</TableCell>
                   <TableCell className="p-1.5 wrap-anywhere whitespace-normal">{movement.note}</TableCell>
                   <TableCell className="p-1.5 text-right tabular-nums">{money(movement.cashMinor || null)}</TableCell>
                   <TableCell className="p-1.5 text-right tabular-nums">{money(movement.bankMinor || null)}</TableCell>

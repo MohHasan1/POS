@@ -78,11 +78,12 @@ export function cashSummaryFigures(cash: CashReport, summary: BusinessReportSumm
   const daily = period === 'today' || period === 'yesterday'
   const { activity, balances } = cash
   const withVat = market.taxMode === 'saudiVat'
-  const { expensesPaid, payrollPaid, moneyPaidToPeople } = activity.breakdown
+  const { expensesPaid, payrollPaid, moneyPaidToPeople, stockPurchasesPaid } = activity.breakdown
   const expenseTotal = 0 - expensesPaid.cashMinor - expensesPaid.bankMinor
   const payrollTotal = 0 - payrollPaid.cashMinor - payrollPaid.bankMinor
   const moneyPaidTotal = 0 - moneyPaidToPeople.cashMinor - moneyPaidToPeople.bankMinor
-  const totalPaid = expenseTotal + payrollTotal + moneyPaidTotal
+  const stockPaidTotal = 0 - stockPurchasesPaid.cashMinor - stockPurchasesPaid.bankMinor
+  const totalPaid = expenseTotal + payrollTotal + moneyPaidTotal + stockPaidTotal
   const totalSalesReceived = combinedAmount(activity.breakdown.salesReceived)
   const profitAfterExpenses = daily ? summary.salesContributionMinor - summary.expenseMinor : summary.operatingProfitMinor
   const salesAfterProductCosts = { label: copy.salesAfterProductCosts, value: summary.grossProfitMinor }
@@ -104,6 +105,7 @@ export function cashSummaryFigures(cash: CashReport, summary: BusinessReportSumm
       { label: copy.expensesPaid, value: expenseTotal },
       { label: copy.payrollPaid, value: payrollTotal },
       { label: copy.moneyPaidToPeople, value: moneyPaidTotal },
+      { label: copy.stockPurchasesPaid, value: stockPaidTotal },
       { label: dictionary.totalPaid, value: totalPaid },
     ],
     salesAfterPayments: totalSalesReceived === null ? null : totalSalesReceived - totalPaid,
@@ -141,7 +143,7 @@ export function cashBalanceRows(cash: CashReport, copy: CashLabels): BalanceRow[
       amounts: breakdown.salesReceived,
       signed: true,
     },
-    ...(['otherIn', 'expensesPaid', 'payrollPaid', 'moneyPaidToPeople', 'otherOut', 'transfers', 'adjustments', 'ownerPickup'] as const)
+    ...(['otherIn', 'expensesPaid', 'payrollPaid', 'moneyPaidToPeople', 'stockPurchasesPaid', 'otherOut', 'transfers', 'adjustments', 'ownerPickup'] as const)
       .map((kind) => ({ label: copy[kind], amounts: breakdown[kind], signed: true })),
     { label: balances ? copy.total : copy.netActivity, amounts, total: true },
   ]

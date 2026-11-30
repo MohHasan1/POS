@@ -97,6 +97,12 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
           <p className="mt-1 font-semibold">{invoice.employeeSnapshot.name}</p>
         </section>
       )}
+      {invoice.customerSnapshotName && !moneyAccount && (
+        <section className="no-print rounded-lg bg-muted/50 px-4 py-3">
+          <p className="text-xs text-muted-foreground">{dictionary.stock.customer}</p>
+          <p className="mt-1 font-semibold">{invoice.customerSnapshotName}</p>
+        </section>
+      )}
       <section className="no-print rounded-lg bg-muted/50 px-4 py-3">
         <div className="flex items-center justify-between gap-3"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{dictionary.paymentStatus}</p><Badge variant={paymentStatus === 'unpaid' ? 'destructive' : 'secondary'} className={paymentStatus === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}>{paymentStatusLabel}</Badge></div>
         {moneyAccount ? (

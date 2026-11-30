@@ -703,6 +703,7 @@ export function ExpensesClient({
   locale,
   market,
   selectedExpenseId,
+  stockPaidToday,
   templates,
   today,
 }: {
@@ -714,6 +715,7 @@ export function ExpensesClient({
   locale: Locale
   market: MarketProfile
   selectedExpenseId?: string
+  stockPaidToday: number
   templates: ExpenseTemplate[]
   today: string
 }) {
@@ -804,7 +806,7 @@ export function ExpensesClient({
         </Button>
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         {[
           [dictionary.operatingExpenses, summary.operating],
           [dictionary.capitalExpenses, summary.capital],
@@ -821,6 +823,14 @@ export function ExpensesClient({
             </CardContent>
           </Card>
         ))}
+        <Link href="/expenses/stock-purchases" className="rounded-xl outline-offset-2 focus-visible:outline-2 focus-visible:outline-ring">
+          <Card className="h-full transition-colors hover:bg-muted/40">
+            <CardContent className="pt-4">
+              <p className="text-xs text-muted-foreground">{dictionary.stock.paidToday}</p>
+              <p className="mt-2 text-xl font-semibold tabular-nums">{money(stockPaidToday)}</p>
+            </CardContent>
+          </Card>
+        </Link>
       </section>
 
       {error && (

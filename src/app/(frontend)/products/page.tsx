@@ -6,6 +6,7 @@ import { ProductsManager } from '@/components/products/ProductsManager'
 import { buttonVariants } from '@/components/ui/button'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
+import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { getProducts } from '@/services/products'
 import { getShopSettings, marketContextFromSettings } from '@/services/settings'
 
@@ -19,6 +20,7 @@ export default async function ProductsPage() {
     getShopSettings(),
   ])
   const market = marketContextFromSettings(settings)
+  const buyingEstimates = await getProductBuyingEstimates(products)
 
   return (
     <div className="space-y-5">
@@ -36,6 +38,7 @@ export default async function ProductsPage() {
         </Link>
       </header>
       <ProductsManager
+        buyingEstimates={buyingEstimates}
         defaultPriceIncludesVat={settings.defaultPriceIncludesVat ?? false}
         dictionary={dictionary}
         products={products}

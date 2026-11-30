@@ -6,13 +6,15 @@ import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 
-export function SettingsSection({ children, defaultOpen, title }: {
+export function SettingsSection({ children, defaultOpen, onOpenChange, open, title }: {
   children: ReactNode
   defaultOpen?: boolean
+  onOpenChange?: (open: boolean) => void
+  open?: boolean
   title: string
 }) {
   return (
-    <Collapsible.Root defaultOpen={defaultOpen} className="rounded-lg border bg-background">
+    <Collapsible.Root defaultOpen={defaultOpen} open={open} onOpenChange={onOpenChange} className="rounded-lg border bg-background">
       <h2>
         <Collapsible.Trigger
           render={<Button type="button" variant="ghost" />}

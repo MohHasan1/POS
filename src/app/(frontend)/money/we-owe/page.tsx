@@ -9,12 +9,14 @@ import { getProducts } from '@/services/products'
 
 export const metadata: Metadata = { title: 'Money to Pay' }
 
-export default async function WeOwePage() {
-  await requirePosAccess('/money/we-owe')
+export default async function WeOwePage({ searchParams }: { searchParams: Promise<{ record?: string }> }) {
+  const params = await searchParams
+  await requirePosAccess('/money/we-owe', params)
   const [{ dictionary, locale }, dashboard, products] = await Promise.all([
     getDictionary(),
     getMoneyDashboard('weOwe'),
     getProducts(true),
   ])
-  return <div className="mx-auto max-w-7xl"><MoneyPageClient dashboard={dashboard} dictionary={dictionary} direction="weOwe" invoices={[]} locale={locale} products={products} today={todayDateInput(dashboard.market)} /></div>
+  const record = typeof params.record === 'string' ? params.record : undefined
+  return <div className="mx-auto max-w-7xl"><MoneyPageClient key={record} dashboard={dashboard} dictionary={dictionary} direction="weOwe" initialSearch={record} invoices={[]} locale={locale} products={products} today={todayDateInput(dashboard.market)} /></div>
 }

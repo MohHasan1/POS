@@ -5,16 +5,11 @@ import { ChevronDown, type LucideIcon } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
+import type { NavigationItem } from '@/lib/app-navigation'
 import { cn } from '@/lib/utils'
 
 export const navigationLinkClass =
   'inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
-
-export type NavigationItem = {
-  href: string
-  icon: LucideIcon
-  label: string
-}
 
 export function isActivePath(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`)

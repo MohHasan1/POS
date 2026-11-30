@@ -58,12 +58,16 @@ import type {
 } from '@/lib/service-board-types'
 import { cn } from '@/lib/utils'
 import { calculateLine } from '@/lib/vat'
+import { stockShortages, stockUnits } from '@/lib/stock'
+import { StockSaleWarning } from '@/components/stock/StockSaleWarning'
 import type { MoneyPerson } from '@/payload-types'
 
 type SaleRow = {
+  id: string
   price: string
   productId: string
   quantity: string
+  unitKey?: string
 }
 
 function localizedProductName(product: ProductSummary) {
@@ -126,7 +130,7 @@ function ServiceCard({
           )}
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
-          <Badge variant="outline" className="bg-background/70 tabular-nums">×{formatQuantity(card.quantityMilliunits, dateLocale)}</Badge>
+          <Badge variant="outline" className="bg-background/70 tabular-nums">×{formatQuantity(card.quantityMilliunits, dateLocale)}{card.stockUnitName && ' ' + card.stockUnitName}</Badge>
           <Badge
             variant={card.paymentStatus === 'unpaid' ? 'destructive' : 'secondary'}
             className={card.paymentStatus === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : card.paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}
@@ -311,12 +315,15 @@ export function ServiceBoardClient({
   }
 
   function openSale(product: ProductSummary) {
+    const unit = stockUnits(product).find(({ sell }) => sell)
     setEmployeeId(defaultEmployeeId || null)
     setSaleRows([
       {
-        price: minorToDecimal(product.priceMinor, view.market),
+        id: crypto.randomUUID(),
+        price: minorToDecimal(unit?.priceMinor ?? product.priceMinor, view.market),
         productId: product.id,
         quantity: '1',
+        unitKey: product.trackStock ? unit?.key : undefined,
       },
     ])
     setIdempotencyKey(crypto.randomUUID())
@@ -331,18 +338,24 @@ export function ServiceBoardClient({
   }
 
   function addSaleRow(productId: string | null) {
-    if (!productId || saleRows.some((row) => row.productId === productId)) return
+    if (!productId) return
     const product = visibleProducts.find((candidate) => candidate.id === productId)
     if (!product) return
+    const unit = stockUnits(product).find(({ key, sell }) =>
+      sell && !saleRows.some((row) => row.productId === productId && row.unitKey === (product.trackStock ? key : undefined)))
+    if (!unit) return
+    const row = {
+      id: crypto.randomUUID(), price: minorToDecimal(unit.priceMinor, view.market), productId, quantity: '1',
+      unitKey: product.trackStock ? unit.key : undefined,
+    }
     setSaleRows((rows) => [
-      ...rows,
-      { price: minorToDecimal(product.priceMinor, view.market), productId, quantity: '1' },
+      ...rows, row,
     ])
   }
 
-  function updateSaleRow(productId: string, changes: Partial<SaleRow>) {
+  function updateSaleRow(id: string, changes: Partial<SaleRow>) {
     setSaleRows((rows) =>
-      rows.map((row) => (row.productId === productId ? { ...row, ...changes } : row)),
+      rows.map((row) => (row.id === id ? { ...row, ...changes } : row)),
     )
   }
 
@@ -351,6 +364,7 @@ export function ServiceBoardClient({
     const formData = new FormData(event.currentTarget)
     const items = saleRows.map((row) => ({
       productId: row.productId,
+      stockUnitKey: row.unitKey,
       quantityMilliunits: Math.round(Number(row.quantity) * 1000),
       unitPriceMinor: decimalToMinor(row.price, view.market),
     }))
@@ -385,10 +399,12 @@ export function ServiceBoardClient({
         bankPending: !parsedSettlement.settlement && cashAccount === 'bank' && bankPending,
         customerName,
         customerPhone,
+        customerPersonId: settlement.personId || undefined,
         employeeId,
         idempotencyKey,
         items: items.map((item) => ({
           productId: item.productId,
+          stockUnitKey: item.stockUnitKey,
           quantityMilliunits: item.quantityMilliunits,
           unitPriceMinor: item.unitPriceMinor!,
         })),
@@ -406,8 +422,14 @@ export function ServiceBoardClient({
   }
 
   const remainingSaleProducts = visibleProducts.filter(
-    (product) => !saleRows.some((row) => row.productId === product.id),
+    (product) => stockUnits(product).some(({ key, sell }) =>
+      sell && !saleRows.some((row) => row.productId === product.id && row.unitKey === (product.trackStock ? key : undefined))),
   )
+  const shortages = stockShortages(visibleProducts, saleRows.map((row) => {
+    const product = visibleProducts.find(({ id }) => id === row.productId)
+    const unit = product && stockUnits(product).find(({ key }) => key === row.unitKey)
+    return { productId: row.productId, quantityMilliunits: Number(row.quantity) * 1_000, piecesPerUnit: unit?.pieces }
+  }))
   const saleTotalMinor = saleRows.reduce((total, row) => {
     const product = visibleProducts.find((candidate) => candidate.id === row.productId)
     const unitPriceMinor = decimalToMinor(row.price, view.market)
@@ -617,7 +639,7 @@ export function ServiceBoardClient({
                     </div>
                   </div>
                   <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                    <header className="space-y-3 border-b border-violet-300/70 bg-violet-200/90 p-3 dark:border-zinc-700/80 dark:bg-zinc-900/90">
+                    <header className="space-y-3 border-b border-violet-300/70 bg-violet-200/90 p-3 dark:border-border dark:bg-muted">
                       <div className="flex items-start gap-2">
                         <div className="min-w-0 flex-1">
                           <h2 className="truncate font-semibold">
@@ -795,9 +817,11 @@ export function ServiceBoardClient({
               <h3 className="text-sm font-semibold">{dictionary.services}</h3>
               {saleRows.map((row) => {
                 const product = visibleProducts.find((candidate) => candidate.id === row.productId)!
+                const units = product.trackStock ? stockUnits(product).filter(({ key, sell }) =>
+                  sell && !saleRows.some((other) => other.id !== row.id && other.productId === row.productId && other.unitKey === key)) : []
                 return (
                   <div
-                    key={row.productId}
+                    key={row.id}
                     className="grid items-end gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-[1fr_140px_110px_auto]"
                   >
                     <div>
@@ -805,28 +829,39 @@ export function ServiceBoardClient({
                       <p className="text-xs text-muted-foreground" dir="rtl">
                         {secondaryProductName(product, view.secondaryLanguage)}
                       </p>
+                      {!!units.length && (
+                        <Select value={row.unitKey} onValueChange={(key) => {
+                          const unit = units.find((candidate) => candidate.key === key)
+                          if (unit) updateSaleRow(row.id, { unitKey: unit.key, price: minorToDecimal(unit.priceMinor, view.market) })
+                        }}>
+                          <SelectTrigger aria-label={dictionary.stock.unit} className="mt-1 w-full">
+                            <SelectValue>{units.find(({ key }) => key === row.unitKey)?.name}</SelectValue>
+                          </SelectTrigger>
+                          <SelectContent>{units.map((unit) => <SelectItem key={unit.key} value={unit.key}>{unit.name}</SelectItem>)}</SelectContent>
+                        </Select>
+                      )}
                     </div>
                     <div className="space-y-1">
-                      <Label htmlFor={`sale-price-${product.id}`}>{dictionary.price}</Label>
+                      <Label htmlFor={`sale-price-${row.id}`}>{dictionary.price}</Label>
                       <Input
-                        id={`sale-price-${product.id}`}
+                        id={`sale-price-${row.id}`}
                         inputMode="decimal"
                         value={row.price}
                         onChange={(event) =>
-                          updateSaleRow(product.id, { price: event.target.value })
+                          updateSaleRow(row.id, { price: event.target.value })
                         }
                         required
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label htmlFor={`sale-quantity-${product.id}`}>{dictionary.quantity}</Label>
+                      <Label htmlFor={`sale-quantity-${row.id}`}>{dictionary.quantity}</Label>
                       <Input
-                        id={`sale-quantity-${product.id}`}
-                        inputMode="decimal"
+                        id={`sale-quantity-${row.id}`}
+                        inputMode={product.trackStock ? 'numeric' : 'decimal'}
                         value={row.quantity}
                         onChange={(event) => {
-                          if (/^\d*(?:\.\d{0,3})?$/.test(event.target.value)) {
-                            updateSaleRow(product.id, { quantity: event.target.value })
+                          if ((product.trackStock ? /^\d*$/ : /^\d*(?:\.\d{0,3})?$/).test(event.target.value)) {
+                            updateSaleRow(row.id, { quantity: event.target.value })
                           }
                         }}
                         required
@@ -841,7 +876,7 @@ export function ServiceBoardClient({
                       title={dictionary.removeService}
                       onClick={() =>
                         setSaleRows((rows) =>
-                          rows.filter((candidate) => candidate.productId !== product.id),
+                          rows.filter((candidate) => candidate.id !== row.id),
                         )
                       }
                     >
@@ -880,6 +915,7 @@ export function ServiceBoardClient({
               onValueChange={setEmployeeId}
               value={employeeId}
             />
+            <StockSaleWarning dictionary={dictionary} products={shortages} />
 
             {!settlement.enabled && saleTotalMinor > 0 && (
               <CashAccountSelector dictionary={dictionary} value={cashAccount} onChange={setCashAccount}
@@ -891,6 +927,7 @@ export function ServiceBoardClient({
               idPrefix="service-board-settlement"
               market={view.market}
               people={people}
+              showOptionalPerson
               today={todayDate}
               totalMinor={saleTotalMinor}
               value={settlement}

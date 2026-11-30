@@ -1,20 +1,15 @@
 'use client'
 
-import { Pencil, Plus, Search } from 'lucide-react'
+import { Barcode, ChartNoAxesCombined, PackagePlus, Pencil, Plus, Search, Tag } from 'lucide-react'
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 
 import { setProductActiveAction } from '@/actions/products'
-import { ProductForm } from '@/components/products/ProductForm'
+import { ProductEditorDialog } from '@/components/products/ProductEditorDialog'
+import { ProductPriceCells } from '@/components/products/ProductPriceCells'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   Table,
@@ -31,10 +26,12 @@ import {
   type MarketProfile,
   type SecondaryLanguage,
 } from '@/lib/market'
-import { formatMoney } from '@/lib/money'
 import type { ProductSummary } from '@/lib/pos-types'
+import type { ProductBuyingEstimates } from '@/lib/product-pricing'
+import { stockRestockHref } from '@/lib/stock'
 
 export function ProductsManager({
+  buyingEstimates,
   defaultPriceIncludesVat,
   dictionary,
   products,
@@ -42,6 +39,7 @@ export function ProductsManager({
   secondaryLanguage,
   autoTranslateProducts,
 }: {
+  buyingEstimates: ProductBuyingEstimates
   defaultPriceIncludesVat: boolean
   dictionary: Dictionary
   products: ProductSummary[]
@@ -111,8 +109,8 @@ export function ProductsManager({
               <TableHead>{dictionary.secondaryProductLanguage}</TableHead>
             )}
             <TableHead>{dictionary.sku}</TableHead>
-            <TableHead>{dictionary.price}</TableHead>
-            <TableHead>{dictionary.unitCost}</TableHead>
+            <TableHead>{dictionary.stock.sellingPrice}</TableHead>
+            <TableHead>{dictionary.productDetails.buyingCost}</TableHead>
             {market.taxMode === 'saudiVat' && <TableHead>{dictionary.vatCategory}</TableHead>}
             <TableHead>{dictionary.status}</TableHead>
             <TableHead className="text-right">{dictionary.actions}</TableHead>
@@ -122,7 +120,9 @@ export function ProductsManager({
           {filtered.map((product) => (
             <TableRow key={product.id}>
               <TableCell>
-                <span className="font-medium">{product.nameEnglish}</span>
+                <Link href={`/products/${encodeURIComponent(product.id)}`} prefetch={false} className="font-medium hover:underline">
+                  {product.nameEnglish}
+                </Link>
               </TableCell>
               {secondaryLanguage !== 'none' && (
                 <TableCell dir={secondaryLanguage === 'ar' ? 'rtl' : undefined}>
@@ -136,8 +136,7 @@ export function ProductsManager({
                 </TableCell>
               )}
               <TableCell>{product.sku || '—'}</TableCell>
-              <TableCell>{formatMoney(product.priceMinor, market)}</TableCell>
-              <TableCell>{formatMoney(product.unitCostMinor ?? 0, market)}</TableCell>
+              <ProductPriceCells product={product} estimates={buyingEstimates[product.id]} market={market} dictionary={dictionary} />
               {market.taxMode === 'saudiVat' && (
                 <TableCell>
                   {product.vatCategory === 'standard'
@@ -154,6 +153,19 @@ export function ProductsManager({
               </TableCell>
               <TableCell>
                 <div className="flex justify-end gap-1">
+                  <Link className={buttonVariants({ size: 'sm', variant: 'outline' })}
+                    href={`/products/${encodeURIComponent(product.id)}`} prefetch={false}>
+                    <ChartNoAxesCombined aria-hidden="true" />{dictionary.productDetails.stats}
+                  </Link>
+                  {product.active && product.trackStock && (
+                    <Link className={buttonVariants({ size: 'sm', variant: 'outline' })} href={stockRestockHref(product.id)}>
+                      <PackagePlus />{dictionary.stock.restock}
+                    </Link>
+                  )}
+                  <Link className={buttonVariants({ size: 'sm', variant: 'outline' })} href={`/stock/products/${product.id}`}>
+                    {product.trackStock ? <Tag aria-hidden="true" /> : <Barcode aria-hidden="true" />}
+                    {product.trackStock ? dictionary.stock.editSellingPrices : dictionary.stock.settings}
+                  </Link>
                   <Button size="sm" variant="ghost" onClick={() => openForm(product)}>
                     <Pencil aria-hidden="true" />
                     {dictionary.edit}
@@ -180,24 +192,16 @@ export function ProductsManager({
         </TableBody>
       </Table>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>{editing ? dictionary.editProduct : dictionary.addProduct}</DialogTitle>
-            <DialogDescription>{dictionary.productDescription}</DialogDescription>
-          </DialogHeader>
-          <ProductForm
-            key={editing?.id || 'new'}
-            defaultPriceIncludesVat={defaultPriceIncludesVat}
-            dictionary={dictionary}
-            market={market}
-            secondaryLanguage={secondaryLanguage}
-            autoTranslateProducts={autoTranslateProducts}
-            product={editing}
-            onDone={() => setDialogOpen(false)}
-          />
-        </DialogContent>
-      </Dialog>
+      <ProductEditorDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        defaultPriceIncludesVat={defaultPriceIncludesVat}
+        dictionary={dictionary}
+        market={market}
+        secondaryLanguage={secondaryLanguage}
+        autoTranslateProducts={autoTranslateProducts}
+        product={editing}
+      />
     </section>
   )
 }

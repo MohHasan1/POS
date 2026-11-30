@@ -82,6 +82,8 @@ export interface Config {
     'money-people': MoneyPerson;
     'money-accounts': MoneyAccount;
     'money-payments': MoneyPayment;
+    'stock-purchases': StockPurchase;
+    'stock-movements': StockMovement;
     'pos-security': PosSecurity;
     'pos-sessions': PosSession;
     'invoice-cost-overrides': InvoiceCostOverride;
@@ -112,6 +114,8 @@ export interface Config {
     'money-people': MoneyPeopleSelect<false> | MoneyPeopleSelect<true>;
     'money-accounts': MoneyAccountsSelect<false> | MoneyAccountsSelect<true>;
     'money-payments': MoneyPaymentsSelect<false> | MoneyPaymentsSelect<true>;
+    'stock-purchases': StockPurchasesSelect<false> | StockPurchasesSelect<true>;
+    'stock-movements': StockMovementsSelect<false> | StockMovementsSelect<true>;
     'pos-security': PosSecuritySelect<false> | PosSecuritySelect<true>;
     'pos-sessions': PosSessionsSelect<false> | PosSessionsSelect<true>;
     'invoice-cost-overrides': InvoiceCostOverridesSelect<false> | InvoiceCostOverridesSelect<true>;
@@ -261,6 +265,23 @@ export interface Product {
       }[]
     | null;
   sku?: string | null;
+  trackStock?: boolean | null;
+  stockOnHand?: number | null;
+  stockRevision?: number | null;
+  lastStockUnitCostMinor?: number | null;
+  lowStockThreshold?: number | null;
+  stockUnits?:
+    | {
+        key: string;
+        name: string;
+        pieces: number;
+        buy: boolean;
+        sell: boolean;
+        priceMinor?: number | null;
+        externalCode?: string | null;
+        id?: string | null;
+      }[]
+    | null;
   /**
    * Selling price in the configured currency minor unit.
    */
@@ -334,6 +355,8 @@ export interface Invoice {
   cashAccount?: ('cash' | 'bank') | null;
   bankPending?: boolean | null;
   employee?: (string | null) | Employee;
+  customerPerson?: (string | null) | MoneyPerson;
+  customerSnapshotName?: string | null;
   employeeSnapshot?: {
     name?: string | null;
   };
@@ -382,6 +405,14 @@ export interface Invoice {
     netMinor: number;
     vatMinor: number;
     totalMinor: number;
+    stock?: {
+      unitKey?: string | null;
+      unitName?: string | null;
+      piecesPerUnit?: number | null;
+      pieces?: number | null;
+      posted?: boolean | null;
+      estimated?: boolean | null;
+    };
     cost?: {
       unitCostMinor?: number | null;
       totalCostMinor?: number | null;
@@ -397,6 +428,21 @@ export interface Invoice {
   vatMinor: number;
   totalMinor: number;
   qrPayload?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "money-people".
+ */
+export interface MoneyPerson {
+  id: string;
+  name: string;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  note?: string | null;
+  active: boolean;
   updatedAt: string;
   createdAt: string;
 }
@@ -558,7 +604,7 @@ export interface MoneyAccount {
   recordNumber: string;
   idempotencyKey: string;
   direction: 'owedToUs' | 'weOwe';
-  kind: 'unpaidInvoice' | 'moneyLent' | 'supplierCredit' | 'borrowedMoney' | 'other';
+  kind: 'unpaidInvoice' | 'moneyLent' | 'supplierCredit' | 'pastTransaction' | 'borrowedMoney' | 'other';
   status: 'confirmed' | 'voided';
   person: string | MoneyPerson;
   personSnapshot: {
@@ -568,6 +614,7 @@ export interface MoneyAccount {
   recordDate: string;
   dueDate?: string | null;
   invoice?: (string | null) | Invoice;
+  stockPurchase?: (string | null) | StockPurchase;
   products?:
     | {
         product: string | Product;
@@ -593,16 +640,36 @@ export interface MoneyAccount {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "money-people".
+ * via the `definition` "stock-purchases".
  */
-export interface MoneyPerson {
+export interface StockPurchase {
   id: string;
-  name: string;
-  phone?: string | null;
-  email?: string | null;
-  address?: string | null;
+  number: string;
+  postedAt: string;
+  supplier?: (string | null) | MoneyPerson;
+  supplierName?: string | null;
+  supplierDate?: string | null;
+  reference?: string | null;
   note?: string | null;
-  active: boolean;
+  countryCode: string;
+  currencyCode: string;
+  currencyMinorUnitDigits: number;
+  timeZone: string;
+  totalMinor: number;
+  excludedVatMinor: number;
+  directPaymentAccount?: ('cash' | 'bank') | null;
+  items: {
+    product: string | Product;
+    productName: string;
+    sku?: string | null;
+    unitKey: string;
+    unitName: string;
+    piecesPerUnit: number;
+    quantity: number;
+    unitPriceMinor: number;
+    excludedVatMinor: number;
+    id?: string | null;
+  }[];
   updatedAt: string;
   createdAt: string;
 }
@@ -670,6 +737,38 @@ export interface ReceiptVoucher {
   status: 'draft' | 'issued' | 'voided';
   voidReason?: string | null;
   voidedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-movements".
+ */
+export interface StockMovement {
+  id: string;
+  product: string | Product;
+  sequence: number;
+  kind: 'purchase' | 'sale' | 'count';
+  postedAt: string;
+  quantityPieces: number;
+  balancePieces: number;
+  costMinor: number;
+  remainingPieces: number;
+  remainingCostMinor: number;
+  estimatedPieces?: number | null;
+  note?: string | null;
+  person?: (string | null) | MoneyPerson;
+  personName?: string | null;
+  purchase?: (string | null) | StockPurchase;
+  invoice?: (string | null) | Invoice;
+  allocations?:
+    | {
+        lotId: string;
+        pieces: number;
+        costMinor: number;
+        id?: string | null;
+      }[]
+    | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -870,6 +969,14 @@ export interface PayloadLockedDocument {
         value: string | MoneyPayment;
       } | null)
     | ({
+        relationTo: 'stock-purchases';
+        value: string | StockPurchase;
+      } | null)
+    | ({
+        relationTo: 'stock-movements';
+        value: string | StockMovement;
+      } | null)
+    | ({
         relationTo: 'pos-security';
         value: string | PosSecurity;
       } | null)
@@ -1025,6 +1132,23 @@ export interface ProductsSelect<T extends boolean = true> {
         id?: T;
       };
   sku?: T;
+  trackStock?: T;
+  stockOnHand?: T;
+  stockRevision?: T;
+  lastStockUnitCostMinor?: T;
+  lowStockThreshold?: T;
+  stockUnits?:
+    | T
+    | {
+        key?: T;
+        name?: T;
+        pieces?: T;
+        buy?: T;
+        sell?: T;
+        priceMinor?: T;
+        externalCode?: T;
+        id?: T;
+      };
   priceMinor?: T;
   unitCostMinor?: T;
   vatCategory?: T;
@@ -1089,6 +1213,8 @@ export interface InvoicesSelect<T extends boolean = true> {
   cashAccount?: T;
   bankPending?: T;
   employee?: T;
+  customerPerson?: T;
+  customerSnapshotName?: T;
   employeeSnapshot?:
     | T
     | {
@@ -1147,6 +1273,16 @@ export interface InvoicesSelect<T extends boolean = true> {
         netMinor?: T;
         vatMinor?: T;
         totalMinor?: T;
+        stock?:
+          | T
+          | {
+              unitKey?: T;
+              unitName?: T;
+              piecesPerUnit?: T;
+              pieces?: T;
+              posted?: T;
+              estimated?: T;
+            };
         cost?:
           | T
           | {
@@ -1323,6 +1459,7 @@ export interface MoneyAccountsSelect<T extends boolean = true> {
   recordDate?: T;
   dueDate?: T;
   invoice?: T;
+  stockPurchase?: T;
   products?:
     | T
     | {
@@ -1386,6 +1523,75 @@ export interface MoneyPaymentsSelect<T extends boolean = true> {
   timeZone?: T;
   voidReason?: T;
   voidedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-purchases_select".
+ */
+export interface StockPurchasesSelect<T extends boolean = true> {
+  id?: T;
+  number?: T;
+  postedAt?: T;
+  supplier?: T;
+  supplierName?: T;
+  supplierDate?: T;
+  reference?: T;
+  note?: T;
+  countryCode?: T;
+  currencyCode?: T;
+  currencyMinorUnitDigits?: T;
+  timeZone?: T;
+  totalMinor?: T;
+  excludedVatMinor?: T;
+  directPaymentAccount?: T;
+  items?:
+    | T
+    | {
+        product?: T;
+        productName?: T;
+        sku?: T;
+        unitKey?: T;
+        unitName?: T;
+        piecesPerUnit?: T;
+        quantity?: T;
+        unitPriceMinor?: T;
+        excludedVatMinor?: T;
+        id?: T;
+      };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-movements_select".
+ */
+export interface StockMovementsSelect<T extends boolean = true> {
+  id?: T;
+  product?: T;
+  sequence?: T;
+  kind?: T;
+  postedAt?: T;
+  quantityPieces?: T;
+  balancePieces?: T;
+  costMinor?: T;
+  remainingPieces?: T;
+  remainingCostMinor?: T;
+  estimatedPieces?: T;
+  note?: T;
+  person?: T;
+  personName?: T;
+  purchase?: T;
+  invoice?: T;
+  allocations?:
+    | T
+    | {
+        lotId?: T;
+        pieces?: T;
+        costMinor?: T;
+        id?: T;
+      };
   updatedAt?: T;
   createdAt?: T;
 }

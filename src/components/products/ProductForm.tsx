@@ -62,6 +62,7 @@ export function ProductForm({
 }: ProductFormProps) {
   const router = useRouter()
   const [nameEnglish, setNameEnglish] = useState(product?.nameEnglish ?? '')
+  const [trackStock, setTrackStock] = useState(false)
   const initialTranslations = normalizedTranslations(product?.translations, {
     ar: product?.nameArabic,
     bn: product?.nameBangla,
@@ -75,6 +76,7 @@ export function ProductForm({
   const [translationMessage, setTranslationMessage] = useState('')
   const [translationPending, setTranslationPending] = useState(false)
   const [pending, startTransition] = useTransition()
+  const tracked = product?.trackStock === true
 
   function translationErrorMessage(translationError: unknown) {
     return translationError instanceof ProductTranslationError &&
@@ -147,13 +149,13 @@ export function ProductForm({
     const formData = new FormData(event.currentTarget)
     setError('')
 
-    const priceMinor = decimalToMinor(String(formData.get('price') || ''), market)
+    const priceMinor = tracked ? product.priceMinor : decimalToMinor(String(formData.get('price') || ''), market)
     if (priceMinor === null) {
       setError('Enter a valid price with up to two decimal places.')
       return
     }
     const rawUnitCost = String(formData.get('unitCost') || '').trim()
-    const unitCostMinor = rawUnitCost ? decimalToMinor(rawUnitCost, market) : 0
+    const unitCostMinor = tracked ? product.unitCostMinor : rawUnitCost ? decimalToMinor(rawUnitCost, market) : 0
     if (rawUnitCost && unitCostMinor === null) {
       setError(dictionary.unitCostError)
       return
@@ -181,6 +183,7 @@ export function ProductForm({
       unitCostMinor,
       vatCategory: String(formData.get('vatCategory')) as ProductSummary['vatCategory'],
       priceIncludesVat: includesVat,
+      trackStock: product ? undefined : trackStock,
     }
 
     startTransition(async () => {
@@ -231,10 +234,10 @@ export function ProductForm({
             required
           />
         </div>
-        <div className="space-y-1.5">
+        {!tracked && <div className="space-y-1.5">
           <Label htmlFor="price">
             <span>
-              {dictionary.price} ({market.currencyCode}){' '}
+              {dictionary.stock.sellingPrice} ({market.currencyCode}){' '}
               <span className="text-destructive" aria-hidden="true">
                 *
               </span>
@@ -247,7 +250,7 @@ export function ProductForm({
             defaultValue={product ? minorToDecimal(product.priceMinor, market) : ''}
             required
           />
-        </div>
+        </div>}
         {secondaryLanguage === 'ar' && (
           <div className="space-y-1.5">
             <Label htmlFor="nameArabic">{dictionary.nameArabic}</Label>
@@ -290,9 +293,9 @@ export function ProductForm({
             </SelectContent>
           </Select>
         </div>
-        <div className="space-y-1.5">
+        {!tracked && <div className="space-y-1.5">
           <Label htmlFor="unitCost">
-            {dictionary.unitCost} ({market.currencyCode})
+            {trackStock ? dictionary.stock.fallbackCostLabel : dictionary.productDetails.buyingCost} ({market.currencyCode})
           </Label>
           <Input
             id="unitCost"
@@ -301,9 +304,18 @@ export function ProductForm({
             defaultValue={minorToDecimal(product?.unitCostMinor ?? 0, market)}
             placeholder={dictionary.unitCostPlaceholder}
           />
-          <p className="text-xs text-muted-foreground">{dictionary.unitCostHelp}</p>
-        </div>
+          <p className="text-xs text-muted-foreground">{trackStock ? dictionary.stock.fallbackCost : dictionary.unitCostHelp}</p>
+        </div>}
       </div>
+      {!product && (
+        <Label className="flex items-start gap-2">
+          <Checkbox checked={trackStock} onCheckedChange={(checked) => setTrackStock(checked === true)} />
+          <span>
+            {dictionary.stock.track}
+            <span className="mt-1 block text-xs font-normal text-muted-foreground">{dictionary.stock.newTrackingHint}</span>
+          </span>
+        </Label>
+      )}
       {product && market.taxMode === 'saudiVat' && (
         <label className="flex items-center gap-2 text-sm">
           <Checkbox checked={includesVat} onCheckedChange={setIncludesVat} />

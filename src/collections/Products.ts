@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { allocateProductSku } from '@/lib/product-sku'
 
 const authenticated = ({ req }: { req: { user: unknown } }) => Boolean(req.user)
+const stockManaged = { admin: { hidden: true }, access: { create: () => false, update: () => false } }
 
 export const Products: CollectionConfig = {
   slug: 'products',
@@ -13,7 +14,7 @@ export const Products: CollectionConfig = {
   },
   access: {
     create: authenticated,
-    delete: authenticated,
+    delete: ({ req }) => authenticated({ req }) ? { stockRevision: { exists: false } } : false,
     read: authenticated,
     update: authenticated,
   },
@@ -46,6 +47,25 @@ export const Products: CollectionConfig = {
       ],
     },
     { name: 'sku', type: 'text', unique: true },
+    { name: 'trackStock', type: 'checkbox', defaultValue: false, index: true, ...stockManaged },
+    { name: 'stockOnHand', type: 'number', index: true, ...stockManaged },
+    { name: 'stockRevision', type: 'number', ...stockManaged },
+    { name: 'lastStockUnitCostMinor', type: 'number', min: 0, ...stockManaged },
+    { name: 'lowStockThreshold', type: 'number', min: 0, ...stockManaged },
+    {
+      name: 'stockUnits',
+      type: 'array',
+      ...stockManaged,
+      fields: [
+        { name: 'key', type: 'text', required: true },
+        { name: 'name', type: 'text', required: true, maxLength: 60 },
+        { name: 'pieces', type: 'number', required: true, min: 1 },
+        { name: 'buy', type: 'checkbox', required: true },
+        { name: 'sell', type: 'checkbox', required: true },
+        { name: 'priceMinor', type: 'number', min: 0 },
+        { name: 'externalCode', type: 'text', unique: true },
+      ],
+    },
     {
       name: 'priceMinor',
       type: 'number',

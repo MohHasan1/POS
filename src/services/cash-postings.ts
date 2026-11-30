@@ -3,7 +3,7 @@ import type { CollectionAfterChangeHook, Payload, PayloadRequest } from 'payload
 import { toMarketDateInput } from '@/lib/calendar'
 import { cashAccountForPayment, cashDeltas, type CashAccount } from '@/lib/cash'
 import { getDocumentMarket, type MarketProfile } from '@/lib/market'
-import type { CashLedger, EmployeePayrollEntry, Expense, Invoice, MoneyAccount, MoneyPayment } from '@/payload-types'
+import type { CashLedger, EmployeePayrollEntry, Expense, Invoice, MoneyAccount, MoneyPayment, StockPurchase } from '@/payload-types'
 
 export type CashRequest = Pick<PayloadRequest, 'payload' | 'transactionID'>
 
@@ -81,7 +81,7 @@ type AutomaticPosting = {
 
 async function syncCashPosting(
   req: CashRequest,
-  kind: 'sale' | 'payment' | 'expense' | 'payroll',
+  kind: 'sale' | 'payment' | 'expense' | 'payroll' | 'stockPurchase',
   sourceId: string,
   input: AutomaticPosting,
 ) {
@@ -92,7 +92,7 @@ async function syncCashPosting(
     : cashPaymentTime(input.date, market, new Date(), current?.effectiveAt)
   const next = account && input.amount ? {
     ...cashDeltas(account, input.amount),
-    kind,
+    kind: kind === 'stockPurchase' ? 'outflow' as const : kind,
     note: input.note.slice(0, 500),
     effectiveAt,
     countryCode: market.countryCode,
@@ -107,6 +107,13 @@ export function postInvoiceReceipt(
   return syncCashPosting(req, 'sale', invoice.id, {
     account, amount, date: effectiveAt, exactTime: true,
     market: getDocumentMarket(invoice), note: invoice.invoiceNumber,
+  })
+}
+
+export function postDirectStockPayment(req: CashRequest, purchase: StockPurchase, account: CashAccount) {
+  return syncCashPosting(req, 'stockPurchase', purchase.id, {
+    account, amount: -purchase.totalMinor, date: purchase.postedAt, exactTime: true,
+    market: getDocumentMarket(purchase), note: purchase.number,
   })
 }
 
@@ -167,6 +174,10 @@ export const postCashExpense: CollectionAfterChangeHook<Expense> = async ({ doc,
   if (link) {
     if (doc.status !== 'confirmed' || doc.paymentStatus !== 'paid') {
       throw new Error('Only a paid expense can be linked to a Money payment.')
+    }
+    const payment = await req.payload.findByID({ collection: 'money-payments', id: link, req, depth: 1 })
+    if (typeof payment.account !== 'string' && payment.account.stockPurchase) {
+      throw new Error('Stock purchases cannot be counted as operating expenses.')
     }
     const source = await getActiveCashPosting(req, `payment:${link}`)
     const account = cashAccountForPayment(doc.paymentMethod)

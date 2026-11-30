@@ -6,12 +6,16 @@ export type ProductSummary = Pick<
   Product,
   | 'active'
   | 'id'
+  | 'lastStockUnitCostMinor'
   | 'nameArabic'
   | 'nameBangla'
   | 'nameEnglish'
   | 'priceIncludesVat'
   | 'priceMinor'
   | 'sku'
+  | 'trackStock'
+  | 'stockOnHand'
+  | 'stockUnits'
   | 'translations'
   | 'unitCostMinor'
   | 'vatCategory'
@@ -35,6 +39,7 @@ export type CheckoutItemInput = {
   descriptionEnglish?: string
   priceIncludesVat?: boolean
   productId?: string
+  stockUnitKey?: string
   quantityMilliunits: number
   unitPriceMinor: number
   vatCategory?: Product['vatCategory']
@@ -43,6 +48,7 @@ export type CheckoutItemInput = {
 
 export type FinalizeInvoiceInput = {
   buyer?: BuyerInput
+  customerPersonId?: string
   employeeId?: string | null
   idempotencyKey: string
   invoiceType: 'sales' | 'simplified' | 'standard'

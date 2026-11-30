@@ -1,4 +1,5 @@
 import config from '@payload-config'
+import { soldStockQuantity, stockUnits } from '@/lib/stock'
 import { getPayload } from 'payload'
 
 import type { ProductSummary } from '@/lib/pos-types'
@@ -18,9 +19,10 @@ export type CreateServiceBoardSaleInput = {
   cashAccount?: CashAccount
   customerName?: string
   customerPhone?: string
+  customerPersonId?: string
   employeeId?: null | string
   idempotencyKey: string
-  items: Array<{ productId: string; quantityMilliunits: number; unitPriceMinor: number }>
+  items: Array<{ productId: string; stockUnitKey?: string; quantityMilliunits: number; unitPriceMinor: number }>
   note?: string
   settlement?: SaleSettlementInput
 }
@@ -48,6 +50,9 @@ function toProductSummary(product: Product): ProductSummary {
     priceIncludesVat: product.priceIncludesVat,
     priceMinor: product.priceMinor,
     sku: product.sku,
+    trackStock: product.trackStock,
+    stockOnHand: product.stockOnHand,
+    stockUnits: product.stockUnits,
     unitCostMinor: product.unitCostMinor,
     vatCategory: product.vatCategory,
   }
@@ -125,9 +130,17 @@ export async function createServiceBoardSale(input: CreateServiceBoardSaleInput)
     getServiceBoardColumnProducts(),
     getMarketContext(),
   ])
-  const visibleIds = new Set(visibleProducts.map((product) => product.id))
-  if (input.items.some((item) => !visibleIds.has(item.productId))) {
-    throw new Error('One or more selected services are no longer available on Service Board.')
+  const products = new Map(visibleProducts.map((product) => [product.id, product]))
+  const seen = new Set<string>()
+  for (const item of input.items) {
+    const product = products.get(item.productId)
+    if (!product) throw new Error('One or more selected services are no longer available on Service Board.')
+    const unitKey = product.trackStock
+      ? item.stockUnitKey ?? stockUnits(product).find(({ sell }) => sell)?.key
+      : ''
+    const key = item.productId + ':' + (unitKey ?? '')
+    if (seen.has(key)) throw new Error('This product and unit is already on the sale. Change its quantity instead.')
+    seen.add(key)
   }
   const details = {
     customerName: input.customerName,
@@ -136,6 +149,7 @@ export async function createServiceBoardSale(input: CreateServiceBoardSaleInput)
   }
   const { invoice } = await finalizeInvoiceWithSettlement(
     {
+      customerPersonId: input.customerPersonId,
       employeeId: input.employeeId,
       idempotencyKey: input.idempotencyKey,
       invoiceType: market.profile.taxMode === 'none' ? 'sales' : 'simplified',
@@ -194,7 +208,7 @@ export function buildServiceBoardView(
       if (!product) continue
 
       cardsByProduct.get(product.id)!.push({
-        customerName: invoice.serviceBoardDetails?.customerName || invoice.buyer?.name || undefined,
+        customerName: invoice.serviceBoardDetails?.customerName || invoice.customerSnapshotName || invoice.buyer?.name || undefined,
         customerPhone: invoice.serviceBoardDetails?.customerPhone || undefined,
         employeeName: invoice.employeeSnapshot?.name || undefined,
         entrySource: invoice.entrySource,
@@ -208,6 +222,7 @@ export function buildServiceBoardView(
         paymentStatus: payment.status,
         productId: product.id,
         quantityMilliunits: item.quantityMilliunits,
+        stockUnitName: item.stock?.unitName || undefined,
         remainingMinor: payment.remainingMinor,
         totalMinor: item.totalMinor,
         unitPriceMinor: item.unitPriceMinor,
@@ -218,7 +233,7 @@ export function buildServiceBoardView(
         quantityMilliunits: 0,
         revenueMinor: 0,
       }
-      current.quantityMilliunits += item.quantityMilliunits
+      current.quantityMilliunits += soldStockQuantity(item)
       current.revenueMinor += item.totalMinor
       popularity.set(product.id, current)
     }

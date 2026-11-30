@@ -26,6 +26,7 @@ import * as migration_20261128_000000_backfill_product_skus from './20261128_000
 import * as migration_20261128_010914_daily_cash_openings from './20261128_010914_daily_cash_openings';
 import * as migration_20261128_014532_cash_for_tomorrow from './20261128_014532_cash_for_tomorrow';
 import * as migration_20261128_015304_editable_cash_closing from './20261128_015304_editable_cash_closing';
+import * as migration_20261129_050953_stock_management from './20261129_050953_stock_management';
 
 export const migrations = [
   {
@@ -166,6 +167,11 @@ export const migrations = [
   {
     up: migration_20261128_015304_editable_cash_closing.up,
     down: migration_20261128_015304_editable_cash_closing.down,
-    name: '20261128_015304_editable_cash_closing'
+    name: '20261128_015304_editable_cash_closing',
+  },
+  {
+    up: migration_20261129_050953_stock_management.up,
+    down: migration_20261129_050953_stock_management.down,
+    name: '20261129_050953_stock_management'
   },
 ];

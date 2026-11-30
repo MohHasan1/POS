@@ -7,8 +7,8 @@ export function CashAccountSelector({ dictionary, value, onChange, bankPending, 
   dictionary: Dictionary
   value: CashAccount
   onChange: (account: CashAccount) => void
-  bankPending: boolean
-  onBankPending: (pending: boolean) => void
+  bankPending?: boolean
+  onBankPending?: (pending: boolean) => void
 }) {
   return (
     <fieldset className="space-y-1.5">
@@ -26,7 +26,7 @@ export function CashAccountSelector({ dictionary, value, onChange, bankPending, 
           </Button>
         ))}
       </div>
-      {value === 'bank' && (
+      {value === 'bank' && onBankPending && (
         <label className="flex items-start gap-2 text-sm">
           <Checkbox checked={bankPending} onCheckedChange={(checked) => onBankPending(checked === true)} />
           <span>

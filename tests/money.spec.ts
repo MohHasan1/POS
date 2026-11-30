@@ -7,6 +7,7 @@ import { getPayload } from 'payload'
 import { todayDateInput } from '@/lib/calendar'
 import { MARKET_PROFILES } from '@/lib/market'
 import { cashTenderResult } from '@/lib/money'
+import { filterMoneyRecords, getMoneyPersonBalances, moneyRelationId, summarizeMoneyAccounts } from '@/lib/money-accounts'
 import {
   createMoneyAccount,
   createMoneyPayment,
@@ -239,6 +240,65 @@ describe('money owed management', () => {
     assert.equal(unchangedProduct.unitCostMinor, 2_000)
   })
 
+  it('stores and filters historical payables without changing stock', async () => {
+    const person = await createMoneyPerson({ name: 'Historical Supplier', phone: '0501234567' })
+    personIds.push(person.id)
+    const other = await createMoneyPerson({ name: 'Other Historical Supplier' })
+    personIds.push(other.id)
+    const product = await createProduct({
+      nameEnglish: 'Historical supplier item',
+      priceMinor: 12_000,
+      priceIncludesVat: false,
+      vatCategory: 'standard',
+    })
+    productIds.push(product.id)
+    const base = { kind: 'pastTransaction' as const, recordDate: '2020-05-01' }
+    const payable = await createMoneyAccount({
+      ...base, direction: 'weOwe', idempotencyKey: randomUUID(),
+      personId: person.id, dueDate: '2020-05-06', reference: 'PAPER-2020-01',
+      products: [{ productId: product.id, quantityMilliunits: 2_000, unitPriceMinor: 3_500 }],
+    })
+    accountIds.push(payable.id)
+    const separate = await createMoneyAccount({
+      ...base, direction: 'weOwe', idempotencyKey: randomUUID(),
+      personId: other.id, originalAmountMinor: 24_000, reference: 'PAPER-2020-02',
+    })
+    accountIds.push(separate.id)
+    await assert.rejects(createMoneyAccount({
+      ...base, direction: 'owedToUs', idempotencyKey: randomUUID(),
+      personId: other.id, originalAmountMinor: 24_000,
+    }), /valid record type/)
+    assert.equal(payable.originalAmountMinor, 7_000)
+    assert.equal(payable.products?.[0].productSnapshot.name, product.nameEnglish)
+
+    const payment = await createMoneyPayment({
+      accountId: payable.id, amountMinor: 1_000, idempotencyKey: randomUUID(),
+      paymentDate: '2020-05-04', paymentMethod: 'cash',
+    })
+    paymentIds.push(payment.id)
+    const dashboard = await getMoneyDashboard('weOwe')
+    const search = { from: base.recordDate, to: base.recordDate, search: 'paper-2020', kind: base.kind }
+    const matches = filterMoneyRecords(dashboard.accounts, dashboard.market, search)
+    assert.equal(matches.length, 2)
+    assert.equal(filterMoneyRecords(matches, dashboard.market, { ...search, search: product.nameEnglish }).length, 1)
+    assert.equal(filterMoneyRecords(matches, dashboard.market, { ...search, from: '2020-05-02' }).length, 0)
+    const selected = matches.filter(({ account }) => moneyRelationId(account.person) === person.id)
+    assert.deepEqual(summarizeMoneyAccounts(selected), {
+      openRecords: 1, overdueMinor: 6_000, paidMinor: 1_000, remainingMinor: 6_000,
+    })
+    assert.deepEqual(getMoneyPersonBalances(matches, dashboard.people).map(({ person, remainingMinor }) => [person.id, remainingMinor]), [
+      [other.id, 24_000], [person.id, 6_000],
+    ])
+    const updated = await updateMoneyAccount(payable.id, {
+      ...base, personId: person.id, reference: 'PAPER-2020-01',
+      products: [{ productId: product.id, quantityMilliunits: 2_000, unitPriceMinor: 4_000 }],
+    })
+    assert.equal(updated.originalAmountMinor, 8_000)
+    const payload = await getPayload({ config })
+    const { totalDocs } = await payload.count({ collection: 'stock-movements', where: { product: { equals: product.id } } })
+    assert.equal(totalDocs, 0)
+  })
+
   it('stores Bangladesh balances and payments in BDT with Dhaka dates', async () => {
     await updateShopSettings({
       businessAddress: 'Dhaka, Bangladesh',
@@ -254,7 +314,7 @@ describe('money owed management', () => {
     const account = await createMoneyAccount({
       direction: 'weOwe',
       idempotencyKey: randomUUID(),
-      kind: 'borrowedMoney',
+      kind: 'pastTransaction',
       originalAmountMinor: 50_000,
       personId: person.id,
       recordDate: date,

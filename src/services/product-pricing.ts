@@ -1,0 +1,141 @@
+import config from '@payload-config'
+import { getPayload } from 'payload'
+
+import {
+  BuyingPriceHistory, preferredBuyingEstimate, PriceHistory,
+  type ProductBuyingEstimates, type PurchasePricePoint, type RecentProductSale, type SellingUnitPrices,
+} from '@/lib/product-pricing'
+import { purchaseAmounts } from '@/lib/stock'
+import type { Product } from '@/payload-types'
+
+function productId(value: string | Product | null | undefined) {
+  return typeof value === 'string' ? value : value?.id
+}
+
+async function* productPurchases(ids: string[]) {
+  const payload = await getPayload({ config })
+  for (let offset = 0; offset < ids.length; offset += 200) {
+    const batch = ids.slice(offset, offset + 200)
+    const batchIds = new Set(batch)
+    for (let page = 1; ; page++) {
+      const result = await payload.find({
+        collection: 'stock-purchases', depth: 0, limit: 100, page,
+        where: { 'items.product': { in: batch } },
+        sort: ['-postedAt', '-id'],
+        select: {
+          number: true, supplierDate: true, postedAt: true,
+          items: { product: true, unitKey: true, piecesPerUnit: true, quantity: true, unitPriceMinor: true, excludedVatMinor: true },
+        },
+      })
+      for (const record of result.docs) {
+        yield { ...record, items: record.items.filter((row) => batchIds.has(productId(row.product) ?? '')) }
+      }
+      if (!result.hasNextPage) break
+    }
+  }
+}
+
+export async function getProductBuyingEstimates(products: Product[]): Promise<ProductBuyingEstimates> {
+  const tracked = products.filter(({ trackStock }) => trackStock)
+  if (!tracked.length) return {}
+  const histories = new Map(tracked.map(({ id }) => [id, new BuyingPriceHistory()]))
+  for await (const { items } of productPurchases([...histories.keys()])) {
+    for (const row of items) {
+      const id = productId(row.product)
+      const history = id && histories.get(id)
+      if (!history) continue
+      const { costMinor } = purchaseAmounts(row.quantity, row.unitPriceMinor, row.excludedVatMinor)
+      history.add(row.unitKey, row.piecesPerUnit, row.quantity, costMinor)
+    }
+  }
+  return Object.fromEntries(tracked.map((product) => [
+    product.id,
+    Object.fromEntries(histories.get(product.id)!.prices(product).flatMap((unit) => {
+      const estimate = preferredBuyingEstimate(unit)
+      return estimate ? [[unit.key, estimate]] : []
+    })),
+  ]))
+}
+
+export async function getProductBuyingHistory(product: Product) {
+  const history = new BuyingPriceHistory()
+  const chart = new Map<string, PurchasePricePoint[]>()
+  if (product.trackStock) {
+    for await (const purchase of productPurchases([product.id])) {
+      for (const [index, row] of purchase.items.entries()) {
+        if (productId(row.product) !== product.id) continue
+        const { costMinor } = purchaseAmounts(row.quantity, row.unitPriceMinor, row.excludedVatMinor)
+        const priceMinor = history.add(row.unitKey, row.piecesPerUnit, row.quantity, costMinor)
+        const points = chart.get(row.unitKey) ?? []
+        points.push({
+          id: row.id ?? `${purchase.id}:${index}`,
+          purchaseId: purchase.id,
+          number: purchase.number,
+          date: purchase.supplierDate || purchase.postedAt,
+          priceMinor,
+          quantity: row.quantity,
+        })
+        points.sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number) || b.id.localeCompare(a.id))
+        if (points.length > 30) points.pop()
+        chart.set(row.unitKey, points)
+      }
+    }
+  }
+  return {
+    units: history.prices(product),
+    chart: Object.fromEntries(Array.from(chart, ([key, points]) => [key, points.reverse()])),
+  }
+}
+
+export async function getProductSellingHistory(product: Product): Promise<{
+  units: SellingUnitPrices[]
+  recent: RecentProductSale[]
+}> {
+  const payload = await getPayload({ config })
+  const summaries = new Map<string, {
+    name?: string
+    history: PriceHistory
+    netMinor: number
+    quantityMilliunits: number
+  }>()
+  const recent: RecentProductSale[] = []
+  for (let page = 1; ; page++) {
+    const result = await payload.find({
+      collection: 'invoices', depth: 0, limit: 100, page,
+      sort: ['-issuedAt', '-createdAt', '-id'],
+      where: { 'items.product': { equals: product.id } },
+      select: {
+        invoiceNumber: true, issuedAt: true,
+        items: { product: true, quantityMilliunits: true, netMinor: true, stock: { unitKey: true, unitName: true } },
+      },
+    })
+    for (const invoice of result.docs) {
+      for (const [index, row] of invoice.items.entries()) {
+        if (productId(row.product) !== product.id) continue
+        const key = row.stock?.unitKey || 'unrecorded'
+        const unitName = row.stock?.unitKey ? row.stock.unitName || undefined : undefined
+        const summary = summaries.get(key) ?? { name: unitName, history: new PriceHistory(1_000), netMinor: 0, quantityMilliunits: 0 }
+        summary.history.add(row.netMinor, row.quantityMilliunits)
+        summary.netMinor += row.netMinor
+        summary.quantityMilliunits += row.quantityMilliunits
+        summaries.set(key, summary)
+        if (recent.length < 15) recent.push({
+          id: `${invoice.id}:${row.id ?? index}`,
+          invoiceId: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          issuedAt: invoice.issuedAt,
+          unitName,
+          quantityMilliunits: row.quantityMilliunits,
+          netMinor: row.netMinor,
+        })
+      }
+    }
+    if (!result.hasNextPage) break
+  }
+  return {
+    units: Array.from(summaries, ([key, row]) => ({
+      key, name: row.name, netMinor: row.netMinor, quantityMilliunits: row.quantityMilliunits, ...row.history.range()!,
+    })),
+    recent,
+  }
+}

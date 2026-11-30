@@ -1,6 +1,3 @@
-import config from '@payload-config'
-import { getPayload } from 'payload'
-
 import { toMarketDateInput } from '@/lib/calendar'
 import { getDocumentMarket } from '@/lib/market'
 import type { SaleSettlementInput } from '@/lib/money-types'
@@ -9,6 +6,7 @@ import type { Invoice, MoneyAccount, MoneyPayment } from '@/payload-types'
 
 import { finalizeInvoice, findByIdempotencyKey, type FinalizeInvoiceOptions } from './invoices'
 import { createMoneyAccount, createMoneyPaymentInTransaction } from './money'
+import { withStockTransaction } from './stock-ledger'
 
 function relationshipId(value: { id: string } | null | string | undefined) {
   return typeof value === 'string' ? value : value?.id
@@ -27,14 +25,8 @@ export async function finalizeInvoiceWithSettlement(
 ): Promise<FinalizedSale> {
   if (!settlement) return { invoice: await finalizeInvoice(input, options) }
 
-  const payload = await getPayload({ config })
-  const transactionID = await payload.db.beginTransaction()
-  if (transactionID === null) {
-    throw new Error('The database could not start a transaction for this unpaid sale.')
-  }
-  const req = { payload, transactionID }
-
-  try {
+  return withStockTransaction(async (req) => {
+    const { payload } = req
     const existing = await findByIdempotencyKey(input.idempotencyKey, req)
     if (existing) {
       const { docs: [account] } = await payload.find({
@@ -48,10 +40,12 @@ export async function finalizeInvoiceWithSettlement(
           idempotencyKey: { equals: settlement.initialPayment.idempotencyKey },
         },
       })).docs[0] : undefined
-      await payload.db.commitTransaction(transactionID)
       return { invoice: existing, account, initialPayment }
     }
-    const invoice = await finalizeInvoice(input, { ...options, unpaid: true }, req)
+    if (input.customerPersonId && input.customerPersonId !== settlement.personId) {
+      throw new Error('Choose the same customer for the invoice and payment balance.')
+    }
+    const invoice = await finalizeInvoice({ ...input, customerPersonId: settlement.personId }, { ...options, unpaid: true }, req)
     if (invoice.totalMinor < 1) throw new Error('A zero-value invoice cannot be marked unpaid.')
     if (
       settlement.initialPayment &&
@@ -95,10 +89,6 @@ export async function finalizeInvoiceWithSettlement(
       throw new Error('The payment key is already linked to another sale.')
     }
 
-    await payload.db.commitTransaction(transactionID)
     return { account, initialPayment, invoice }
-  } catch (error) {
-    await payload.db.rollbackTransaction(transactionID).catch(() => undefined)
-    throw error
-  }
+  })
 }

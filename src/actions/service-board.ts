@@ -8,6 +8,7 @@ import { cashAccountSchema } from '@/lib/cash'
 
 import { createProductAction, type ActionResult, type ProductActionInput } from './products'
 import { saleSettlementSchema } from '@/lib/sale-settlement-validation'
+import { stockUnitKeySchema } from '@/lib/stock'
 import {
   addServiceBoardColumn,
   createServiceBoardSale,
@@ -29,12 +30,14 @@ const serviceBoardSaleSchema = z
     cashAccount: cashAccountSchema.optional(),
     customerName: optionalText(160).optional(),
     customerPhone: optionalText(40).optional(),
+    customerPersonId: z.uuid().optional(),
     employeeId: z.uuid().nullable().optional(),
     idempotencyKey: z.uuid(),
     items: z
       .array(
         z.object({
           productId: productIdSchema,
+          stockUnitKey: stockUnitKeySchema.optional(),
           quantityMilliunits: z.number().int().min(1).max(100_000_000),
           unitPriceMinor: z.number().int().min(0).max(100_000_000),
         }),
@@ -45,19 +48,6 @@ const serviceBoardSaleSchema = z
     settlement: saleSettlementSchema.optional(),
   })
   .refine(({ cashAccount, settlement }) => cashAccount || settlement, 'Select Cash or Bank to record this sale.')
-  .superRefine(({ items }, context) => {
-    const seen = new Set<string>()
-    for (const [index, item] of items.entries()) {
-      if (seen.has(item.productId)) {
-        context.addIssue({
-          code: 'custom',
-          message: 'Each service can only be added once. Change its quantity instead.',
-          path: ['items', index, 'productId'],
-        })
-      }
-      seen.add(item.productId)
-    }
-  })
 
 export type ServiceBoardSaleInput = z.input<typeof serviceBoardSaleSchema>
 
@@ -72,6 +62,7 @@ function revalidateBoardData() {
   revalidatePath('/money/owed-to-us')
   revalidatePath('/reports')
   revalidatePath('/reports/cash')
+  revalidatePath('/stock', 'layout')
 }
 
 export async function addServiceBoardColumnAction(productId: string): Promise<ActionResult> {

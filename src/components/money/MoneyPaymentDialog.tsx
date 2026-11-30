@@ -37,6 +37,7 @@ export function MoneyPaymentDialog({
   const [payment, setPayment] = useState(() => createPaymentMethodDraft(today))
   const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
+  const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [createVoucher, setCreateVoucher] = useState(false)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
@@ -55,7 +56,7 @@ export function MoneyPaymentDialog({
         chequeDate: payment.paymentMethod === 'cheque' ? payment.chequeDate : undefined,
         chequeNumber: payment.chequeNumber || undefined,
         createReceiptVoucher: view.account.direction === 'owedToUs' && createVoucher,
-        idempotencyKey: crypto.randomUUID(),
+        idempotencyKey,
         note: note || undefined,
         otherDescription: payment.otherDescription || undefined,
         otherReference: payment.otherReference || undefined,
@@ -81,7 +82,8 @@ export function MoneyPaymentDialog({
         <form className="grid gap-4 sm:grid-cols-2" onSubmit={submit}>
           <div className="space-y-1.5"><Label htmlFor="payment-amount">{dictionary.originalAmount} *</Label><Input id="payment-amount" inputMode="decimal" required disabled={full} value={amount} onChange={(event) => setAmount(event.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="payment-date">{dictionary.paymentDate} *</Label><Input id="payment-date" type="date" required max={today} value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></div>
-          <PaymentMethodFields dictionary={dictionary} idPrefix="payment" today={today} value={payment} onChange={setPayment} />
+          <PaymentMethodFields dictionary={dictionary} idPrefix="payment" today={today} value={payment} onChange={setPayment}
+            cashAndBankOnly={Boolean(view?.account.stockPurchase)} />
           <div className="space-y-1.5"><Label htmlFor="payment-reference">{dictionary.reference}</Label><Input id="payment-reference" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} /></div>
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="payment-note">{dictionary.note}</Label><Textarea id="payment-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></div>
           {view?.account.direction === 'owedToUs' && <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={createVoucher} onCheckedChange={(checked) => setCreateVoucher(checked === true)} /><span className="text-sm">{dictionary.createIssuedVoucher}</span></label>}

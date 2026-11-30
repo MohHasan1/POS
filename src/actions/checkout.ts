@@ -10,12 +10,14 @@ import type { ActionResult } from './products'
 import type { FinalizeInvoiceInput } from '@/lib/pos-types'
 import type { SaleSettlementInput } from '@/lib/money-types'
 import { saleSettlementSchema } from '@/lib/sale-settlement-validation'
+import { stockUnitKeySchema } from '@/lib/stock'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 
 const optionalText = z.string().trim().max(500).optional()
 const checkoutSchema = z.object({
   bankPending: z.boolean().optional(),
   cashAccount: cashAccountSchema.optional(),
+  customerPersonId: z.uuid().optional(),
   employeeId: z.uuid().nullable().optional(),
   idempotencyKey: z.uuid(),
   invoiceType: z.enum(['sales', 'simplified', 'standard']),
@@ -31,6 +33,7 @@ const checkoutSchema = z.object({
     .array(
       z.object({
         productId: z.string().uuid().optional(),
+        stockUnitKey: stockUnitKeySchema.optional(),
         descriptionEnglish: optionalText,
         descriptionBangla: optionalText,
         descriptionArabic: optionalText,
@@ -78,6 +81,7 @@ export async function finalizeInvoiceAction(
     revalidatePath('/reports')
     revalidatePath('/reports/cash')
     revalidatePath('/service-board')
+    revalidatePath('/stock', 'layout')
     return { ok: true, data: { id: invoice.id } }
   } catch (error) {
     return {

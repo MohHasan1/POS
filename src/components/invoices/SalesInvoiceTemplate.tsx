@@ -88,6 +88,7 @@ export function SalesInvoiceTemplate({ invoice }: { invoice: Invoice }) {
                 </td>
                 <td className="px-1 py-2 text-right align-top tabular-nums">
                   {formatQuantity(item.quantityMilliunits, 'en-BD')}
+                  {item.stock?.unitName && <span className="block text-[9px]">{item.stock.unitName}</span>}
                 </td>
                 <td className="px-1 py-2 text-right align-top tabular-nums">
                   {money(item.unitPriceMinor)}

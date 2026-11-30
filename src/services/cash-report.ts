@@ -21,7 +21,7 @@ function addBalances(target: CashBalances, amounts: CashBalances) {
   target.bankMinor += amounts.bankMinor
 }
 
-type ActivityKind = 'salesReceived' | 'expensesPaid' | 'payrollPaid' | 'moneyPaidToPeople' | 'otherIn' | 'otherOut' | 'ownerPickup' | 'transfers' | 'adjustments'
+type ActivityKind = 'salesReceived' | 'expensesPaid' | 'payrollPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' | 'otherIn' | 'otherOut' | 'ownerPickup' | 'transfers' | 'adjustments'
 type PeriodCash = { history: CashLedger[]; net: CashBalances; moneyIn: CashBalances; moneyOut: CashBalances }
 
 function rowsThrough(rows: readonly CashLedger[], range: BusinessReportRange, now: Date) {
@@ -38,6 +38,7 @@ function summarizeActivity(rows: CashLedger[], paymentSources = new Map<string, 
   const breakdown: Record<ActivityKind, CashBalances> = {
     salesReceived: { cashMinor: 0, bankMinor: 0 }, expensesPaid: { cashMinor: 0, bankMinor: 0 },
     payrollPaid: { cashMinor: 0, bankMinor: 0 }, moneyPaidToPeople: { cashMinor: 0, bankMinor: 0 },
+    stockPurchasesPaid: { cashMinor: 0, bankMinor: 0 },
     otherIn: { cashMinor: 0, bankMinor: 0 },
     otherOut: { cashMinor: 0, bankMinor: 0 }, transfers: { cashMinor: 0, bankMinor: 0 },
     ownerPickup: { cashMinor: 0, bankMinor: 0 },
@@ -59,6 +60,8 @@ function summarizeActivity(rows: CashLedger[], paymentSources = new Map<string, 
       case 'expensesPaid': addBalances(breakdown.expensesPaid, amounts); break
       case 'payroll': addBalances(breakdown.payrollPaid, amounts); break
       case 'moneyPaidToPeople': addBalances(breakdown.moneyPaidToPeople, amounts); break
+      case 'stockPurchase':
+      case 'stockPurchasesPaid': addBalances(breakdown.stockPurchasesPaid, amounts); break
       case 'ownerPickup': addBalances(breakdown.ownerPickup, amounts); break
       case 'transfer': addBalances(breakdown.transfers, amounts); break
       case 'reconcile':
@@ -287,7 +290,12 @@ export async function getCashReport(filter: BusinessReportFilter, market: Market
     : balances
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
   const page = requestedPage === 'all' ? 1 : Math.min(Math.max(1, requestedPage), totalPages)
-  const history = requestedPage === 'all' ? rows : rows.slice((page - 1) * pageSize, page * pageSize)
+  const historyPage = requestedPage === 'all' ? rows : rows.slice((page - 1) * pageSize, page * pageSize)
+  const history = historyPage.map((row) => ({
+    ...row,
+    stockPurchasePayment: Boolean(row.source?.startsWith('stockPurchase:') ||
+      paymentSources.get(row.source ?? '')?.kind === 'stockPurchasesPaid'),
+  }))
   return {
     startedAt: initial?.effectiveAt ?? null,
     dailyBalanceDate: daily && !singleDay ? date : null,
@@ -309,7 +317,7 @@ async function getPaymentSources(payload: Awaited<ReturnType<typeof getPayload>>
     const [{ docs: payments }, { docs: expenses }] = await Promise.all([
       payload.find({
         collection: 'money-payments', req, depth: 1, pagination: false, select: { account: true, direction: true },
-        populate: { 'money-accounts': { invoice: true } }, where: { id: { in: ids } },
+        populate: { 'money-accounts': { invoice: true, stockPurchase: true } }, where: { id: { in: ids } },
       }),
       payload.find({
         collection: 'expenses', req, depth: 0, pagination: false, select: { cashPayment: true },
@@ -318,7 +326,8 @@ async function getPaymentSources(payload: Awaited<ReturnType<typeof getPayload>>
     ])
     for (const payment of payments) {
       if (payment.direction === 'weOwe') {
-        sources.set(`payment:${payment.id}`, { kind: 'moneyPaidToPeople' })
+        const isStockPurchase = typeof payment.account !== 'string' && payment.account?.stockPurchase
+        sources.set(`payment:${payment.id}`, { kind: isStockPurchase ? 'stockPurchasesPaid' : 'moneyPaidToPeople' })
         continue
       }
       const invoice = typeof payment.account === 'string' ? undefined : payment.account?.invoice
@@ -347,7 +356,9 @@ export async function getExpenseCashLinks(market: MarketProfile) {
     }),
   ])
   const claims = new Map(linkedExpenses.map(({ id, cashPayment }) => [cashPayment, id]))
-  return docs.filter(({ cashMinor, bankMinor }) => cashMinor < 0 || bankMinor < 0)
+  const sources = await getPaymentSources(payload, docs)
+  return docs.filter(({ cashMinor, bankMinor, activeSource }) =>
+    (cashMinor < 0 || bankMinor < 0) && sources.get(activeSource ?? '')?.kind !== 'stockPurchasesPaid')
     .map(({ activeSource, cashMinor, bankMinor, note, effectiveAt }) => {
       const id = activeSource!.slice('payment:'.length)
       return {

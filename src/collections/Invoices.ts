@@ -79,6 +79,8 @@ export const Invoices: CollectionConfig = {
     { name: 'cashAccount', type: 'select', options: ['cash', 'bank'] },
     { name: 'bankPending', type: 'checkbox' },
     { name: 'employee', type: 'relationship', relationTo: 'employees', index: true },
+    { name: 'customerPerson', type: 'relationship', relationTo: 'money-people', index: true },
+    { name: 'customerSnapshotName', type: 'text', maxLength: 160 },
     {
       name: 'employeeSnapshot',
       type: 'group',
@@ -157,6 +159,18 @@ export const Invoices: CollectionConfig = {
         { name: 'netMinor', type: 'number', required: true, min: 0 },
         { name: 'vatMinor', type: 'number', required: true, min: 0 },
         { name: 'totalMinor', type: 'number', required: true, min: 0 },
+        {
+          name: 'stock',
+          type: 'group',
+          fields: [
+            { name: 'unitKey', type: 'text' },
+            { name: 'unitName', type: 'text' },
+            { name: 'piecesPerUnit', type: 'number' },
+            { name: 'pieces', type: 'number' },
+            { name: 'posted', type: 'checkbox' },
+            { name: 'estimated', type: 'checkbox' },
+          ],
+        },
         {
           name: 'cost',
           type: 'group',

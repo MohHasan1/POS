@@ -3,8 +3,10 @@ import type { Metadata } from 'next'
 import { CheckoutClient } from '@/components/checkout/CheckoutClient'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
+import { getCheckoutStockCosts } from '@/services/checkout-costs'
 import { employeeRelationshipId, getEmployees } from '@/services/employees'
 import { getProducts } from '@/services/products'
+import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { getMoneyPeople } from '@/services/money'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from '@/services/settings'
 
@@ -18,6 +20,10 @@ export default async function CheckoutPage() {
     getMoneyPeople(false),
     getProducts(),
     getShopSettings(),
+  ])
+  const [stockCosts, buyingEstimates] = await Promise.all([
+    getCheckoutStockCosts(products),
+    getProductBuyingEstimates(products),
   ])
   const market = marketContextFromSettings(settings)
   const configuredDefaultEmployeeId = employeeRelationshipId(settings.defaultEmployee)
@@ -33,6 +39,7 @@ export default async function CheckoutPage() {
       </header>
       <CheckoutClient
         autoTranslateProducts={market.autoTranslateProducts}
+        buyingEstimates={buyingEstimates}
         defaultEmployeeId={defaultEmployeeId}
         defaultPriceIncludesVat={settings.defaultPriceIncludesVat ?? false}
         dictionary={dictionary}
@@ -43,6 +50,7 @@ export default async function CheckoutPage() {
         products={products}
         secondaryLanguage={market.secondaryLanguage}
         settingsReady={areShopSettingsComplete(settings)}
+        stockCosts={stockCosts}
       />
     </div>
   )

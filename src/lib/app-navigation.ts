@@ -1,4 +1,6 @@
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
   Banknote,
   Boxes,
   Building2,
@@ -7,163 +9,59 @@ import {
   ContactRound,
   FileText,
   History,
-  Home,
-  HandCoins,
   Package,
-  ReceiptText,
   ReceiptCent,
+  ReceiptText,
   Settings,
   ShoppingCart,
   UsersRound,
   WalletCards,
+  Warehouse,
+  type LucideIcon,
 } from 'lucide-react'
 
+import type { Dictionary } from './localization'
 import { marketSupports, type MarketProfile } from './market'
 
-export const appNavigation = [
-  {
-    href: '/',
-    labelKey: 'home',
-    homeLabelKey: 'home',
-    homeDescriptionKey: 'welcome',
-    icon: Home,
-    primary: false,
-  },
-  {
-    href: '/checkout',
-    labelKey: 'checkout',
-    homeLabelKey: 'startCheckout',
-    homeDescriptionKey: 'homeCheckoutDescription',
-    icon: ShoppingCart,
-    primary: true,
-  },
-  {
-    href: '/service-board',
-    labelKey: 'serviceBoard',
-    homeLabelKey: 'serviceBoard',
-    homeDescriptionKey: 'homeServiceBoardDescription',
-    icon: Columns3,
-    primary: true,
-  },
-  {
-    href: '/money/owed-to-us',
-    labelKey: 'money',
-    homeLabelKey: 'money',
-    homeDescriptionKey: 'homeMoneyDescription',
-    icon: HandCoins,
-    primary: false,
-  },
-  {
-    href: '/invoices',
-    labelKey: 'invoices',
-    homeLabelKey: 'invoices',
-    homeDescriptionKey: 'homeInvoicesDescription',
-    icon: FileText,
-    primary: false,
-  },
-  {
-    href: '/historical-sales',
-    labelKey: 'recordPastSale',
-    homeLabelKey: 'homeHistoryLabel',
-    homeDescriptionKey: 'homeHistoricalSalesDescription',
-    icon: History,
-    marketFeature: 'historicalSales',
-    primary: false,
-  },
-  {
-    href: '/products',
-    labelKey: 'products',
-    homeLabelKey: 'products',
-    homeDescriptionKey: 'homeProductsDescription',
-    icon: Boxes,
-    primary: false,
-  },
-  {
-    href: '/supplies',
-    labelKey: 'supplies',
-    homeLabelKey: 'supplies',
-    homeDescriptionKey: 'homeSuppliesDescription',
-    icon: Package,
-    primary: false,
-  },
-  {
-    href: '/employees',
-    labelKey: 'employees',
-    homeLabelKey: 'employees',
-    homeDescriptionKey: 'homeEmployeesDescription',
-    icon: UsersRound,
-    primary: false,
-  },
-  {
-    href: '/people',
-    labelKey: 'people',
-    homeLabelKey: 'people',
-    homeDescriptionKey: 'homePeopleDescription',
-    homeVisible: false,
-    icon: ContactRound,
-    primary: false,
-  },
-  {
-    href: '/payroll',
-    labelKey: 'payroll',
-    homeLabelKey: 'homePayrollLabel',
-    homeDescriptionKey: 'homePayrollDescription',
-    icon: WalletCards,
-    primary: false,
-  },
-  {
-    href: '/reports',
-    labelKey: 'reports',
-    homeLabelKey: 'reports',
-    homeDescriptionKey: 'homeReportsDescription',
-    icon: ChartNoAxesCombined,
-    primary: false,
-  },
-  {
-    href: '/reports/cash',
-    labelKey: 'cashSummaryTitle',
-    homeLabelKey: 'homeCashLabel',
-    homeDescriptionKey: 'cashSummaryDescription',
-    icon: Banknote,
-    primary: false,
-  },
-  {
-    href: '/expenses',
-    labelKey: 'expenses',
-    homeLabelKey: 'expenses',
-    homeDescriptionKey: 'homeExpensesDescription',
-    icon: ReceiptCent,
-    homeVisible: false,
-    primary: false,
-  },
-  {
-    href: '/receipt-vouchers',
-    labelKey: 'receiptVouchers',
-    homeLabelKey: 'homeVouchersLabel',
-    homeDescriptionKey: 'homeReceiptVouchersDescription',
-    icon: ReceiptText,
-    primary: false,
-  },
-  {
-    href: '/business',
-    labelKey: 'businessInformation',
-    homeLabelKey: 'homeBusinessLabel',
-    homeDescriptionKey: 'homeBusinessDescription',
-    icon: Building2,
-    primary: false,
-  },
-  {
-    href: '/settings',
-    labelKey: 'settings',
-    homeLabelKey: 'settings',
-    homeDescriptionKey: 'homeSettingsDescription',
-    icon: Settings,
-    primary: false,
-  },
-] as const
+export const quickNavigationSurface = 'border bg-muted/45 text-foreground transition-colors hover:bg-accent focus-visible:ring-ring'
 
-export function getAppNavigation(profile: MarketProfile) {
-  return appNavigation.filter(
-    (item) => !('marketFeature' in item) || marketSupports(profile, item.marketFeature),
-  )
+export type NavigationItem = {
+  href: string
+  icon: LucideIcon
+  label: string
+}
+
+export function getAppNavigation(dictionary: Dictionary, market: MarketProfile) {
+  const primary: NavigationItem[] = [
+    { href: '/checkout', icon: ShoppingCart, label: dictionary.checkout },
+    { href: '/service-board', icon: Columns3, label: dictionary.serviceBoard },
+    { href: '/receipt-vouchers', icon: ReceiptText, label: dictionary.receiptVouchers },
+  ]
+  const money: NavigationItem[] = [
+    { href: '/money/owed-to-us', icon: ArrowDownLeft, label: dictionary.owedToUs },
+    { href: '/money/we-owe', icon: ArrowUpRight, label: dictionary.weOwe },
+  ]
+  const manage: NavigationItem[] = [
+    { href: '/products', icon: Boxes, label: dictionary.products },
+    { href: '/stock', icon: Warehouse, label: dictionary.stock.title },
+    { href: '/employees', icon: UsersRound, label: dictionary.employees },
+    { href: '/people', icon: ContactRound, label: dictionary.people },
+    ...(marketSupports(market, 'historicalSales')
+      ? [{ href: '/historical-sales', icon: History, label: dictionary.recordPastSale }]
+      : []),
+  ]
+  const records: NavigationItem[] = [
+    { href: '/invoices', icon: FileText, label: dictionary.invoices },
+    { href: '/reports', icon: ChartNoAxesCombined, label: dictionary.reports },
+    { href: '/reports/cash', icon: Banknote, label: dictionary.cashSummaryTitle },
+    { href: '/expenses', icon: ReceiptCent, label: dictionary.expenses },
+    { href: '/payroll', icon: WalletCards, label: dictionary.payroll },
+    { href: '/supplies', icon: Package, label: dictionary.supplyTracker.title },
+  ]
+  const settings: NavigationItem[] = [
+    { href: '/business', icon: Building2, label: dictionary.businessInformation },
+    { href: '/settings', icon: Settings, label: dictionary.settings },
+  ]
+
+  return { primary, money, manage, records, settings }
 }

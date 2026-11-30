@@ -15,7 +15,7 @@ export const MoneyAccounts: CollectionConfig = {
     create: authenticated,
     delete: () => false,
     read: authenticated,
-    update: authenticated,
+    update: ({ req }) => authenticated({ req }) ? { stockPurchase: { exists: false } } : false,
   },
   fields: [
     { name: 'id', type: 'text', required: true, defaultValue: () => randomUUID() },
@@ -40,6 +40,7 @@ export const MoneyAccounts: CollectionConfig = {
         { label: 'Unpaid invoice', value: 'unpaidInvoice' },
         { label: 'Money lent', value: 'moneyLent' },
         { label: 'Supplier credit', value: 'supplierCredit' },
+        { label: 'Past transaction', value: 'pastTransaction' },
         { label: 'Borrowed money', value: 'borrowedMoney' },
         { label: 'Other', value: 'other' },
       ],
@@ -67,6 +68,10 @@ export const MoneyAccounts: CollectionConfig = {
     { name: 'recordDate', type: 'date', required: true, index: true },
     { name: 'dueDate', type: 'date', index: true },
     { name: 'invoice', type: 'relationship', relationTo: 'invoices', unique: true, index: true },
+    {
+      name: 'stockPurchase', type: 'relationship', relationTo: 'stock-purchases', unique: true, index: true,
+      admin: { readOnly: true }, access: { create: () => false, update: () => false },
+    },
     {
       name: 'products',
       type: 'array',

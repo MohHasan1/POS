@@ -2,12 +2,7 @@ import type { MarketProfile } from './market'
 import type { MoneyAccount, MoneyPayment, MoneyPerson } from '@/payload-types'
 
 export type MoneyDirection = 'owedToUs' | 'weOwe'
-export type MoneyKind =
-  | 'borrowedMoney'
-  | 'moneyLent'
-  | 'other'
-  | 'supplierCredit'
-  | 'unpaidInvoice'
+export type MoneyKind = MoneyAccount['kind']
 export type MoneyPaymentMethod = 'bank_transfer' | 'cash' | 'cheque' | 'other'
 export type MoneyDerivedStatus = 'open' | 'overdue' | 'paid' | 'voided'
 export type InvoicePaymentStatus = 'paid' | 'partial' | 'unpaid'
@@ -57,11 +52,12 @@ export type MoneyAccountInput = {
   products?: MoneyProductInput[]
   recordDate: string
   reference?: string
+  stockPurchaseId?: string
 }
 
 export type MoneyAccountUpdateInput = Omit<
   MoneyAccountInput,
-  'direction' | 'idempotencyKey' | 'invoiceId'
+  'direction' | 'idempotencyKey' | 'invoiceId' | 'stockPurchaseId'
 >
 
 export type MoneyPaymentInput = {
@@ -107,7 +103,6 @@ export type MoneyDashboard = {
   accounts: MoneyAccountView[]
   market: MarketProfile
   people: MoneyPerson[]
-  personBalances: MoneyPersonBalance[]
   summary: MoneySummary
 }
 
