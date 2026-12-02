@@ -891,7 +891,7 @@
     "cashFromMorning": "Cash carried from Morning",
     "bankFromMorning": "Bank carried from Morning",
     "fromMorning": "From Morning",
-    "shiftCashAfterExpenses": "Cash after expenses (excl. opening)",
+    "shiftCashAfterPayments": "Cash after payments (excl. opening)",
     "shiftBankChange": "Bank change this shift",
     "shiftChange": "Shift change",
     "drawerVatHelp": "These balances exclude sales VAT.",

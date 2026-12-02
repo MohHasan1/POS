@@ -891,7 +891,7 @@
     "cashFromMorning": "সকাল থেকে আনা নগদ",
     "bankFromMorning": "সকাল থেকে আনা ব্যাংক ব্যালেন্স",
     "fromMorning": "সকাল থেকে",
-    "shiftCashAfterExpenses": "শুরুর নগদ বাদ দিয়ে খরচের পরের নগদ",
+    "shiftCashAfterPayments": "শুরুর নগদ বাদ দিয়ে পরিশোধের পরের নগদ",
     "shiftBankChange": "এই শিফটে ব্যাংক ব্যালেন্সের পরিবর্তন",
     "shiftChange": "শিফটের পরিবর্তন",
     "drawerVatHelp": "এই ব্যালেন্সগুলোতে বিক্রির ভ্যাট ধরা হয়নি।",

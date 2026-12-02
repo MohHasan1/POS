@@ -83,12 +83,13 @@ export function cashShiftDrawerFigures(cash: CashReport, copy: CashLabels) {
   const { moneyIn, moneyOut, breakdown } = balances ?? activity
   const evening = view.shift === 'evening'
   const change = cashShiftChange({ moneyIn, moneyOut, ownerPickup: breakdown.ownerPickup })
+  const totalOut = cashPaymentTotals(breakdown).totalMinor - breakdown.otherOut.cashMinor - breakdown.otherOut.bankMinor
   return [
     { label: copy.hand, value: balances?.closing.cashMinor ?? null },
     { label: copy.dayStartingCash, value: balances ? openingEditor.balances.cashMinor : null },
     ...(evening ? [{ label: copy.cashFromMorning, value: balances?.carried.cashMinor ?? null }] : []),
-    { label: copy.expensesPaid, value: cashPaymentTotals(breakdown).expensesMinor },
-    { label: copy.shiftCashAfterExpenses, value: change.cashMinor },
+    { label: copy.outflow, value: totalOut },
+    { label: copy.shiftCashAfterPayments, value: change.cashMinor },
     ...(evening ? [{ label: copy.bankFromMorning, value: balances?.carried.bankMinor ?? null }] : []),
     { label: copy.shiftBankChange, value: change.bankMinor },
     { label: copy.endingBank, value: balances?.closing.bankMinor ?? null },

@@ -105,16 +105,19 @@ describe('cash tracking with real source records', () => {
       assert.deepEqual(await startEveningShift(businessDate, now), handover)
 
       const payload = await getPayload({ config })
-      for (const [id, offset, cashMinor, bankMinor] of [
-        ['morning-income', -2, 500, 300],
-        ['morning-expense', -1, -200, -100],
-        ['evening-payment', 0, -700, -25],
-        ['evening-bank', 1, 0, 200],
+      for (const [id, kind, offset, cashMinor, bankMinor] of [
+        ['morning-income', 'income', -3, 500, 300],
+        ['morning-expense', 'expense', -2, -200, -100],
+        ['morning-payroll', 'payroll', -1, -100, 0],
+        ['evening-payment', 'expense', 0, -700, -25],
+        ['evening-bank', 'income', 1, 0, 200],
+        ['evening-outflow', 'outflow', 2, -50, 0],
+        ['evening-transfer', 'transfer', 3, -50, 50],
       ] as const) {
         await payload.create({ collection: 'cash-ledger', data: {
           id, effectiveAt: new Date(handoverTime.getTime() + offset).toISOString(),
           countryCode: profile.countryCode, currencyCode: profile.currencyCode,
-          kind: cashMinor < 0 ? 'expense' : 'income', cashMinor, bankMinor,
+          kind, cashMinor, bankMinor,
         } })
       }
       const report = (shift: 'total' | 'morning' | 'evening') =>
@@ -123,12 +126,12 @@ describe('cash tracking with real source records', () => {
       const morning = await report('morning')
       const evening = await report('evening')
       const ids = (result: typeof total) => result.activity.history.map(({ id }) => id)
-      assert.deepEqual(ids(morning), ['morning-expense', 'morning-income'])
-      assert.deepEqual(ids(evening), ['evening-bank', 'evening-payment'])
+      assert.deepEqual(ids(morning), ['morning-payroll', 'morning-expense', 'morning-income'])
+      assert.deepEqual(ids(evening), ['evening-transfer', 'evening-outflow', 'evening-bank', 'evening-payment'])
       assert.deepEqual([...ids(evening), ...ids(morning)], ids(total))
-      assert.deepEqual(morning.balances?.closing, { cashMinor: 1300, bankMinor: 1000 })
+      assert.deepEqual(morning.balances?.closing, { cashMinor: 1200, bankMinor: 1000 })
       assert.deepEqual(evening.balances?.carried, morning.balances?.closing)
-      assert.deepEqual(evening.balances?.closing, { cashMinor: 600, bankMinor: 1175 })
+      assert.deepEqual(evening.balances?.closing, { cashMinor: 400, bankMinor: 1225 })
       assert.deepEqual(evening.balances?.closing, total.balances?.closing)
       for (const [shift, report] of [['morning', morning], ['evening', evening]] as const) {
         assert.deepEqual(total.shiftSummaries?.[shift], {
@@ -144,13 +147,13 @@ describe('cash tracking with real source records', () => {
         cashShiftDrawerFigures(cash, labels).map(({ label, value }) => [label, value]),
       )
       assert.deepEqual(shiftFigures(morning), {
-        [labels.hand]: 1300, [labels.dayStartingCash]: 1000, [labels.expensesPaid]: 300,
-        [labels.shiftCashAfterExpenses]: 300, [labels.shiftBankChange]: 200, [labels.endingBank]: 1000,
+        [labels.hand]: 1200, [labels.dayStartingCash]: 1000, [labels.outflow]: 400,
+        [labels.shiftCashAfterPayments]: 200, [labels.shiftBankChange]: 200, [labels.endingBank]: 1000,
       })
       assert.deepEqual(shiftFigures(evening), {
-        [labels.hand]: 600, [labels.dayStartingCash]: 1000, [labels.cashFromMorning]: 1300,
-        [labels.expensesPaid]: 725, [labels.shiftCashAfterExpenses]: -700,
-        [labels.bankFromMorning]: 1000, [labels.shiftBankChange]: 175, [labels.endingBank]: 1175,
+        [labels.hand]: 400, [labels.dayStartingCash]: 1000, [labels.cashFromMorning]: 1200,
+        [labels.outflow]: 775, [labels.shiftCashAfterPayments]: -800,
+        [labels.bankFromMorning]: 1000, [labels.shiftBankChange]: 225, [labels.endingBank]: 1225,
       })
       const nextDay = new Date(dateInputToISOString('2026-11-29', profile))
       const past = await getCashReport({ period: 'yesterday' }, profile, 1, nextDay, undefined, 'evening')
