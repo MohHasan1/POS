@@ -14,7 +14,7 @@ import { SettingsSection } from '@/components/ui/settings-section'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { BusinessReportFilter, BusinessReportPeriod, BusinessReportSummary, BusinessReportWarnings } from '@/lib/business-report-types'
 import { formatMarketDateTime } from '@/lib/calendar'
-import { cashBeforeOwnerPickup, cashDrawerFigures, cashMovementLabels, cashReportParams, cashReportPeriodLabels, cashShiftDrawerFigures, cashSummaryFigures, cashSummaryHref, cashSummaryPath, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
+import { cashBeforeOwnerPickup, cashMovementLabels, cashReportParams, cashReportPeriodLabels, cashSummaryFigures, cashSummaryHref, cashSummaryPath, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale, type MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
@@ -24,6 +24,7 @@ import type { CashClosingReport } from '@/services/cash-closing'
 
 import { CashBalanceBreakdown, CashBalanceEquations } from './CashBalanceBreakdown'
 import { CashClosingPanel } from './CashClosingPanel'
+import { CashDrawerSummary } from './CashDrawerSummary'
 import { CashMovementDialog } from './CashMovementDialog'
 import { CashOpeningDialog } from './CashOpeningDialog'
 import { CashSaleReviewDialog } from './CashSaleReviewDialog'
@@ -65,7 +66,6 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
   const hasPickup = pickup.cashMinor !== 0 || pickup.bankMinor !== 0
   const businessBalance = cashBeforeOwnerPickup(balances?.closing ?? activity.net, pickup)
   const isTotal = view.shift === 'total'
-  const drawerFigures = isTotal ? cashDrawerFigures(balances, copy) : cashShiftDrawerFigures(cash, copy)
   const canRecordMovement = isTotal || (view.day === today && (view.shift === 'evening' || !view.handoverAt))
   const openingBalances = openingBalanceRows(cash, dictionary)
   const figures = summary && cashSummaryFigures(cash, summary, filter.period, dictionary, market)
@@ -120,11 +120,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
 
       <CashShiftNavigation view={view} filter={filter} dictionary={dictionary} formatDate={date} />
 
-      <section className="space-y-2" aria-label={copy.drawerBalances}>
-        <MetricCards money={money} values={drawerFigures} cardClassName="bg-muted/50 [&_p]:text-2xl"
-          columns={view.shift === 'evening' ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'} />
-        {saudiVat && <p className="text-xs text-muted-foreground">{copy.drawerVatHelp}</p>}
-      </section>
+      <CashDrawerSummary report={cash} dictionary={dictionary} money={money} excludeVat={saudiVat} />
 
       {shiftSummaries && (
         <CashShiftSummaries {...shiftSummaries} isToday={view.day === today} dictionary={dictionary} money={money} />

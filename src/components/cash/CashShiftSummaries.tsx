@@ -80,7 +80,7 @@ export function CashShiftSummaries({ morning, evening, isToday, dictionary, mone
   const copy = dictionary.cashSummary
   const shifts = [
     { title: copy.shiftMorning, summary: morning, current: isToday && !evening, openingLabel: copy.opening },
-    { title: copy.shiftEvening, summary: evening, current: isToday, openingLabel: copy.fromMorning },
+    { title: copy.shiftEvening, summary: evening, current: isToday, openingLabel: copy.eveningOpening },
   ]
 
   return (

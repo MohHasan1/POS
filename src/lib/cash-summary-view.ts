@@ -83,28 +83,38 @@ export function cashShiftDrawerFigures(cash: CashReport, copy: CashLabels) {
   const { moneyIn, moneyOut, breakdown } = balances ?? activity
   const evening = view.shift === 'evening'
   const change = cashShiftChange({ moneyIn, moneyOut, ownerPickup: breakdown.ownerPickup })
-  const totalOut = cashPaymentTotals(breakdown).totalMinor - breakdown.otherOut.cashMinor - breakdown.otherOut.bankMinor
-  return [
-    { label: copy.hand, value: balances?.closing.cashMinor ?? null },
-    { label: copy.dayStartingCash, value: balances ? openingEditor.balances.cashMinor : null },
-    ...(evening ? [{ label: copy.cashFromMorning, value: balances?.carried.cashMinor ?? null }] : []),
-    { label: copy.outflow, value: totalOut },
-    { label: copy.shiftCashAfterPayments, value: change.cashMinor },
-    ...(evening ? [{ label: copy.bankFromMorning, value: balances?.carried.bankMinor ?? null }] : []),
-    { label: copy.shiftBankChange, value: change.bankMinor },
-    { label: copy.endingBank, value: balances?.closing.bankMinor ?? null },
-  ]
+  const payments = [breakdown.expensesPaid, breakdown.payrollPaid, breakdown.moneyPaidToPeople,
+    breakdown.stockPurchasesPaid, breakdown.otherOut]
+  const paid = (account: keyof CashBalances) => payments.reduce((total, amount) => total - amount[account], 0)
+  const startingCash = openingEditor.balances.cashMinor
+  return {
+    cash: [
+      { label: copy.hand, value: balances?.closing.cashMinor ?? null },
+      { label: copy.dayStartingCash, value: balances ? startingCash : null },
+      ...(evening ? [{ label: copy.cashFromMorning, value: balances && balances.carried.cashMinor - startingCash }] : []),
+      { label: copy.outflow, value: paid('cashMinor') },
+      { label: copy.shiftCashAfterPayments, value: change.cashMinor },
+    ],
+    bank: [
+      { label: copy.endingBank, value: balances?.closing.bankMinor ?? null },
+      ...(evening ? [{ label: copy.bankFromMorning, value: balances?.carried.bankMinor ?? null }] : []),
+      { label: copy.outflow, value: paid('bankMinor') },
+      { label: copy.shiftBankChange, value: change.bankMinor },
+    ],
+  }
 }
 
 export function cashDrawerFigures(balances: CashReport['balances'], copy: CashLabels) {
   const pickup = balances?.breakdown.ownerPickup
   const cashChange = balances &&
     cashBeforeOwnerPickup(balances.closing, balances.breakdown.ownerPickup).cashMinor - balances.carried.cashMinor
-  return [
-    { label: copy.hand, value: balances?.closing.cashMinor ?? null },
-    { label: pickup?.cashMinor ? copy.cashChangeBeforePickup : copy.cashExcludingOpening, value: cashChange },
-    { label: copy.endingBank, value: balances?.closing.bankMinor ?? null },
-  ]
+  return {
+    cash: [
+      { label: copy.hand, value: balances?.closing.cashMinor ?? null },
+      { label: pickup?.cashMinor ? copy.cashChangeBeforePickup : copy.cashExcludingOpening, value: cashChange },
+    ],
+    bank: [{ label: copy.endingBank, value: balances?.closing.bankMinor ?? null }],
+  }
 }
 
 export function openingBalanceRows(cash: CashReport, dictionary: Dictionary) {

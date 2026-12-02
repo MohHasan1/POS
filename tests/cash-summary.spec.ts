@@ -143,17 +143,25 @@ describe('cash tracking with real source records', () => {
         })
       }
       const labels = dictionaryForLocale('en').cashSummary
-      const shiftFigures = (cash: typeof total) => Object.fromEntries(
-        cashShiftDrawerFigures(cash, labels).map(({ label, value }) => [label, value]),
-      )
+      const shiftFigures = (cash: typeof total) => {
+        const figures = cashShiftDrawerFigures(cash, labels)
+        const byLabel = (row: typeof figures.cash) => Object.fromEntries(row.map(({ label, value }) => [label, value]))
+        return { cash: byLabel(figures.cash), bank: byLabel(figures.bank) }
+      }
       assert.deepEqual(shiftFigures(morning), {
-        [labels.hand]: 1200, [labels.dayStartingCash]: 1000, [labels.outflow]: 400,
-        [labels.shiftCashAfterPayments]: 200, [labels.shiftBankChange]: 200, [labels.endingBank]: 1000,
+        cash: {
+          [labels.hand]: 1200, [labels.dayStartingCash]: 1000, [labels.outflow]: 300, [labels.shiftCashAfterPayments]: 200,
+        },
+        bank: { [labels.endingBank]: 1000, [labels.outflow]: 100, [labels.shiftBankChange]: 200 },
       })
       assert.deepEqual(shiftFigures(evening), {
-        [labels.hand]: 400, [labels.dayStartingCash]: 1000, [labels.cashFromMorning]: 1200,
-        [labels.outflow]: 775, [labels.shiftCashAfterPayments]: -800,
-        [labels.bankFromMorning]: 1000, [labels.shiftBankChange]: 225, [labels.endingBank]: 1225,
+        cash: {
+          [labels.hand]: 400, [labels.dayStartingCash]: 1000, [labels.cashFromMorning]: 200,
+          [labels.outflow]: 750, [labels.shiftCashAfterPayments]: -800,
+        },
+        bank: {
+          [labels.endingBank]: 1225, [labels.bankFromMorning]: 1000, [labels.outflow]: 25, [labels.shiftBankChange]: 225,
+        },
       })
       const nextDay = new Date(dateInputToISOString('2026-11-29', profile))
       const past = await getCashReport({ period: 'yesterday' }, profile, 1, nextDay, undefined, 'evening')
@@ -562,7 +570,9 @@ describe('cash tracking with real source records', () => {
     const copy = dictionary.cashSummary
     assert.deepEqual(openingBalanceRows(closingDay, dictionary).map(({ values }) => values.map(({ value }) => value)),
       [[10_300, 500, 9_800], [10_000, 10_000, 0]])
-    assert.deepEqual(cashDrawerFigures(closingDay.balances, copy).map(({ value }) => value), [2_300, 9_800, 10_000])
+    const drawerFigures = cashDrawerFigures(closingDay.balances, copy)
+    assert.deepEqual(drawerFigures.cash.map(({ value }) => value), [2_300, 9_800])
+    assert.deepEqual(drawerFigures.bank.map(({ value }) => value), [10_000])
     assert.deepEqual(cashBalanceRows(closingDay, copy).slice(-3).map(({ label, amounts }) => [label, amounts.cashMinor]), [
       [copy.balanceBeforePickup, 10_300], [copy.ownerPickup, -8_000], [copy.balanceAfterPickup, 2_300],
     ])
