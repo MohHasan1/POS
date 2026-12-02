@@ -63,6 +63,7 @@ export const Products: CollectionConfig = {
         { name: 'buy', type: 'checkbox', required: true },
         { name: 'sell', type: 'checkbox', required: true },
         { name: 'priceMinor', type: 'number', min: 0 },
+        { name: 'fallbackCostMinor', type: 'number', min: 0 },
         { name: 'externalCode', type: 'text', unique: true },
       ],
     },

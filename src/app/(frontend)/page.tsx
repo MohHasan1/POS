@@ -9,13 +9,13 @@ import {
 } from '@/components/dashboard/SalesOverviewSection'
 import { buttonVariants } from '@/components/ui/button'
 import { DashboardQuickActions } from '@/components/dashboard/DashboardQuickActions'
+import { DashboardSalesTotals } from '@/components/dashboard/DashboardSalesTotals'
 import { getBusinessLogo } from '@/lib/business-information'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { formatMarketDateTime } from '@/lib/calendar'
 import { localizedName, marketLocale, normalizedTranslations } from '@/lib/market'
 import { formatMoney, formatQuantity } from '@/lib/money'
-import type { SalesPeriodMetric } from '@/lib/service-board-types'
 import { cn } from '@/lib/utils'
 import { getInvoices } from '@/services/invoices'
 import { getSalesDashboard } from '@/services/sales-reporting'
@@ -39,12 +39,6 @@ export default async function HomePage() {
   }).format(new Date())
   const shopName = settings.displayName || settings.sellerNameEnglish || dictionary.defaultShopName
   const businessLogo = getBusinessLogo(settings)
-  const periods: Array<{ label: string; metric: SalesPeriodMetric }> = [
-    { label: dictionary.todaySales, metric: dashboard.today },
-    { label: dictionary.monthSales, metric: dashboard.month },
-    { label: dictionary.yearSales, metric: dashboard.year },
-    { label: dictionary.allTimeSales, metric: dashboard.allTime },
-  ]
 
   return (
     <SalesPrivacyProvider
@@ -83,36 +77,7 @@ export default async function HomePage() {
         hideLabel={dictionary.hideSalesOverview}
         showLabel={dictionary.showSalesOverview}
       >
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {periods.map(({ label, metric }) => (
-            <article key={label} className="rounded-lg border bg-card p-4 shadow-sm">
-              <p className="text-xs font-medium text-muted-foreground">{label}</p>
-              <p className="mt-2 text-2xl font-semibold tabular-nums">
-                <SalesOverviewValue>
-                  {formatMoney(metric.totalMinor, dashboard.market, dateLocale)}
-                </SalesOverviewValue>
-              </p>
-              <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span>
-                  <SalesOverviewValue>
-                    {dictionary.invoiceCount.replace(
-                      '{count}',
-                      new Intl.NumberFormat(dateLocale).format(metric.invoiceCount),
-                    )}
-                  </SalesOverviewValue>
-                </span>
-                <span>
-                  <SalesOverviewValue>
-                    {dictionary.averageSale.replace(
-                      '{amount}',
-                      formatMoney(metric.averageMinor, dashboard.market, dateLocale),
-                    )}
-                  </SalesOverviewValue>
-                </span>
-              </div>
-            </article>
-          ))}
-        </div>
+        <DashboardSalesTotals dashboard={dashboard} dictionary={dictionary} locale={dateLocale} />
 
         <div className="space-y-2">
           <h3 className="text-sm font-medium">{dictionary.money}</h3>

@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import type { ProductSummary } from '@/lib/pos-types'
+import { stockUnitSizeSchema } from '@/lib/stock'
 import {
   createProduct,
   setProductActive,
@@ -38,7 +39,10 @@ const productSchema = z.object({
   priceIncludesVat: z.boolean(),
 })
 
-const createProductSchema = productSchema.extend({ trackStock: z.boolean().optional() })
+const createProductSchema = productSchema.extend({
+  trackStock: z.boolean().optional(),
+  initialStockUnit: stockUnitSizeSchema.optional(),
+})
 
 export type ProductActionInput = z.input<typeof createProductSchema>
 export type ActionResult<T = undefined> = { ok: true; data?: T } | { ok: false; error: string }

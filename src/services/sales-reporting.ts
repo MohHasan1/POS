@@ -3,7 +3,7 @@ import { sql, type SQLiteAdapter } from '@payloadcms/db-sqlite'
 import { soldStockQuantity } from '@/lib/stock'
 import { getPayload, type Payload } from 'payload'
 
-import type { SalesDashboard, SalesPeriodMetric, TopServiceMetric } from '@/lib/service-board-types'
+import type { DashboardSalesPeriod, SalesDashboard, SalesPeriodMetric, TopServiceMetric } from '@/lib/service-board-types'
 import { getPeriodBounds } from '@/lib/calendar'
 import { DEFAULT_MARKET, type MarketProfile, type SecondaryLanguage } from '@/lib/market'
 import type { Invoice } from '@/payload-types'
@@ -24,6 +24,12 @@ function salesMetric(invoiceCount: number, totalMinor: number): SalesPeriodMetri
 
 function periodMetric(invoices: Invoice[]): SalesPeriodMetric {
   return salesMetric(invoices.length, invoices.reduce((total, invoice) => total + invoice.totalMinor, 0))
+}
+
+function dashboardPeriod(invoices: Invoice[]): DashboardSalesPeriod {
+  const gross = periodMetric(invoices)
+  const vatMinor = invoices.reduce((total, invoice) => total + invoice.vatMinor, 0)
+  return { ...gross, netMinor: gross.totalMinor - vatMinor }
 }
 
 function inRange(invoice: Invoice, start: Date, end: Date): boolean {
@@ -49,12 +55,12 @@ export function buildSalesDashboard(
     inRange(invoice, bounds.yearStart, bounds.nextYearStart),
   )
   return {
-    allTime: periodMetric(invoices),
-    month: periodMetric(month),
+    allTime: dashboardPeriod(invoices),
+    month: dashboardPeriod(month),
     ...cashMetrics,
-    today: periodMetric(today),
+    today: dashboardPeriod(today),
     topServices: mostSoldProducts(month),
-    year: periodMetric(year),
+    year: dashboardPeriod(year),
     market,
     secondaryLanguage,
   }
@@ -143,12 +149,16 @@ export async function getSalesDashboard(now = new Date()): Promise<SalesDashboar
   if (db) {
     const monthStart = bounds.monthStart.toISOString()
     const monthEnd = bounds.nextMonthStart.toISOString()
+    const totals = sql`
+      SELECT COUNT(*) AS count, COALESCE(SUM(total_minor), 0) AS total,
+        COALESCE(SUM(vat_minor), 0) AS vat
+      FROM invoices
+    `
     const totalsInPeriod = (start: string, end: string) => sql`
-      SELECT COUNT(*) AS count, COALESCE(SUM(total_minor), 0) AS total
-      FROM invoices WHERE issued_at >= ${start} AND issued_at < ${end}
+      ${totals} WHERE issued_at >= ${start} AND issued_at < ${end}
     `
     const [allTime, today, month, year, { docs: monthInvoices }] = await Promise.all([
-      db.run(sql`SELECT COUNT(*) AS count, COALESCE(SUM(total_minor), 0) AS total FROM invoices`),
+      db.run(totals),
       db.run(totalsInPeriod(range.start, range.end)),
       db.run(totalsInPeriod(monthStart, monthEnd)),
       db.run(totalsInPeriod(bounds.yearStart.toISOString(), bounds.nextYearStart.toISOString())),
@@ -163,7 +173,10 @@ export async function getSalesDashboard(now = new Date()): Promise<SalesDashboar
         },
       }),
     ])
-    const metric = (result: typeof allTime) => salesMetric(Number(result.rows[0].count), Number(result.rows[0].total))
+    const metric = ({ rows: [row] }: typeof allTime): DashboardSalesPeriod => {
+      const gross = salesMetric(Number(row.count), Number(row.total))
+      return { ...gross, netMinor: gross.totalMinor - Number(row.vat) }
+    }
     return {
       allTime: metric(allTime), today: metric(today), month: metric(month), year: metric(year),
       topServices: mostSoldProducts(monthInvoices),

@@ -10,6 +10,7 @@ import {
   FileText,
   History,
   Package,
+  PackagePlus,
   ReceiptCent,
   ReceiptText,
   Settings,
@@ -44,6 +45,7 @@ export function getAppNavigation(dictionary: Dictionary, market: MarketProfile) 
   const manage: NavigationItem[] = [
     { href: '/products', icon: Boxes, label: dictionary.products },
     { href: '/stock', icon: Warehouse, label: dictionary.stock.title },
+    { href: '/stock/restock', icon: PackagePlus, label: dictionary.stock.restock },
     { href: '/employees', icon: UsersRound, label: dictionary.employees },
     { href: '/people', icon: ContactRound, label: dictionary.people },
     ...(marketSupports(market, 'historicalSales')

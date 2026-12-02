@@ -60,6 +60,7 @@ import type { ExpenseCashLink } from '@/services/cash-report'
 
 const ALL_VALUES = '__all__'
 const PAGE_SIZE = 15
+const paymentMethodLabels = { cash: 'payrollCash', bank: 'payrollBank', other: 'payrollOther' } as const
 
 type RecordMode =
   | { kind: 'create' }
@@ -343,13 +344,7 @@ function ExpenseRecordDialog({
                   onValueChange={(value) => setPaymentMethod(value as typeof paymentMethod)}
                 >
                   <SelectTrigger id="expense-payment-method" className="w-full">
-                    <SelectValue>
-                      {paymentMethod === 'bank'
-                        ? dictionary.payrollBank
-                        : paymentMethod === 'other'
-                          ? dictionary.payrollOther
-                          : dictionary.payrollCash}
-                    </SelectValue>
+                    <SelectValue>{dictionary[paymentMethodLabels[paymentMethod]]}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="cash">{dictionary.payrollCash}</SelectItem>
@@ -1058,6 +1053,7 @@ export function ExpensesClient({
                   <TableHead>{dictionary.type}</TableHead>
                   <TableHead className="text-right">{dictionary.netAmount}</TableHead>
                   <TableHead>{dictionary.paymentStatus}</TableHead>
+                  <TableHead>{dictionary.paymentMethod}</TableHead>
                   <TableHead>{dictionary.status}</TableHead>
                   <TableHead className="text-right">{dictionary.actions}</TableHead>
                 </TableRow>
@@ -1089,6 +1085,11 @@ export function ExpensesClient({
                       <Badge variant={expense.paymentStatus === 'paid' ? 'secondary' : 'outline'}>
                         {expense.paymentStatus === 'paid' ? dictionary.paid : dictionary.unpaid}
                       </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {expense.paymentStatus === 'paid' && expense.paymentMethod
+                        ? dictionary[paymentMethodLabels[expense.paymentMethod]]
+                        : '—'}
                     </TableCell>
                     <TableCell>
                       <Badge variant={expense.status === 'confirmed' ? 'secondary' : 'outline'}>

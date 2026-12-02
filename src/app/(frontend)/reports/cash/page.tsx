@@ -4,30 +4,33 @@ import { CashSummaryClient } from '@/components/cash/CashSummaryClient'
 import { ReportNavigation } from '@/components/reports/ReportNavigation'
 import { todayDateInput } from '@/lib/calendar'
 import { cashReportFilter, cashSummaryPath } from '@/lib/cash-summary-view'
+import { cashShiftFilter } from '@/lib/cash-shifts'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getCashClosingForReport } from '@/services/cash-closing'
 import { getCashReport } from '@/services/cash-report'
 import { getCashSaleReview } from '@/services/cash-sale-review'
+import { getMarketContext } from '@/services/settings'
 
 export const metadata: Metadata = { title: 'Cash Summary' }
 
 export default async function CashSummaryPage({ searchParams }: {
-  searchParams: Promise<{ period?: string; start?: string; end?: string; page?: string }>
+  searchParams: Promise<{ period?: string; start?: string; end?: string; page?: string; shift?: string }>
 }) {
   const params = await searchParams
   await requirePosAccess(cashSummaryPath, params)
   const filter = cashReportFilter(params)
   const page = Number(params.page)
-  const { dictionary, locale } = await getDictionary()
-  const business = await getBusinessReport(filter, locale)
-  const now = new Date(business.generatedAt)
-  const [cash, review, closing] = await Promise.all([
-    getCashReport(filter, business.market, Number.isSafeInteger(page) ? page : 1, now),
-    getCashSaleReview(business.market),
-    getCashClosingForReport(filter, business.market, now),
-  ])
+  const [{ dictionary, locale }, { profile: market }] = await Promise.all([getDictionary(), getMarketContext()])
+  const now = new Date()
+  const today = todayDateInput(market, now)
+  const cash = await getCashReport(filter, market, Number.isSafeInteger(page) ? page : 1, now, undefined, cashShiftFilter(params.shift))
+  const [business, review, closing] = cash.view.shift === 'total' ? await Promise.all([
+    getBusinessReport(filter, locale, false, now),
+    getCashSaleReview(market),
+    getCashClosingForReport(filter, market, now),
+  ]) : [null, null, null]
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <header>
@@ -36,8 +39,8 @@ export default async function CashSummaryPage({ searchParams }: {
       </header>
       <ReportNavigation active="cash" dictionary={dictionary} />
       <CashSummaryClient key={JSON.stringify(filter)} dictionary={dictionary} locale={locale}
-        today={todayDateInput(business.market, now)} filter={filter} market={business.market} closing={closing}
-        summary={business.summary} warnings={business.warnings} cash={cash} review={review} />
+        today={today} filter={filter} market={market} closing={closing}
+        summary={business?.summary} warnings={business?.warnings} cash={cash} review={review} />
     </div>
   )
 }

@@ -74,6 +74,8 @@ export class PriceHistory {
   }
 }
 
+type HistoricalBuyingUnit = Pick<BuyingUnitPrices, 'key' | 'name' | 'pieces'>
+
 export class BuyingPriceHistory {
   private all = new PriceHistory()
   private byUnit = new Map<string, PriceHistory>()
@@ -88,17 +90,26 @@ export class BuyingPriceHistory {
     return history.add(costMinor, quantity)
   }
 
-  prices(product: Product): BuyingUnitPrices[] {
-    return stockUnits(product).flatMap(({ key, name, pieces, buy, sell }) => {
+  prices(product: Product, purchasedUnits: Iterable<HistoricalBuyingUnit> = []): BuyingUnitPrices[] {
+    const units = stockUnits(product)
+    const configured = units.flatMap(({ key, name, pieces, buy, sell, fallbackCostMinor }) => {
       const observed = this.byUnit.get(key)?.range()
       const allPurchasesMinor = this.all.average(pieces)
-      const fallbackMinor = allPurchasesMinor === undefined && product.unitCostMinor
-        ? product.unitCostMinor * pieces
-        : undefined
+      const fallbackMinor = allPurchasesMinor === undefined ? fallbackCostMinor ?? undefined : undefined
       return buy || sell || observed
         ? [{ key, name, pieces, observed, allPurchasesMinor, ...(fallbackMinor !== undefined && { fallbackMinor }) }]
         : []
     })
+    const configuredKeys = new Set(units.map(({ key }) => key))
+    for (const unit of purchasedUnits) {
+      if (configuredKeys.has(unit.key)) continue
+      configured.push({
+        ...unit,
+        observed: this.byUnit.get(unit.key)?.range(),
+        allPurchasesMinor: this.all.average(unit.pieces),
+      })
+    }
+    return configured
   }
 }
 

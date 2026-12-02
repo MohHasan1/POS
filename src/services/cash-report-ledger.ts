@@ -83,17 +83,18 @@ export async function cashLedgerExcludingSalesVat(
     if (invoiceId && invoice) {
       let paid = paidByInvoice.get(invoiceId) ?? 0
       const net = { cashMinor: 0, bankMinor: 0 }
-      // Cumulative allocation lets partial receipts and reversals reconcile to the invoice VAT.
-      for (const entry of entries) {
-        const adjusted = { ...entry }
-        for (const account of accounts) {
-          const next = paid + entry[account]
+      const adjustedEntries = entries.map((entry) => ({ ...entry }))
+      // Keep a receipt and its reversals together on each account so a method correction
+      // cannot move a rounding cent when ledger entries share the same timestamp.
+      for (const account of accounts) {
+        for (const adjusted of adjustedEntries) {
+          const next = paid + adjusted[account]
           adjusted[account] -= vatOnReceipts(next, invoice) - vatOnReceipts(paid, invoice)
           paid = next
           net[account] += adjusted[account]
         }
-        result.set(entry.id, adjusted)
       }
+      for (const adjusted of adjustedEntries) result.set(adjusted.id, adjusted)
       paidByInvoice.set(invoiceId, paid)
       if (opening) {
         for (const account of accounts) {

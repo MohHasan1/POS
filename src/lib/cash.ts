@@ -3,6 +3,14 @@ import { z } from 'zod'
 export const cashAccountSchema = z.enum(['cash', 'bank'])
 export type CashAccount = z.infer<typeof cashAccountSchema>
 
+export const salePaymentCorrectionSchema = z.object({
+  invoiceId: z.uuid(),
+  receiptId: z.string().min(1).max(160),
+  account: cashAccountSchema,
+})
+
+export type SalePaymentCorrectionInput = z.infer<typeof salePaymentCorrectionSchema>
+
 export const cashKinds = [
   'opening', 'sale', 'payment', 'expense', 'payroll', 'income', 'outflow', 'transfer',
   'reconcile', 'correction', 'ownerPickup',

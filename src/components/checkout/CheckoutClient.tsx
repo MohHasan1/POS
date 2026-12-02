@@ -3,7 +3,6 @@
 import {
   ChevronDown,
   ChevronUp,
-  Languages,
   Minus,
   Plus,
   Search,
@@ -12,11 +11,10 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { type SubmitEvent, useCallback, useEffect, useRef, useState, useTransition } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 
 import { finalizeInvoiceAction } from '@/actions/checkout'
 import { recordHistoricalSaleAction } from '@/actions/historical-sales'
-import { createProductAction } from '@/actions/products'
 import { EmployeeSelector } from '@/components/employees/EmployeeSelector'
 import { createSaleSettlementDraft, SaleSettlementPanel, saleSettlementInput } from '@/components/money/SaleSettlementPanel'
 import { CashAccountSelector } from '@/components/cash/CashAccountSelector'
@@ -35,13 +33,6 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import { dateInputToISOString, formatMarketDate, todayDateInput } from '@/lib/calendar'
@@ -58,33 +49,13 @@ import {
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
 import { calculateInvoiceTotals, calculateLine } from '@/lib/vat'
 import { findScan, stockShortages, stockUnits } from '@/lib/stock'
-import {
-  ProductTranslationError,
-  shouldAutoTranslateProductName,
-  translateEnglishProductName,
-} from '@/services/browser-translator'
 import type { MoneyPerson } from '@/payload-types'
 
+import type { CartItem } from './checkout-cart'
+import { CheckoutCustomProductDialog } from './CheckoutCustomProductDialog'
 import { CheckoutProductList } from './CheckoutProductList'
 import { CheckoutProductNames } from './CheckoutProductNames'
 import { CheckoutBuyingEstimate, CheckoutCostValue, sellingPriceLabel } from './CheckoutUnitPrices'
-
-type CartItem = {
-  key: string
-  productId?: string
-  stockUnitKey?: string
-  stockUnitName?: string
-  piecesPerUnit?: number
-  descriptionEnglish: string
-  descriptionBangla?: string
-  descriptionArabic: string
-  unitPriceMinor: number
-  unitCostMinor?: number | null
-  quantityMilliunits: number
-  vatCategory: ProductSummary['vatCategory']
-  priceIncludesVat: boolean
-  translations?: Array<{ language: string; name: string }>
-}
 
 function itemSecondaryName(item: CartItem, language: SecondaryLanguage) {
   return localizedName(
@@ -93,316 +64,6 @@ function itemSecondaryName(item: CartItem, language: SecondaryLanguage) {
       bn: item.descriptionBangla,
     }),
     language,
-  )
-}
-
-function CustomItemDialog({
-  defaultPriceIncludesVat,
-  dictionary,
-  market,
-  secondaryLanguage,
-  autoTranslateProducts,
-  onAdd,
-}: {
-  defaultPriceIncludesVat: boolean
-  dictionary: Dictionary
-  market: MarketProfile
-  secondaryLanguage: SecondaryLanguage
-  autoTranslateProducts: boolean
-  onAdd: (item: CartItem) => void
-}) {
-  const router = useRouter()
-  const [open, setOpen] = useState(false)
-  const [nameEnglish, setNameEnglish] = useState('')
-  const [nameBangla, setNameBangla] = useState('')
-  const [nameArabic, setNameArabic] = useState('')
-  const [includesVat, setIncludesVat] = useState(defaultPriceIncludesVat)
-  const [saveToCatalog, setSaveToCatalog] = useState(true)
-  const [error, setError] = useState('')
-  const [translationMessage, setTranslationMessage] = useState('')
-  const [translationPending, setTranslationPending] = useState(false)
-  const [pending, startTransition] = useTransition()
-
-  function translationErrorMessage(translationError: unknown) {
-    return translationError instanceof ProductTranslationError &&
-      translationError.code === 'unavailable'
-      ? dictionary.translationUnavailableMessage
-      : dictionary.translationFailed
-  }
-
-  async function translateMissingNames(requireBangla: boolean): Promise<{
-    translatedArabic: string
-    translatedBangla: string
-  } | null> {
-    let translatedArabic = nameArabic.trim()
-    let translatedBangla = nameBangla.trim()
-
-    if (!nameEnglish.trim()) {
-      setError(dictionary.translationEmptyEnglish)
-      return null
-    }
-
-    const targetValue = secondaryLanguage === 'ar' ? translatedArabic : translatedBangla
-    if (secondaryLanguage === 'none' || !shouldAutoTranslateProductName(targetValue)) {
-      return { translatedArabic, translatedBangla }
-    }
-
-    setTranslationMessage('')
-    setTranslationPending(true)
-
-    try {
-      if (secondaryLanguage === 'ar' && shouldAutoTranslateProductName(translatedArabic)) {
-        setTranslationMessage(dictionary.translatingArabic)
-        try {
-          translatedArabic = await translateEnglishProductName(nameEnglish, 'ar', (loaded) => {
-            setTranslationMessage(`${dictionary.translatingArabic} ${Math.round(loaded * 100)}%`)
-          })
-          setNameArabic(translatedArabic)
-        } catch (translationError) {
-          if (requireBangla) setError(translationErrorMessage(translationError))
-          return { translatedArabic, translatedBangla }
-        }
-      }
-
-      if (secondaryLanguage === 'bn' && shouldAutoTranslateProductName(translatedBangla)) {
-        setTranslationMessage(dictionary.translatingBangla)
-        try {
-          translatedBangla = await translateEnglishProductName(nameEnglish, 'bn', (loaded) => {
-            setTranslationMessage(`${dictionary.translatingBangla} ${Math.round(loaded * 100)}%`)
-          })
-          setNameBangla(translatedBangla)
-        } catch (translationError) {
-          if (requireBangla) {
-            setError(translationErrorMessage(translationError))
-            return { translatedArabic, translatedBangla }
-          }
-          translatedBangla = ''
-        }
-      }
-
-      return { translatedArabic, translatedBangla }
-    } finally {
-      setTranslationPending(false)
-      setTranslationMessage('')
-    }
-  }
-
-  async function autoTranslate() {
-    setError('')
-    await translateMissingNames(true)
-  }
-
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const formData = new FormData(event.currentTarget)
-    setError('')
-
-    const priceMinor = decimalToMinor(String(formData.get('price') || ''), market)
-    const quantity = Number(formData.get('quantity'))
-    if (priceMinor === null || !Number.isFinite(quantity) || quantity <= 0) {
-      setError('Enter a valid price and quantity.')
-      return
-    }
-
-    const translatedNames = autoTranslateProducts
-      ? await translateMissingNames(false)
-      : { translatedArabic: nameArabic.trim(), translatedBangla: nameBangla.trim() }
-    if (!translatedNames) return
-
-    const base = {
-      descriptionEnglish: nameEnglish.trim(),
-      descriptionBangla: translatedNames.translatedBangla || undefined,
-      descriptionArabic: translatedNames.translatedArabic || nameEnglish.trim(),
-      translations: [
-        ...(translatedNames.translatedArabic ? [{ language: 'ar', name: translatedNames.translatedArabic }] : []),
-        ...(translatedNames.translatedBangla ? [{ language: 'bn', name: translatedNames.translatedBangla }] : []),
-      ],
-      unitPriceMinor: priceMinor,
-      quantityMilliunits: Math.round(quantity * 1000),
-      vatCategory: market.taxMode === 'none' ? 'exempt' as const : String(formData.get('vatCategory')) as ProductSummary['vatCategory'],
-      priceIncludesVat: market.taxMode === 'none' ? false : includesVat,
-    }
-
-    startTransition(async () => {
-      if (saveToCatalog) {
-        const result = await createProductAction({
-          nameEnglish: base.descriptionEnglish,
-          nameBangla: base.descriptionBangla || '',
-          nameArabic: base.descriptionArabic,
-          translations: base.translations,
-          sku: String(formData.get('sku') || ''),
-          priceMinor: base.unitPriceMinor,
-          vatCategory: base.vatCategory,
-          priceIncludesVat: base.priceIncludesVat,
-        })
-        if (!result.ok || !result.data) {
-          setError(result.ok ? 'Unable to save the product.' : result.error)
-          return
-        }
-        onAdd({
-          ...base,
-          key: `product:${result.data.id}`,
-          productId: result.data.id,
-          unitPriceMinor: result.data.priceMinor,
-          vatCategory: result.data.vatCategory,
-          priceIncludesVat: result.data.priceIncludesVat,
-        })
-        router.refresh()
-      } else {
-        onAdd({ ...base, key: `custom:${crypto.randomUUID()}` })
-      }
-      setNameEnglish('')
-      setNameBangla('')
-      setNameArabic('')
-      setIncludesVat(defaultPriceIncludesVat)
-      setSaveToCatalog(true)
-      setOpen(false)
-      setError('')
-    })
-  }
-
-  return (
-    <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
-        <Plus aria-hidden="true" />
-        {dictionary.addCustomProduct}
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle>{dictionary.addCustomProduct}</DialogTitle>
-            <DialogDescription>{dictionary.customItemNote}</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={submit} className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2">
-                  <Label htmlFor="custom-name-en">
-                    <span>
-                      {dictionary.nameEnglish}{' '}
-                      <span className="text-destructive" aria-hidden="true">
-                        *
-                      </span>
-                    </span>
-                  </Label>
-                  {secondaryLanguage !== 'none' && <Button
-                    type="button"
-                    size="xs"
-                    variant="outline"
-                    disabled={pending || translationPending}
-                    onClick={autoTranslate}
-                  >
-                    <Languages aria-hidden="true" />
-                    {dictionary.autoTranslate}
-                  </Button>}
-                </div>
-                <Input
-                  id="custom-name-en"
-                  name="nameEnglish"
-                  disabled={translationPending}
-                  onChange={(event) => setNameEnglish(event.target.value)}
-                  value={nameEnglish}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="custom-price">
-                  <span>
-                    {dictionary.price} ({market.currencyCode}){' '}
-                    <span className="text-destructive" aria-hidden="true">
-                      *
-                    </span>
-                  </span>
-                </Label>
-                <Input id="custom-price" name="price" inputMode="decimal" required />
-              </div>
-              {secondaryLanguage === 'ar' && <div className="space-y-1.5">
-                <Label htmlFor="custom-name-ar">{dictionary.nameArabic}</Label>
-                <Input
-                  id="custom-name-ar"
-                  name="nameArabic"
-                  dir="rtl"
-                  disabled={translationPending}
-                  onChange={(event) => setNameArabic(event.target.value)}
-                  value={nameArabic}
-                />
-              </div>}
-              {secondaryLanguage === 'bn' && <div className="space-y-1.5">
-                <Label htmlFor="custom-name-bn">{dictionary.nameBangla}</Label>
-                <Input
-                  id="custom-name-bn"
-                  name="nameBangla"
-                  disabled={translationPending}
-                  onChange={(event) => setNameBangla(event.target.value)}
-                  value={nameBangla}
-                />
-              </div>}
-              <div className="space-y-1.5">
-                <Label htmlFor="custom-sku">{dictionary.sku}</Label>
-                <Input id="custom-sku" name="sku" placeholder={saveToCatalog ? dictionary.skuAutoPlaceholder : undefined} />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="custom-quantity">{dictionary.quantity}</Label>
-                <Input
-                  id="custom-quantity"
-                  name="quantity"
-                  type="number"
-                  min="0.001"
-                  step="0.001"
-                  defaultValue="1"
-                  required
-                />
-              </div>
-              {market.taxMode === 'saudiVat' && <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="custom-vat">{dictionary.vatCategory}</Label>
-                <Select name="vatCategory" defaultValue="standard">
-                  <SelectTrigger id="custom-vat" className="w-full bg-background">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent align="start">
-                    <SelectItem value="standard">{dictionary.standardRated}</SelectItem>
-                    <SelectItem value="zero">{dictionary.zeroRated}</SelectItem>
-                    <SelectItem value="exempt">{dictionary.exempt}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>}
-            </div>
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox checked={saveToCatalog} onCheckedChange={setSaveToCatalog} />
-              {dictionary.saveToCatalog}
-            </label>
-            {!saveToCatalog && market.taxMode === 'saudiVat' && (
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={includesVat} onCheckedChange={setIncludesVat} />
-                {dictionary.priceIncludesVat}
-              </label>
-            )}
-            {translationMessage && (
-              <p className="text-sm text-muted-foreground" role="status">
-                {translationMessage}
-              </p>
-            )}
-            {error && (
-              <p className="text-sm text-destructive" role="alert">
-                {error}
-              </p>
-            )}
-            <DialogFooter className="mx-0 mb-0 px-0 pb-0">
-              <Button type="button" variant="cancel" onClick={() => setOpen(false)}>
-                {dictionary.cancel}
-              </Button>
-              <Button
-                type="submit"
-                variant="success"
-                disabled={pending || translationPending}
-              >
-                {pending ? dictionary.saving : dictionary.addCustomProduct}
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </>
   )
 }
 
@@ -572,7 +233,7 @@ export function CheckoutClient({
     })
   }
 
-  function addProduct(product: ProductSummary, unit: ReturnType<typeof stockUnits>[number]) {
+  function addProduct(product: ProductSummary, unit: ReturnType<typeof stockUnits>[number], quantityMilliunits = 1000) {
     const key = `product:${product.id}:${unit.key}`
     setQuantityInputs((current) => {
       const next = { ...current }
@@ -583,7 +244,7 @@ export function CheckoutClient({
       const existing = current.find((item) => item.key === key)
       if (existing) {
         return current.map((item) =>
-          item.key === key ? { ...item, quantityMilliunits: item.quantityMilliunits + 1000 } : item,
+          item.key === key ? { ...item, quantityMilliunits: item.quantityMilliunits + quantityMilliunits } : item,
         )
       }
       return [
@@ -601,7 +262,7 @@ export function CheckoutClient({
           unitPriceMinor: unit.priceMinor,
           unitCostMinor: product.unitCostMinor,
           ...(product.trackStock && { stockUnitKey: unit.key, stockUnitName: unit.name, piecesPerUnit: unit.pieces }),
-          quantityMilliunits: 1000,
+          quantityMilliunits,
           vatCategory: market.taxMode === 'none' ? 'exempt' : product.vatCategory,
           priceIncludesVat: market.taxMode === 'none' ? false : product.priceIncludesVat,
         },
@@ -757,13 +418,14 @@ export function CheckoutClient({
                 }}
               />
             </div>
-            <CustomItemDialog
+            <CheckoutCustomProductDialog
               autoTranslateProducts={autoTranslateProducts}
               defaultPriceIncludesVat={defaultPriceIncludesVat}
               dictionary={dictionary}
               market={market}
               secondaryLanguage={secondaryLanguage}
-              onAdd={addCustom}
+              onAddCustom={addCustom}
+              onAddProduct={addProduct}
             />
           </div>
           {scanError && <p role="status" className="mt-1 text-xs text-destructive">{dictionary.stock.invalidCode}</p>}

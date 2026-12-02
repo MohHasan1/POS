@@ -48,8 +48,8 @@ export async function getRestockPrices(products: Product[]): Promise<Record<stri
       const reference = last?.find(({ unitKey }) => unitKey === unit.key) ?? last?.at(-1)
       const price = reference
         ? proportionalStockCost(reference.unitPriceMinor, unit.pieces, reference.piecesPerUnit)
-        : (product.unitCostMinor ?? 0) * unit.pieces
-      if ((reference || price > 0) && price <= maxStockAmount) prices[stockUnitIdentity(product.id, unit.key)] = price
+        : unit.fallbackCostMinor
+      if (price != null && price <= maxStockAmount) prices[stockUnitIdentity(product.id, unit.key)] = price
     }
   }
   return prices

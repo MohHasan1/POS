@@ -2,14 +2,52 @@ import config from '@payload-config'
 import { getPayload, type Payload, type Where } from 'payload'
 
 import { dateInputToISOString, todayDateInput, toMarketDateInput } from '@/lib/calendar'
-import type { CashAccount } from '@/lib/cash'
-import type { MarketProfile } from '@/lib/market'
+import { salePaymentCorrectionSchema, type CashAccount, type SalePaymentCorrectionInput } from '@/lib/cash'
+import { getDocumentMarket, type MarketProfile } from '@/lib/market'
+import type { CashLedger } from '@/payload-types'
 
+import { reconcileClosingAfterReceiptChange } from './cash-closing'
 import { cashPaymentTime, postInvoiceReceipt, type CashRequest } from './cash-postings'
 import { cashTransaction } from './cash-report'
 import { marketContextFromSettings } from './settings'
 
 const sourceFor = (id: string) => `sale:${id}`
+
+async function findSalePosting(payload: Payload, invoiceId: string, req?: CashRequest) {
+  const { docs: [posting] } = await payload.find({
+    collection: 'cash-ledger', limit: 1, depth: 0, req,
+    where: { activeSource: { equals: sourceFor(invoiceId) } },
+  })
+  return posting
+}
+
+function saleReceipt(posting?: CashLedger) {
+  if (posting?.kind !== 'sale') return null
+  const { id, cashMinor, bankMinor, effectiveAt } = posting
+  if (cashMinor > 0 && bankMinor === 0) return { id, account: 'cash' as const, amountMinor: cashMinor, effectiveAt }
+  if (bankMinor > 0 && cashMinor === 0) return { id, account: 'bank' as const, amountMinor: bankMinor, effectiveAt }
+  return null
+}
+
+export type InvoiceSaleReceipt = NonNullable<ReturnType<typeof saleReceipt>>
+
+export async function getInvoiceSaleReceipt(invoiceId: string) {
+  return saleReceipt(await findSalePosting(await getPayload({ config }), invoiceId))
+}
+
+export async function correctSalePaymentMethod(input: SalePaymentCorrectionInput) {
+  const { invoiceId, receiptId, account } = salePaymentCorrectionSchema.parse(input)
+  return cashTransaction(async (req) => {
+    const receipt = saleReceipt(await findSalePosting(req.payload, invoiceId, req))
+    if (!receipt) throw new Error('This invoice has no recorded Cash or Bank receipt to correct.')
+    if (receipt.account === account) return
+    if (receipt.id !== receiptId) throw new Error('This payment has changed. Refresh the invoice and try again.')
+
+    const invoice = await req.payload.findByID({ collection: 'invoices', id: invoiceId, req, depth: 0 })
+    await reconcileClosingAfterReceiptChange(req, getDocumentMarket(invoice), receipt.effectiveAt, () =>
+      postInvoiceReceipt(req, invoice, account, receipt.effectiveAt, receipt.amountMinor))
+  })
+}
 
 async function reviewableSales(payload: Payload, market: MarketProfile, now: Date, req?: CashRequest, ids?: string[]) {
   const today = todayDateInput(market, now)
@@ -65,10 +103,7 @@ export async function classifyCashSales(invoiceIds: string[], account: CashAccou
     const eligible = new Set(rows.filter(({ bankPending }) => !bankPending).map(({ id }) => id))
     for (const id of new Set(invoiceIds)) {
       if (!eligible.has(id)) {
-        const { docs: [posting] } = await req.payload.find({
-          collection: 'cash-ledger', limit: 1, depth: 0, req,
-          where: { activeSource: { equals: sourceFor(id) } },
-        })
+        const posting = await findSalePosting(req.payload, id, req)
         if (posting && (account === 'cash' ? posting.cashMinor > 0 : posting.bankMinor > 0)) continue
         throw new Error('A selected sale has changed. Refresh the list and try again.')
       }
@@ -84,10 +119,7 @@ export async function confirmBankReceipt(invoiceId: string, date: string, amount
     const now = new Date()
     const [row] = await reviewableSales(req.payload, market, now, req, [invoiceId])
     if (!row?.bankPending) {
-      const { docs: [posting] } = await req.payload.find({
-        collection: 'cash-ledger', limit: 1, depth: 0, req,
-        where: { activeSource: { equals: sourceFor(invoiceId) } },
-      })
+      const posting = await findSalePosting(req.payload, invoiceId, req)
       if (posting?.bankMinor === amountMinor && toMarketDateInput(posting.effectiveAt, market) === date) return
       throw new Error('This sale is no longer waiting for a bank receipt.')
     }

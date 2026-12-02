@@ -13,6 +13,7 @@ import {
 import { minorToDecimal } from '@/lib/money'
 import { DEFAULT_INVOICE_ADDRESS, type FinalizeInvoiceInput } from '@/lib/pos-types'
 import { toSaudiISOString } from '@/lib/saudi-time'
+import { stockFallback } from '@/lib/stock'
 import { calculateInvoiceTotals, calculateLine } from '@/lib/vat'
 import { encodeZatcaQr } from '@/lib/zatca-qr'
 import type { Invoice, Product } from '@/payload-types'
@@ -231,11 +232,12 @@ export async function finalizeInvoice(
       const quantity = item.quantityMilliunits / 1_000
       const pieces = quantity * unit.pieces
       const movement = postsStock && transaction
-        ? await prepareStockMovement(transaction, product, -pieces, postedAt, { kind: 'sale', ...stockPerson(customer) })
+        ? await prepareStockMovement(transaction, product, -pieces, postedAt,
+          { kind: 'sale', fallback: stockFallback(unit), ...stockPerson(customer) })
         : undefined
       if (postsStock && !movement) throw new Error('Stock changes require a database transaction.')
       if (movement) movements.push(movement)
-      const cost = movement?.costMinor ?? Math.round((product.unitCostMinor ?? 0) * pieces)
+      const cost = movement?.costMinor ?? (unit.fallbackCostMinor ?? 0) * quantity
       items.push({
         ...line,
         cost: { unitCostMinor: Math.round(cost / quantity), totalCostMinor: cost },

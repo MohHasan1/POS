@@ -66,12 +66,10 @@ export default async function StockProductPage({ params, searchParams }: {
         </div>
       </header>
       {product.trackStock && (
-        <section className="w-fit rounded-xl bg-card px-4 py-3 shadow-sm">
-          <p className="text-sm text-muted-foreground">{copy.onHand} ({copy.pieces})</p>
-          <p className="text-xl font-semibold tabular-nums">
-            {new Intl.NumberFormat(numberLocale).format(product.stockOnHand ?? 0)}
-          </p>
-          <StockUnitEquivalents product={product} dictionary={dictionary} locale={numberLocale} />
+        <section aria-labelledby="stock-by-unit" className="rounded-xl bg-card px-4 py-3 shadow-sm">
+          <h2 id="stock-by-unit" className="text-sm font-semibold">{copy.unitEquivalents}</h2>
+          <StockUnitEquivalents product={product} dictionary={dictionary} locale={numberLocale}
+            includeSinglePieceUnits className="space-y-0 text-base font-medium text-foreground sm:flex sm:flex-wrap sm:gap-x-5" />
         </section>
       )}
       <StockSettingsForm dictionary={dictionary} market={profile} product={product} />

@@ -4,6 +4,7 @@ import type { CashClosing, CashLedger } from '@/payload-types'
 import type { CashReport } from '@/services/cash-report'
 
 import type { BusinessReportFilter, BusinessReportPeriod, BusinessReportSummary } from './business-report-types'
+import type { CashShift } from './cash-shifts'
 import type { Dictionary } from './localization'
 import type { MarketProfile } from './market'
 
@@ -30,6 +31,16 @@ export function cashReportParams(filter: BusinessReportFilter) {
   return params
 }
 
+export function cashSummaryHref(filter: BusinessReportFilter, { shift = 'total', page = 1 }: {
+  shift?: CashShift
+  page?: number
+} = {}) {
+  const params = cashReportParams(filter)
+  if (shift !== 'total') params.set('shift', shift)
+  if (page > 1) params.set('page', String(page))
+  return `${cashSummaryPath}?${params}`
+}
+
 export function cashReportPeriodLabels(dictionary: Dictionary): Record<BusinessReportPeriod, string> {
   return {
     today: dictionary.today,
@@ -48,6 +59,14 @@ type CashLabels = Dictionary['cashSummary']
 
 export function combinedAmount({ cashMinor, bankMinor }: Amounts) {
   return cashMinor === null || bankMinor === null ? null : cashMinor + bankMinor
+}
+
+export function cashDrawerFigures(balances: CashReport['balances'], copy: CashLabels) {
+  return [
+    { label: copy.hand, value: balances?.closing.cashMinor ?? null },
+    { label: copy.cashExcludingOpening, value: balances ? balances.closing.cashMinor - balances.carried.cashMinor : null },
+    { label: copy.endingBank, value: balances?.closing.bankMinor ?? null },
+  ]
 }
 
 export function openingBalanceRows(cash: CashReport, dictionary: Dictionary) {

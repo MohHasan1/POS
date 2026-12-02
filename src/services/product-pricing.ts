@@ -24,7 +24,7 @@ async function* productPurchases(ids: string[]) {
         sort: ['-postedAt', '-id'],
         select: {
           number: true, supplierDate: true, postedAt: true,
-          items: { product: true, unitKey: true, piecesPerUnit: true, quantity: true, unitPriceMinor: true, excludedVatMinor: true },
+          items: { product: true, unitKey: true, unitName: true, piecesPerUnit: true, quantity: true, unitPriceMinor: true, excludedVatMinor: true },
         },
       })
       for (const record of result.docs) {
@@ -60,12 +60,16 @@ export async function getProductBuyingEstimates(products: Product[]): Promise<Pr
 export async function getProductBuyingHistory(product: Product) {
   const history = new BuyingPriceHistory()
   const chart = new Map<string, PurchasePricePoint[]>()
+  const purchasedUnits = new Map<string, { key: string; name: string; pieces: number }>()
   if (product.trackStock) {
     for await (const purchase of productPurchases([product.id])) {
       for (const [index, row] of purchase.items.entries()) {
         if (productId(row.product) !== product.id) continue
         const { costMinor } = purchaseAmounts(row.quantity, row.unitPriceMinor, row.excludedVatMinor)
         const priceMinor = history.add(row.unitKey, row.piecesPerUnit, row.quantity, costMinor)
+        if (!purchasedUnits.has(row.unitKey)) {
+          purchasedUnits.set(row.unitKey, { key: row.unitKey, name: row.unitName, pieces: row.piecesPerUnit })
+        }
         const points = chart.get(row.unitKey) ?? []
         points.push({
           id: row.id ?? `${purchase.id}:${index}`,
@@ -82,7 +86,7 @@ export async function getProductBuyingHistory(product: Product) {
     }
   }
   return {
-    units: history.prices(product),
+    units: history.prices(product, purchasedUnits.values()),
     chart: Object.fromEntries(Array.from(chart, ([key, points]) => [key, points.reverse()])),
   }
 }

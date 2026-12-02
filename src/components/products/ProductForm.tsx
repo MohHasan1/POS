@@ -154,13 +154,6 @@ export function ProductForm({
       setError('Enter a valid price with up to two decimal places.')
       return
     }
-    const rawUnitCost = String(formData.get('unitCost') || '').trim()
-    const unitCostMinor = tracked ? product.unitCostMinor : rawUnitCost ? decimalToMinor(rawUnitCost, market) : 0
-    if (rawUnitCost && unitCostMinor === null) {
-      setError(dictionary.unitCostError)
-      return
-    }
-
     const translatedNames = autoTranslateProducts
       ? await translateMissingNames(false)
       : { translatedArabic: nameArabic.trim(), translatedBangla: nameBangla.trim() }
@@ -180,7 +173,7 @@ export function ProductForm({
       ],
       sku: String(formData.get('sku') || ''),
       priceMinor,
-      unitCostMinor,
+      unitCostMinor: product?.unitCostMinor,
       vatCategory: String(formData.get('vatCategory')) as ProductSummary['vatCategory'],
       priceIncludesVat: includesVat,
       trackStock: product ? undefined : trackStock,
@@ -293,19 +286,6 @@ export function ProductForm({
             </SelectContent>
           </Select>
         </div>
-        {!tracked && <div className="space-y-1.5">
-          <Label htmlFor="unitCost">
-            {trackStock ? dictionary.stock.fallbackCostLabel : dictionary.productDetails.buyingCost} ({market.currencyCode})
-          </Label>
-          <Input
-            id="unitCost"
-            name="unitCost"
-            inputMode="decimal"
-            defaultValue={minorToDecimal(product?.unitCostMinor ?? 0, market)}
-            placeholder={dictionary.unitCostPlaceholder}
-          />
-          <p className="text-xs text-muted-foreground">{trackStock ? dictionary.stock.fallbackCost : dictionary.unitCostHelp}</p>
-        </div>}
       </div>
       {!product && (
         <Label className="flex items-start gap-2">

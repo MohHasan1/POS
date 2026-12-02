@@ -633,6 +633,7 @@ export async function getBusinessReport(
   filter: BusinessReportFilter,
   interfaceLocale: 'bn' | 'en' = 'en',
   includeSales = false,
+  asOf?: Date,
 ): Promise<BusinessReport> {
   const payload = await getPayload({ config })
   const [
@@ -674,7 +675,7 @@ export async function getBusinessReport(
     filter,
     market.profile,
     market.secondaryLanguage,
-    new Date(),
+    asOf ?? new Date(),
     marketLocale(market.profile, interfaceLocale),
     settings.sellerNameEnglish || 'QuickPOS',
     includeSales,

@@ -11,18 +11,21 @@ export type StockLevel = (typeof stockLevels)[number]
 export const stockUnitKeySchema = z.union([z.literal(baseStockUnit), z.uuid()])
 const optionalText = (length: number) => z.string().trim().max(length).optional()
 
+export const stockUnitSizeSchema = z.object({
+  name: z.string().trim().min(1).max(60),
+  pieces: z.int().min(1).max(100_000),
+})
+
 export const stockSettingsSchema = z.object({
   productId: z.uuid(),
   trackStock: z.boolean(),
-  fallbackUnitCostMinor: z.int().min(0).max(100_000_000).optional(),
   lowStockThreshold: z.int().min(0).max(maxStockPieces).optional(),
-  units: z.array(z.object({
+  units: z.array(stockUnitSizeSchema.extend({
     key: stockUnitKeySchema,
-    name: z.string().trim().min(1).max(60),
-    pieces: z.int().min(1).max(100_000),
     buy: z.boolean(),
     sell: z.boolean(),
     priceMinor: z.int().min(0).max(100_000_000).optional(),
+    fallbackCostMinor: z.int().min(0).max(maxStockAmount).nullable().optional(),
     externalCode: optionalText(80),
   })).min(1).max(30),
 })
@@ -75,13 +78,25 @@ export function stockUnits(product: StockProduct) {
   const base = product.stockUnits?.find(({ key }) => key === baseStockUnit)
   const units = product.trackStock && product.stockUnits?.length
     ? product.stockUnits
-    : [{ key: baseStockUnit, name: 'Piece', pieces: 1, buy: false, sell: true, externalCode: base?.externalCode }]
+    : [{ key: baseStockUnit, name: 'Piece', pieces: 1, buy: false, sell: true, externalCode: base?.externalCode, fallbackCostMinor: null }]
   const firstSellable = units.find(({ sell }) => sell)?.key
   return units.map((unit) => ({
     ...unit,
     priceMinor: unit.key === firstSellable ? product.priceMinor : unit.priceMinor ?? 0,
     code: productScanCode(product.id, unit.key),
   }))
+}
+
+type FallbackUnit = { fallbackCostMinor?: number | null; pieces: number }
+
+export function stockFallback(unit?: FallbackUnit) {
+  return unit?.fallbackCostMinor == null ? null : { pieces: unit.pieces, costMinor: unit.fallbackCostMinor }
+}
+
+export function stockCountFallback(product: StockProduct) {
+  const units = stockUnits(product)
+  return stockFallback(units.find(({ buy, fallbackCostMinor }) => buy && fallbackCostMinor != null)
+    ?? units.find(({ sell, fallbackCostMinor }) => sell && fallbackCostMinor != null))
 }
 
 export function productScanCode(productId: string, key: string) {

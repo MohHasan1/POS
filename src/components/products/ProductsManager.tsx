@@ -164,7 +164,7 @@ export function ProductsManager({
                   )}
                   <Link className={buttonVariants({ size: 'sm', variant: 'outline' })} href={`/stock/products/${product.id}`}>
                     {product.trackStock ? <Tag aria-hidden="true" /> : <Barcode aria-hidden="true" />}
-                    {product.trackStock ? dictionary.stock.editSellingPrices : dictionary.stock.settings}
+                    {dictionary.stock.settings}
                   </Link>
                   <Button size="sm" variant="ghost" onClick={() => openForm(product)}>
                     <Pencil aria-hidden="true" />

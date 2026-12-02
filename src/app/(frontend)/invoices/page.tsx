@@ -2,7 +2,7 @@ import { Search } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
-import { buttonVariants } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import {
@@ -21,6 +21,7 @@ import { formatMoney } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import { getInvoices } from '@/services/invoices'
 import { getInvoicePaymentSummaries } from '@/services/money'
+import { getMarketContext } from '@/services/settings'
 
 export const metadata: Metadata = { title: 'Invoices' }
 
@@ -31,11 +32,13 @@ export default async function InvoicesPage({
 }) {
   await requirePosAccess('/invoices', await searchParams)
   const { q = '' } = await searchParams
-  const [{ dictionary, locale }, invoices] = await Promise.all([
+  const [{ dictionary, locale }, invoices, { profile }] = await Promise.all([
     getDictionary(),
     getInvoices(q),
+    getMarketContext(),
   ])
   const paymentSummaries = await getInvoicePaymentSummaries(invoices)
+  const showNet = profile.taxMode === 'saudiVat'
 
   return (
     <div className="space-y-5">
@@ -49,7 +52,7 @@ export default async function InvoicesPage({
             <Search className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground" aria-hidden="true" />
             <Input className="pl-8" defaultValue={q} name="q" placeholder={`${dictionary.invoiceNumber} / ${dictionary.paperReference}`} />
           </div>
-          <button className={buttonVariants({ variant: 'outline' })} type="submit">{dictionary.search}</button>
+          <Button variant="outline" type="submit">{dictionary.search}</Button>
         </form>
         <Table>
           <TableHeader>
@@ -58,6 +61,7 @@ export default async function InvoicesPage({
               <TableHead>{dictionary.date}</TableHead>
               <TableHead>{dictionary.type}</TableHead>
               <TableHead>{dictionary.employee}</TableHead>
+              {showNet && <TableHead className="text-right">{dictionary.totalExcludingVat}</TableHead>}
               <TableHead className="text-right">{dictionary.total}</TableHead>
               <TableHead>{dictionary.paymentStatus}</TableHead>
               <TableHead className="text-right">{dictionary.actions}</TableHead>
@@ -83,6 +87,11 @@ export default async function InvoicesPage({
                 </TableCell>
                 <TableCell>{invoice.entrySource === 'paperBackfill' ? dictionary.historicalPaperSale : invoice.invoiceType === 'sales' ? dictionary.salesInvoice : invoice.invoiceType === 'simplified' ? dictionary.simplifiedInvoice : dictionary.standardInvoice}</TableCell>
                 <TableCell>{invoice.employeeSnapshot?.name || '—'}</TableCell>
+                {showNet && (
+                  <TableCell className="text-right tabular-nums">
+                    {formatMoney(invoice.totalMinor - (invoice.vatMinor ?? 0), market, dateLocale)}
+                  </TableCell>
+                )}
                 <TableCell className="text-right tabular-nums">{formatMoney(invoice.totalMinor, market, dateLocale)}</TableCell>
                 <TableCell><Badge variant={payment.status === 'unpaid' ? 'destructive' : 'secondary'} className={payment.status === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : payment.status === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}>{paymentLabel}</Badge>{payment.remainingMinor > 0 && <p className="mt-1 text-xs tabular-nums text-muted-foreground">{formatMoney(payment.remainingMinor, market, dateLocale)}</p>}</TableCell>
                 <TableCell className="text-right">
@@ -91,7 +100,7 @@ export default async function InvoicesPage({
               </TableRow>
             })}
             {invoices.length === 0 && (
-              <TableRow><TableCell colSpan={7} className="h-24 text-center text-muted-foreground">{dictionary.noInvoices}</TableCell></TableRow>
+              <TableRow><TableCell colSpan={showNet ? 8 : 7} className="h-24 text-center text-muted-foreground">{dictionary.noInvoices}</TableCell></TableRow>
             )}
           </TableBody>
         </Table>

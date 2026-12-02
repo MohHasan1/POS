@@ -29,24 +29,24 @@ export function StockPurchaseLine({ dictionary, market, row, total, units, onCha
     <div className="space-y-3 rounded-lg bg-muted/30 p-3">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <p className="font-medium">{row.product.nameEnglish}{units.length === 1 && ' · ' + row.unit.name}</p>
+          <p className="font-medium">{row.product.nameEnglish}</p>
           <p className="text-xs text-muted-foreground">{copy.pieces}: {Number(row.quantity) * row.unit.pieces}</p>
         </div>
         <Button type="button" size="icon-sm" variant="ghost" aria-label={dictionary.remove} onClick={onRemove}><Trash2 /></Button>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {units.length > 1 && (
-          <div className="space-y-1.5">
-            <Label htmlFor={unitId}>{copy.unit}</Label>
-            <Select value={row.key} onValueChange={(selected) => {
-              const choice = units.find(({ key }) => key === selected)
-              if (choice && choice.key !== row.key) onUnitChange(choice)
-            }}>
-              <SelectTrigger id={unitId} className="w-full"><SelectValue>{row.unit.name}</SelectValue></SelectTrigger>
-              <SelectContent>{units.map(({ key, unit }) => <SelectItem value={key} key={key}>{unit.name}</SelectItem>)}</SelectContent>
-            </Select>
-          </div>
-        )}
+        <div className="space-y-1.5">
+          <Label htmlFor={unitId}>{copy.unit}</Label>
+          <Select value={row.key} onValueChange={(selected) => {
+            const choice = units.find(({ key }) => key === selected)
+            if (choice && choice.key !== row.key) onUnitChange(choice)
+          }}>
+            <SelectTrigger id={unitId} className="w-full"><SelectValue>{row.unit.name}</SelectValue></SelectTrigger>
+            <SelectContent align="start" alignItemWithTrigger={false}>
+              {units.map(({ key, unit }) => <SelectItem value={key} key={key}>{unit.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
         <Label className="grid gap-1.5">{dictionary.quantity}
           <Input type="number" min={1} step={1} value={row.quantity} required onChange={(event) => onChange({ quantity: event.target.value })} />
         </Label>

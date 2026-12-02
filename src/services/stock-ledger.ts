@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto'
 import config from '@payload-config'
 import { getPayload, type PayloadRequest } from 'payload'
 
-import { checkedStockAmount, maxStockPieces, proportionalStockCost, stockUnits } from '@/lib/stock'
+import { checkedStockAmount, maxStockPieces, proportionalStockCost, stockFallback, stockUnits } from '@/lib/stock'
 import type { MoneyPerson, Product, StockMovement } from '@/payload-types'
 
 export type StockRequest = Pick<PayloadRequest, 'payload' | 'transactionID'>
 type PostedMovement = Omit<StockMovement, 'id' | 'createdAt' | 'updatedAt'>
-type MovementContext = Pick<PostedMovement, 'kind' | 'note' | 'person' | 'personName' | 'purchase'>
+type MovementContext = Pick<PostedMovement, 'kind' | 'note' | 'person' | 'personName' | 'purchase'> & {
+  fallback?: ReturnType<typeof stockFallback>
+}
 
 let localWrites: Promise<unknown> = Promise.resolve()
 
@@ -46,7 +48,7 @@ export function resolveStockUnit(product: Product, key: string | undefined, purp
   return unit
 }
 
-async function consumeLots(req: StockRequest, product: Product, pieces: number) {
+async function consumeLots(req: StockRequest, product: Product, pieces: number, fallback: ReturnType<typeof stockFallback>) {
   const allocations: NonNullable<StockMovement['allocations']> = []
   let missingPieces = pieces
   while (missingPieces > 0) {
@@ -75,14 +77,14 @@ async function consumeLots(req: StockRequest, product: Product, pieces: number) 
     })
     estimatedCost = latest
       ? proportionalStockCost(latest.costMinor, missingPieces, latest.quantityPieces)
-      : missingPieces * (product.unitCostMinor ?? 0)
+      : fallback ? proportionalStockCost(fallback.costMinor, missingPieces, fallback.pieces) : 0
   }
   const cost = allocations.reduce((sum, entry) => sum + entry.costMinor, estimatedCost)
   return { allocations, estimatedPieces: missingPieces, costMinor: checkedStockAmount(cost) }
 }
 
 export async function prepareStockMovement(
-  req: StockRequest, product: Product, quantityPieces: number, postedAt: string, context: MovementContext,
+  req: StockRequest, product: Product, quantityPieces: number, postedAt: string, { fallback = null, ...context }: MovementContext,
   incomingCostMinor = 0,
 ): Promise<PostedMovement> {
   if (req.transactionID == null) throw new Error('Stock changes require a database transaction.')
@@ -94,7 +96,7 @@ export async function prepareStockMovement(
   const sequence = (product.stockRevision ?? 0) + 1
   const remainingPieces = quantityPieces > 0 ? Math.min(quantityPieces, Math.max(0, balancePieces)) : 0
   const consumption = quantityPieces < 0
-    ? await consumeLots(req, product, -quantityPieces)
+    ? await consumeLots(req, product, -quantityPieces, fallback)
     : { costMinor: checkedStockAmount(incomingCostMinor) }
 
   await req.payload.update({

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url'
 
 import { Invoices } from './collections/Invoices'
 import { CashClosings } from './collections/CashClosings'
+import { CashHandovers } from './collections/CashHandovers'
 import { CashLedger } from './collections/CashLedger'
 import { ExpenseCategories } from './collections/ExpenseCategories'
 import { Expenses } from './collections/Expenses'
@@ -60,6 +61,7 @@ export default buildConfig({
     Users,
     CashLedger,
     CashClosings,
+    CashHandovers,
     Products,
     Employees,
     EmployeeCommissionRates,

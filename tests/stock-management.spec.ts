@@ -48,8 +48,8 @@ describe('retail stock and supplier purchases', () => {
 
   async function enable(productId: string, packOnly = false) {
     return saveStockSettings({ productId, trackStock: true, lowStockThreshold: 2, units: [
-      { key: 'piece', name: 'Piece', pieces: 1, buy: true, sell: !packOnly, priceMinor: 12_000, externalCode: '248001' },
-      { key: pack, name: 'Pack of 10', pieces: 10, buy: true, sell: true, priceMinor: 95_000, externalCode: '248010' },
+      { key: 'piece', name: 'Piece', pieces: 1, buy: true, sell: !packOnly, priceMinor: 12_000, fallbackCostMinor: 4_000, externalCode: '248001' },
+      { key: pack, name: 'Pack of 10', pieces: 10, buy: true, sell: true, priceMinor: 95_000, fallbackCostMinor: 40_000, externalCode: '248010' },
     ] })
   }
 
@@ -93,7 +93,7 @@ describe('retail stock and supplier purchases', () => {
 
   it('can start stock tracking on creation with a ready-to-use piece unit', async () => {
     const created = await createProduct({
-      nameEnglish: 'New tracked product', priceMinor: 12_000, priceIncludesVat: false, vatCategory: 'standard', trackStock: true,
+      nameEnglish: 'New tracked product', priceMinor: 12_000, priceIncludesVat: false, vatCategory: 'standard', trackStock: true, unitCostMinor: 9_000,
     })
     products.push(created.id)
     const [unit] = stockUnits(created)
@@ -103,16 +103,73 @@ describe('retail stock and supplier purchases', () => {
     assert.deepEqual(await getRestockPrices([created]), {})
 
     const priced = await saveStockSettings({
-      productId: created.id, trackStock: true, fallbackUnitCostMinor: 7_000,
-      units: [{ key: 'piece', name: 'Piece', pieces: 1, buy: true, sell: true, priceMinor: 14_000 }],
+      productId: created.id, trackStock: true,
+      units: [{ key: 'piece', name: 'Piece', pieces: 1, buy: true, sell: true, priceMinor: 14_000, fallbackCostMinor: 7_000 }],
     })
-    assert.deepEqual([priced.priceMinor, priced.unitCostMinor], [14_000, 7_000])
+    assert.deepEqual([priced.priceMinor, priced.unitCostMinor ?? null], [14_000, null])
+    assert.equal(stockUnits(priced)[0].fallbackCostMinor, 7_000)
     const renamed = await updateProduct(created.id, {
       nameEnglish: 'Renamed tracked product', priceMinor: 12_000, unitCostMinor: 0,
       priceIncludesVat: false, vatCategory: 'standard',
     })
     assert.equal(renamed.nameEnglish, 'Renamed tracked product')
-    assert.deepEqual([renamed.priceMinor, renamed.unitCostMinor], [14_000, 7_000])
+    assert.deepEqual([renamed.priceMinor, stockUnits(renamed)[0].fallbackCostMinor], [14_000, 7_000])
+  })
+
+  it('creates a named pack unit and deducts physical pieces at checkout', async () => {
+    await configure('SA')
+    const input = {
+      nameEnglish: 'Checkout dozen fixture', priceMinor: 2400, priceIncludesVat: false,
+      vatCategory: 'zero' as const, trackStock: true,
+    }
+    await assert.rejects(createProduct({ ...input, initialStockUnit: { name: 'Dozen', pieces: 1.5 } }))
+    const product = await createProduct({ ...input, initialStockUnit: { name: ' Dozen ', pieces: 12 } })
+    products.push(product.id)
+    const [unit] = stockUnits(product)
+    assert.notEqual(unit.key, 'piece')
+    assert.deepEqual([unit.name, unit.pieces, unit.priceMinor, unit.buy, unit.sell], ['Dozen', 12, 2400, true, true])
+    const invoice = await finalizeInvoice({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, stockUnitKey: unit.key, quantityMilliunits: 2000, unitPriceMinor: unit.priceMinor }],
+    })
+    assert.equal(invoice.totalMinor, 4800)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, -24)
+  })
+
+  it('costs each configured unit independently and preserves recorded history after deleting a unit', async () => {
+    await configure('SA')
+    const product = await newProduct('Unit fallback price fixture')
+    const piece = { key: 'piece', name: 'Piece', pieces: 1, buy: true, sell: true, priceMinor: 300, fallbackCostMinor: 170 }
+    const boxed = { key: pack, name: 'Box of ten', pieces: 10, buy: true, sell: true, priceMinor: 2_800, fallbackCostMinor: 1_001 }
+    const settings = { productId: product.id, trackStock: true, units: [piece, boxed] }
+    const configured = await saveStockSettings(settings)
+    await assert.rejects(saveStockSettings({ ...settings, trackStock: false }), /cannot be turned off/)
+    await assert.rejects(saveStockSettings({ ...settings, units: [{ ...piece, sell: false }] }), /at least one/)
+
+    const revision = configured.stockRevision ?? 0
+    await adjustStockCount({ id: randomUUID(), productId: product.id, countedPieces: 3, expectedRevision: revision, note: 'Opening pieces' })
+    const stocked = (await getStockProduct(product.id))!
+    const line = { productId: product.id, stockUnitKey: pack, quantityMilliunits: 1_000, unitPriceMinor: 2_800 }
+    const preview = estimateCartCosts(await getCheckoutStockCosts([stocked]), [{ ...line, piecesPerUnit: 10 }])
+    assert.equal(preview[0]?.amountMinor, 1_211)
+    assert.deepEqual((await getProductBuyingEstimates([stocked]))[product.id][pack], { amountMinor: 1_001, source: 'configured' })
+    const invoice = await finalizeInvoice({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified', items: [line],
+    }, { cashAccount: 'cash' })
+    assert.equal(invoice.items[0].cost?.totalCostMinor, 1_211)
+
+    await postStockPurchase({
+      id: randomUUID(), paymentMode: 'paid', paymentAccount: 'cash',
+      items: [{ productId: product.id, unitKey: pack, quantity: 1, unitPriceMinor: 1_250 }],
+    })
+    const updated = await saveStockSettings({ ...settings, units: [piece] })
+    assert.deepEqual(stockUnits(updated).map(({ key }) => key), ['piece'])
+    assert.equal(updated.stockOnHand, 3)
+    assert.equal((await getProductBuyingHistory(updated)).units.find(({ key }) => key === pack)?.observed?.averageMinor, 1_250)
+    assert.equal((await getProductSellingHistory(updated)).units.find(({ key }) => key === pack)?.quantityMilliunits, 1_000)
+    await assert.rejects(finalizeInvoice({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified', items: [line],
+    }, { cashAccount: 'cash' }), /available unit/)
   })
 
   it('preserves SKUs and identifies the correct buying or selling pack without collisions', async () => {

@@ -1,7 +1,8 @@
 import config from '@payload-config'
+import { randomUUID } from 'node:crypto'
 import { getPayload } from 'payload'
 
-import { baseStockUnit } from '@/lib/stock'
+import { baseStockUnit, stockUnitSizeSchema } from '@/lib/stock'
 import type { Product } from '@/payload-types'
 import { withStockTransaction } from './stock-ledger'
 
@@ -30,7 +31,14 @@ export async function getProducts(includeInactive = false): Promise<Product[]> {
   return result.docs
 }
 
-export async function createProduct({ trackStock = false, ...data }: ProductInput & Pick<Product, 'trackStock'>): Promise<Product> {
+type CreateProductInput = ProductInput & Pick<Product, 'trackStock'> & {
+  initialStockUnit?: { name: string; pieces: number }
+}
+
+export async function createProduct({
+  trackStock = false, initialStockUnit, unitCostMinor, ...data
+}: CreateProductInput): Promise<Product> {
+  const size = trackStock ? stockUnitSizeSchema.parse(initialStockUnit ?? { name: 'Piece', pieces: 1 }) : null
   const payload = await getPayload({ config })
   return payload.create({
     collection: 'products',
@@ -38,9 +46,9 @@ export async function createProduct({ trackStock = false, ...data }: ProductInpu
       ...data,
       active: true,
       trackStock,
-      unitCostMinor: data.unitCostMinor ?? 0,
-      stockUnits: trackStock
-        ? [{ key: baseStockUnit, name: 'Piece', pieces: 1, buy: true, sell: true, priceMinor: data.priceMinor }]
+      ...(!trackStock && { unitCostMinor: unitCostMinor ?? 0 }),
+      stockUnits: size
+        ? [{ key: size.pieces === 1 ? baseStockUnit : randomUUID(), ...size, buy: true, sell: true, priceMinor: data.priceMinor }]
         : undefined,
     },
   })

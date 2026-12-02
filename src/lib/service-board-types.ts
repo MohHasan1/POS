@@ -60,6 +60,8 @@ export type SalesPeriodMetric = {
   totalMinor: number
 }
 
+export type DashboardSalesPeriod = SalesPeriodMetric & { netMinor: number }
+
 export type TopServiceMetric = {
   nameArabic?: string
   nameBangla?: string
@@ -69,15 +71,15 @@ export type TopServiceMetric = {
 }
 
 export type SalesDashboard = {
-  allTime: SalesPeriodMetric
-  month: SalesPeriodMetric
+  allTime: DashboardSalesPeriod
+  month: DashboardSalesPeriod
   moneyPaidMinor: number
   moneyReceivedMinor: number
   moneyToPayMinor: number
   moneyToReceiveMinor: number
-  today: SalesPeriodMetric
+  today: DashboardSalesPeriod
   topServices: TopServiceMetric[]
-  year: SalesPeriodMetric
+  year: DashboardSalesPeriod
   market: MarketProfile
   secondaryLanguage: SecondaryLanguage
 }

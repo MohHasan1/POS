@@ -2,7 +2,7 @@ import config from '@payload-config'
 import { getPayload, type Payload, type Where } from 'payload'
 
 import {
-  baseStockUnit, checkedStockAmount, generatedCodePrefix, stockCountSchema, stockSettingsSchema,
+  baseStockUnit, checkedStockAmount, generatedCodePrefix, proportionalStockCost, stockCountFallback, stockCountSchema, stockSettingsSchema,
   type StockCountInput, type StockSettingsInput,
 } from '@/lib/stock'
 import type { StockPurchase } from '@/payload-types'
@@ -15,7 +15,9 @@ export async function saveStockSettings(input: StockSettingsInput) {
   return withStockTransaction(async (req) => {
     const { payload } = req
     const product = await payload.findByID({ collection: 'products', id: settings.productId, req, depth: 0 })
-    if (!settings.trackStock && product.stockRevision) throw new Error('Stock tracking is required for products with recorded stock history.')
+    if (!settings.trackStock && (product.trackStock || product.stockRevision)) {
+      throw new Error('Stock tracking cannot be turned off after activation.')
+    }
     const seen = new Set<string>()
     const former = new Map(product.stockUnits?.map((unit) => [unit.key, unit]))
     const units = settings.units.map((unit) => {
@@ -29,9 +31,6 @@ export async function saveStockSettings(input: StockSettingsInput) {
       if (externalCode?.startsWith(generatedCodePrefix)) throw new Error('Use a manufacturer code outside the reserved QP- prefix.')
       return { ...unit, id: previous?.id, externalCode }
     })
-    if (!seen.has(baseStockUnit) || [...former.keys()].some((key) => !seen.has(key))) {
-      throw new Error('Keep existing units and disable the ones you no longer use.')
-    }
     const sellUnit = units.find(({ sell }) => sell)
     if (settings.trackStock && (!sellUnit || !units.some(({ buy }) => buy))) {
       throw new Error('Enable at least one unit for purchases and one for sales.')
@@ -59,7 +58,6 @@ export async function saveStockSettings(input: StockSettingsInput) {
       data: {
         trackStock: settings.trackStock, lowStockThreshold: settings.lowStockThreshold ?? null,
         priceMinor: settings.trackStock ? sellUnit!.priceMinor : product.priceMinor,
-        unitCostMinor: settings.trackStock ? settings.fallbackUnitCostMinor ?? product.unitCostMinor : product.unitCostMinor,
         stockUnits: units,
       },
     })
@@ -77,9 +75,14 @@ export async function adjustStockCount(input: StockCountInput) {
     }
     const quantity = count.countedPieces - (product.stockOnHand ?? 0)
     if (!quantity) throw new Error('The counted quantity already matches recorded stock.')
-    const unitCost = count.unitCostMinor ?? product.lastStockUnitCostMinor ?? product.unitCostMinor ?? 0
+    const piecesAdded = Math.max(0, quantity)
+    const unitCost = count.unitCostMinor ?? product.lastStockUnitCostMinor
+    const fallback = stockCountFallback(product)
+    const incomingCost = unitCost == null && fallback
+      ? proportionalStockCost(fallback.costMinor, piecesAdded, fallback.pieces)
+      : piecesAdded * (unitCost ?? 0)
     const movement = await prepareStockMovement(req, product, quantity, new Date().toISOString(),
-      { kind: 'count', note: count.note }, checkedStockAmount(Math.max(0, quantity) * unitCost))
+      { kind: 'count', note: count.note, fallback }, checkedStockAmount(incomingCost))
     return saveStockMovement(req, movement, count.id)
   })
 }

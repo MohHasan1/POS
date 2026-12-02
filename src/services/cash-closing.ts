@@ -1,4 +1,5 @@
 import config from '@payload-config'
+import { randomUUID } from 'node:crypto'
 import { getPayload } from 'payload'
 
 import { resolveBusinessReportPeriod } from '@/lib/business-report-periods'
@@ -43,6 +44,49 @@ async function closingForDisplay(closing: CashClosing, market: MarketProfile, re
     expectedBankMinor: actualBankMinor - (reconcile?.bankMinor ?? 0),
     ...(closing.actualBankMinor != null && { actualBankMinor, bankPickupMinor: -(pickup?.bankMinor ?? 0) }),
   }
+}
+
+async function balancesBeforeClosing(req: CashRequest, market: MarketProfile, closing: CashClosing) {
+  const { businessDate, closedAt } = closing
+  const dayId = closingId(market, businessDate)
+  const sources = new Set(['reconcile', 'ownerPickup'].flatMap((kind) =>
+    [`${kind}:close:${dayId}`, `${kind}:net:close:${dayId}`]))
+  const filter = { period: 'custom', startDate: businessDate, endDate: businessDate } as const
+  const report = await getCashReport(filter, market, 'all', new Date(closedAt), req)
+  const balances = { ...(report.balances?.closing ?? report.activity.net) }
+  for (const row of report.activity.history) {
+    if (!row.source || !sources.has(row.source)) continue
+    balances.cashMinor -= row.cashMinor
+    balances.bankMinor -= row.bankMinor
+  }
+  return balances
+}
+
+export async function reconcileClosingAfterReceiptChange(
+  req: CashRequest, market: MarketProfile, effectiveAt: string, changeReceipt: () => Promise<void>,
+) {
+  const dayId = closingId(market, toMarketDateInput(effectiveAt, market))
+  const closing = await readCashClosing(req.payload, dayId, req)
+  if (!closing || effectiveAt > closing.closedAt) return changeReceipt()
+
+  const previous = await closingForDisplay(closing, market, req)
+  const before = await balancesBeforeClosing(req, market, closing)
+  await changeReceipt()
+  const after = await balancesBeforeClosing(req, market, closing)
+  if (before.cashMinor === after.cashMinor && before.bankMinor === after.bankMinor) return
+
+  const expectedCashMinor = previous.expectedCashMinor + after.cashMinor - before.cashMinor
+  const expectedBankMinor = (previous.expectedBankMinor ?? before.bankMinor) + after.bankMinor - before.bankMinor
+  const { actualCashMinor, actualBankMinor, ownerPickupMinor, bankPickupMinor, note } = previous
+  await req.payload.update({
+    collection: 'cash-closings', id: closing.id, req, depth: 0,
+    data: { expectedCashMinor, expectedBankMinor, actualCashMinor, actualBankMinor, ownerPickupMinor, bankPickupMinor, lastEditRequestId: randomUUID() },
+  })
+  await saveClosingMovements(req, market, dayId, closing.closedAt, [
+    { kind: 'reconcile', cashMinor: actualCashMinor - expectedCashMinor,
+      bankMinor: actualBankMinor == null ? 0 : actualBankMinor - expectedBankMinor, note: note ?? undefined },
+    { kind: 'ownerPickup', cashMinor: -ownerPickupMinor, bankMinor: -(bankPickupMinor ?? 0) },
+  ], true)
 }
 
 export async function getCashClosingForReport(filter: BusinessReportFilter, market: MarketProfile, now: Date) {

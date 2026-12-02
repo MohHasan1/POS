@@ -9,7 +9,7 @@ import { MARKET_PROFILES } from '@/lib/market'
 import { buildServiceCardAccents, SERVICE_CARD_COLOR_CAPACITY } from '@/lib/service-board-colors'
 import type { Invoice } from '@/payload-types'
 import { finalizeInvoice } from '@/services/invoices'
-import { buildSalesDashboard, buildSalesThroughDate } from '@/services/sales-reporting'
+import { buildSalesDashboard, buildSalesThroughDate, getSalesDashboard } from '@/services/sales-reporting'
 import {
   addServiceBoardColumn,
   buildServiceBoardView,
@@ -181,18 +181,27 @@ describe('Service Board view model', () => {
 describe('sales dashboard aggregation', () => {
   it('uses Saudi calendar boundaries, ranks by quantity, and includes more than 100 invoices', () => {
     const service = productFixture({ nameEnglish: 'Massage', nameArabic: 'تدليك' })
-    const invoices = Array.from({ length: 105 }, (_, index) =>
-      invoiceFixture(index === 0 ? '2026-11-17T20:59:59.000Z' : '2026-11-17T21:00:00.000Z', 1_000, [
-        itemFixture(service, 1_000, 1_000),
-      ]),
+    const invoices = Array.from({ length: 105 }, (_, index) => {
+      const vatMinor = index === 0 ? 0 : 130
+      return invoiceFixture(index === 0 ? '2026-11-17T20:59:59.000Z' : '2026-11-17T21:00:00.000Z', 1_000, [
+        { ...itemFixture(service, 1_000, 1_000), netMinor: 1_000 - vatMinor, vatMinor },
+      ], { subtotalMinor: 1_000 - vatMinor, vatMinor })
+    })
+    invoices.push(
+      invoiceFixture('2026-10-01T12:00:00.000Z', 1_150, [], { vatMinor: 150 }),
+      invoiceFixture('2025-12-31T12:00:00.000Z', 500, []),
     )
 
     const dashboard = buildSalesDashboard(invoices, new Date('2026-11-18T12:00:00.000Z'))
 
-    assert.equal(dashboard.allTime.invoiceCount, 105)
+    assert.equal(dashboard.allTime.invoiceCount, 107)
     assert.equal(dashboard.today.invoiceCount, 104)
     assert.equal(dashboard.today.totalMinor, 104_000)
     assert.equal(dashboard.today.averageMinor, 1_000)
+    assert.equal(dashboard.today.netMinor, 104 * 870)
+    assert.equal(dashboard.month.netMinor, dashboard.today.netMinor + 1_000)
+    assert.equal(dashboard.year.netMinor, dashboard.month.netMinor + 1_000)
+    assert.equal(dashboard.allTime.netMinor, dashboard.year.netMinor + 500)
     assert.equal(dashboard.topServices[0].nameEnglish, 'Massage')
     assert.equal(dashboard.topServices[0].quantityMilliunits, 105_000)
   })
@@ -329,5 +338,8 @@ describe('Service Board persistence and invoice creation', () => {
       2,
     )
     assert.equal(view.summary.distinctVisits, 1)
+    const dashboard = await getSalesDashboard(new Date(invoice.issuedAt))
+    assert.equal(dashboard.today.totalMinor, invoice.totalMinor)
+    assert.equal(dashboard.today.netMinor, invoice.subtotalMinor)
   })
 })

@@ -4,12 +4,12 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import type { ActionResult } from '@/actions/products'
-import { cashAccountSchema, cashAmountSchema, cashClosingSchema, cashMovementSchema, dailyCashOpeningSchema, type CashClosingInput, type CashOpeningInput, type CashMovementInput, type CashBalances, type DailyCashOpeningInput } from '@/lib/cash'
+import { cashAccountSchema, cashAmountSchema, cashClosingSchema, cashMovementSchema, dailyCashOpeningSchema, salePaymentCorrectionSchema, type CashClosingInput, type CashOpeningInput, type CashMovementInput, type CashBalances, type DailyCashOpeningInput, type SalePaymentCorrectionInput } from '@/lib/cash'
 import { todayDateInput } from '@/lib/calendar'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { closeCashDay, getPreviousClosingCash } from '@/services/cash-closing'
-import { getCashMovementBalances, recordCashMovement, saveDailyCashOpening, startCashTracking } from '@/services/cash-report'
-import { classifyCashSales, confirmBankReceipt } from '@/services/cash-sale-review'
+import { getCashMovementBalances, recordCashMovement, saveDailyCashOpening, startCashTracking, startEveningShift } from '@/services/cash-report'
+import { classifyCashSales, confirmBankReceipt, correctSalePaymentMethod } from '@/services/cash-sale-review'
 import { getMarketContext } from '@/services/settings'
 
 const openingSchema = z.object({
@@ -19,6 +19,19 @@ const openingSchema = z.object({
 
 function errorMessage(error: unknown) {
   return { ok: false as const, error: error instanceof Error ? error.message : 'Unable to save cash activity.' }
+}
+
+export async function startEveningShiftAction(date: string): Promise<ActionResult> {
+  await requirePosAccess('/reports/cash')
+  const parsed = z.iso.date().safeParse(date)
+  if (!parsed.success) return { ok: false, error: 'Choose a valid business date.' }
+  try {
+    await startEveningShift(parsed.data)
+    revalidatePath('/reports/cash')
+    return { ok: true }
+  } catch (error) {
+    return errorMessage(error)
+  }
 }
 
 export async function startCashTrackingAction(input: CashOpeningInput): Promise<ActionResult> {
@@ -125,6 +138,21 @@ export async function confirmBankReceiptAction(input: { invoiceId: string; date:
     const { invoiceId, date, amountMinor } = parsed.data
     await confirmBankReceipt(invoiceId, date, amountMinor)
     revalidatePath('/reports/cash')
+    return { ok: true }
+  } catch (error) {
+    return errorMessage(error)
+  }
+}
+
+export async function correctSalePaymentMethodAction(input: SalePaymentCorrectionInput): Promise<ActionResult> {
+  await requirePosAccess()
+  const parsed = salePaymentCorrectionSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: 'Select Cash or Bank for this invoice.' }
+  try {
+    await correctSalePaymentMethod(parsed.data)
+    revalidatePath(`/invoices/${parsed.data.invoiceId}`)
+    revalidatePath('/reports/cash')
+    revalidatePath('/reports/cash/print')
     return { ok: true }
   } catch (error) {
     return errorMessage(error)

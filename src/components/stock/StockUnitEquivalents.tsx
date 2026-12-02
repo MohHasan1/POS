@@ -1,13 +1,16 @@
 import type { Dictionary } from '@/lib/localization'
 import { stockUnits } from '@/lib/stock'
+import { cn } from '@/lib/utils'
 import type { Product } from '@/payload-types'
 
-export function StockUnitEquivalents({ product, dictionary, locale }: {
+export function StockUnitEquivalents({ product, dictionary, locale, includeSinglePieceUnits, className }: {
   product: Pick<Product, 'id' | 'trackStock' | 'stockUnits' | 'priceMinor' | 'stockOnHand'>
   dictionary: Dictionary
   locale: string
+  includeSinglePieceUnits?: boolean
+  className?: string
 }) {
-  const units = stockUnits(product).filter(({ pieces, buy, sell }) => pieces > 1 && (buy || sell))
+  const units = stockUnits(product).filter(({ pieces, buy, sell }) => (includeSinglePieceUnits || pieces > 1) && (buy || sell))
   if (!units.length) return null
 
   const onHand = product.stockOnHand ?? 0
@@ -16,7 +19,7 @@ export function StockUnitEquivalents({ product, dictionary, locale }: {
   const copy = dictionary.stock
 
   return (
-    <ul aria-label={copy.unitEquivalents} className="mt-1 space-y-0.5 text-xs text-muted-foreground tabular-nums">
+    <ul aria-label={copy.unitEquivalents} className={cn('mt-1 space-y-0.5 text-xs text-muted-foreground tabular-nums', className)}>
       {units.map(({ key, name, pieces }) => {
         const whole = Math.floor(absolute / pieces)
         const loose = absolute % pieces

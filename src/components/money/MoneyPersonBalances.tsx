@@ -21,9 +21,12 @@ export function MoneyPersonBalances({ balances, dictionary, displayLocale, money
 }) {
   const [search, setSearch] = useState('')
   const [page, setPage] = useState(1)
-  const query = search.trim().toLocaleLowerCase()
-  const matching = balances.filter(({ person }) =>
-    !query || person.name.toLocaleLowerCase().includes(query) || person.phone?.includes(query))
+  const query = search.trim().toLocaleLowerCase(displayLocale)
+  const byName = new Intl.Collator(displayLocale, { sensitivity: 'base' })
+  const matching = balances
+    .filter(({ person }) => !query ||
+      person.name.toLocaleLowerCase(displayLocale).includes(query) || person.phone?.includes(query))
+    .sort((a, b) => byName.compare(a.person.name, b.person.name) || a.person.id.localeCompare(b.person.id))
   const totalPages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE))
   const currentPage = Math.min(page, totalPages)
   const visible = matching.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)

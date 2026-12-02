@@ -7,13 +7,12 @@ export function CheckoutProductNames({ english, secondary, language, className }
   language: SecondaryLanguage
   className?: string
 }) {
-  const translated = secondary && secondary.trim() !== english.trim()
+  const translation = secondary?.trim()
   return (
-    <span className={cn('grid min-w-0 items-baseline gap-2', translated && 'grid-cols-2', className)}>
-      <span dir="ltr" lang="en" title={english} className="truncate font-semibold">{english}</span>
-      {translated && (
-        <span dir={language === 'ar' ? 'rtl' : 'ltr'} lang={language === 'none' ? undefined : language} title={secondary}
-          className="truncate text-right text-muted-foreground">{secondary}</span>
+    <span className={cn('block min-w-0 wrap-anywhere', className)} dir="ltr">
+      <span lang="en" className="font-semibold">{english}</span>
+      {language !== 'none' && translation && translation !== english.trim() && (
+        <span className="text-muted-foreground"> (<bdi lang={language}>{translation}</bdi>)</span>
       )}
     </span>
   )

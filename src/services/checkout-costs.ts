@@ -2,13 +2,18 @@ import config from '@payload-config'
 import { getPayload } from 'payload'
 
 import type { CheckoutStockCosts } from '@/lib/checkout-cost'
+import { stockFallback, stockUnits } from '@/lib/stock'
 import type { Product } from '@/payload-types'
 
 export async function getCheckoutStockCosts(products: Product[]): Promise<CheckoutStockCosts> {
   const tracked = products.filter(({ trackStock }) => trackStock)
   const costs: CheckoutStockCosts = Object.fromEntries(tracked.map((product) => [product.id, {
     lots: [],
-    fallback: product.unitCostMinor ? { pieces: 1, costMinor: product.unitCostMinor } : null,
+    fallback: null,
+    unitFallbacks: Object.fromEntries(stockUnits(product).flatMap((unit) => {
+      const fallback = stockFallback(unit)
+      return unit.sell && fallback ? [[unit.key, fallback]] : []
+    })),
   }]))
   if (!tracked.length) return costs
 

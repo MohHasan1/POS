@@ -5,6 +5,7 @@ import QRCode from 'qrcode'
 import { cache } from 'react'
 
 import { InvoiceCashCalculator } from '@/components/invoices/InvoiceCashCalculator'
+import { InvoicePaymentMethod } from '@/components/invoices/InvoicePaymentMethod'
 import { PrintButton } from '@/components/invoices/PrintButton'
 import { SimplifiedInvoiceTemplate } from '@/components/invoices/SimplifiedInvoiceTemplate'
 import { StandardInvoiceTemplate } from '@/components/invoices/StandardInvoiceTemplate'
@@ -16,6 +17,7 @@ import { readPosAccess, requirePosAccess } from '@/lib/require-pos-access'
 import { getDocumentMarket, marketLocale } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import { cn } from '@/lib/utils'
+import { getInvoiceSaleReceipt } from '@/services/cash-sale-review'
 import { getInvoice } from '@/services/invoices'
 import { getInvoiceMoneyAccount } from '@/services/money'
 
@@ -33,10 +35,11 @@ export async function generateMetadata({ params }: InvoicePageProps): Promise<Me
 export default async function InvoicePage({ params }: InvoicePageProps) {
   const { id } = await params
   await requirePosAccess(`/invoices/${encodeURIComponent(id)}`)
-  const [invoice, { dictionary, locale }, moneyAccount] = await Promise.all([
+  const [invoice, { dictionary, locale }, moneyAccount, saleReceipt] = await Promise.all([
     getPageInvoice(id),
     getDictionary(),
     getInvoiceMoneyAccount(id),
+    getInvoiceSaleReceipt(id),
   ])
   if (!invoice) notFound()
 
@@ -117,6 +120,10 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
           </div>
         ) : (
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{dictionary.invoiceOwedBalance}: {formatMoney(0, invoiceMarket, marketLocale(invoiceMarket, locale))}</p><Link href={`/money/owed-to-us?invoice=${invoice.id}`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>{dictionary.trackAsOwed}</Link></div>
+        )}
+        {saleReceipt && (
+          <InvoicePaymentMethod key={saleReceipt.id} invoiceId={invoice.id} receipt={saleReceipt}
+            dictionary={dictionary} market={invoiceMarket} locale={marketLocale(invoiceMarket, locale)} />
         )}
       </section>
       {invoice.totalMinor > 0 && (

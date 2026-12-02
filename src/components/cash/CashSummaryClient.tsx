@@ -3,10 +3,10 @@
 import { FileDown, Pencil } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { Fragment, useId, useState, useTransition, type FormEvent } from 'react'
+import { useId, useState, useTransition, type FormEvent } from 'react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -14,7 +14,7 @@ import { SettingsSection } from '@/components/ui/settings-section'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { BusinessReportFilter, BusinessReportPeriod, BusinessReportSummary, BusinessReportWarnings } from '@/lib/business-report-types'
 import { formatMarketDateTime } from '@/lib/calendar'
-import { cashMovementLabels, cashReportParams, cashReportPeriodLabels, cashSummaryFigures, cashSummaryPath, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
+import { cashDrawerFigures, cashMovementLabels, cashReportParams, cashReportPeriodLabels, cashSummaryFigures, cashSummaryHref, cashSummaryPath, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale, type MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
@@ -27,58 +27,9 @@ import { CashClosingPanel } from './CashClosingPanel'
 import { CashMovementDialog } from './CashMovementDialog'
 import { CashOpeningDialog } from './CashOpeningDialog'
 import { CashSaleReviewDialog } from './CashSaleReviewDialog'
-
-function cashHref(filter: BusinessReportFilter, page = 1) {
-  const params = cashReportParams(filter)
-  if (page > 1) params.set('page', String(page))
-  return `${cashSummaryPath}?${params}`
-}
-
-function MetricCard({ label, value, money, className }: {
-  label: string
-  value: number | null
-  money: (value: number) => string
-  className?: string
-}) {
-  return (
-    <Card className={className}>
-      <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">{label}</CardTitle></CardHeader>
-      <CardContent>
-        <p className="text-xl font-semibold tabular-nums">{value === null ? '—' : money(value)}</p>
-      </CardContent>
-    </Card>
-  )
-}
-
-function MetricCards({ values, money, columns = 'sm:grid-cols-3' }: {
-  values: { label: string; value: number | null }[]
-  money: (value: number) => string
-  columns?: string
-}) {
-  return (
-    <div className={`grid gap-3 ${columns}`}>
-      {values.map((metric) => <MetricCard key={metric.label} {...metric} money={money} />)}
-    </div>
-  )
-}
-
-function SubtractionCards({ values, money, formula }: {
-  values: { label: string; value: number | null }[]
-  money: (value: number) => string
-  formula: string
-}) {
-  return (
-    <div role="group" aria-label={formula}
-      className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
-      {values.map((metric, index) => (
-        <Fragment key={metric.label}>
-          {index > 0 && <span aria-hidden="true" className="hidden self-center px-1 text-lg text-muted-foreground sm:block">{index === 1 ? '−' : '='}</span>}
-          <MetricCard {...metric} money={money} className={index === 2 ? 'bg-muted/50' : undefined} />
-        </Fragment>
-      ))}
-    </div>
-  )
-}
+import { CashShiftNavigation } from './CashShiftNavigation'
+import { CashShiftSummaries } from './CashShiftSummaries'
+import { MetricCards, SubtractionCards } from './CashSummaryCards'
 
 export function CashSummaryClient({ cash, closing, dictionary, filter, locale, market, review, summary, today, warnings }: {
   cash: CashReport
@@ -87,10 +38,10 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
   filter: BusinessReportFilter
   locale: Locale
   market: MarketProfile
-  review: CashSaleReview
-  summary: BusinessReportSummary
+  review: CashSaleReview | null
+  summary?: BusinessReportSummary
   today: string
-  warnings: BusinessReportWarnings
+  warnings?: BusinessReportWarnings
 }) {
   const copy = dictionary.cashSummary
   const router = useRouter()
@@ -109,10 +60,11 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
   const options = (Object.keys(periodLabels) as BusinessReportPeriod[])
     .map((value) => ({ label: periodLabels[value], value }))
   const saudiVat = market.taxMode === 'saudiVat'
-  const { activity, balances } = cash
+  const { activity, balances, shiftSummaries, view } = cash
+  const isTotal = view.shift === 'total'
+  const canRecordMovement = isTotal || (view.day === today && (view.shift === 'evening' || !view.handoverAt))
   const openingBalances = openingBalanceRows(cash, dictionary)
-  const { sales, productCosts, payments, salesAfterPayments, balance, profitAfterProductCosts,
-    profit, totalProfitExpenses, profitExpenses, profitNote } = cashSummaryFigures(cash, summary, filter.period, dictionary, market)
+  const figures = summary && cashSummaryFigures(cash, summary, filter.period, dictionary, market)
   const activityLabels = cashMovementLabels(copy)
 
   function apply(event: FormEvent<HTMLFormElement>) {
@@ -122,10 +74,10 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
       return
     }
     setFilterError('')
-    router.push(cashHref({ period, startDate, endDate }))
+    router.push(cashSummaryHref({ period, startDate, endDate }))
   }
 
-  const unclassified = review.legacy.reduce((sum, invoice) => sum + invoice.totalMinor, 0)
+  const unclassified = review?.legacy.reduce((sum, invoice) => sum + invoice.totalMinor, 0) ?? 0
   return (
     <div className="space-y-6">
       <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
@@ -149,31 +101,48 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
           </>
         )}
         <Button type="submit">{copy.apply}</Button>
-        <Button type="button" variant="outline" onClick={() => setDialog('opening')}>
-          <Pencil aria-hidden="true" />
-          {copy.editOpeningBalances}
-        </Button>
-        <Link className={buttonVariants()} href={`${cashSummaryPath}/print?${cashReportParams(filter)}`} target="_blank" rel="noreferrer">
-          <FileDown aria-hidden="true" />
-          {dictionary.exportPDF}
-        </Link>
+        {isTotal && (<>
+          <Button type="button" variant="outline" onClick={() => setDialog('opening')}>
+            <Pencil aria-hidden="true" />
+            {copy.editOpeningBalances}
+          </Button>
+          <Link className={buttonVariants()} href={`${cashSummaryPath}/print?${cashReportParams(filter)}`} target="_blank" rel="noreferrer">
+            <FileDown aria-hidden="true" />
+            {dictionary.exportPDF}
+          </Link>
+        </>)}
         {filterError && <p role="alert" className="w-full text-sm text-destructive">{filterError}</p>}
       </form>
 
-      <section className="space-y-3">
-        <h2 className="font-semibold">{copy.sales}</h2>
-        <MetricCards values={sales} money={money} columns={saudiVat ? 'sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-2 lg:grid-cols-4'} />
-        <MetricCards values={productCosts} money={money} columns="sm:grid-cols-2" />
+      <CashShiftNavigation view={view} filter={filter} dictionary={dictionary} formatDate={date} />
+
+      <section className="space-y-2" aria-label={copy.drawerBalances}>
+        <MetricCards money={money} values={cashDrawerFigures(balances, copy)} cardClassName="bg-muted/50 [&_p]:text-2xl" />
+        {saudiVat && <p className="text-xs text-muted-foreground">{copy.drawerVatHelp}</p>}
       </section>
 
-      <section className="space-y-3">
-        <h2 className="font-semibold">{dictionary.expenses}</h2>
-        <MetricCards money={money} columns="sm:grid-cols-2 lg:grid-cols-4" values={payments} />
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-          <span>{copy.salesAfterPayments}</span>
-          <strong className="tabular-nums">{salesAfterPayments === null ? '—' : money(salesAfterPayments)}</strong>
-        </div>
-      </section>
+      {shiftSummaries && (
+        <CashShiftSummaries {...shiftSummaries} isToday={view.day === today} dictionary={dictionary} money={money} />
+      )}
+
+      {figures && (
+        <>
+          <section className="space-y-3">
+            <h2 className="font-semibold">{copy.sales}</h2>
+            <MetricCards values={figures.sales} money={money} columns={saudiVat ? 'sm:grid-cols-3 lg:grid-cols-5' : 'sm:grid-cols-2 lg:grid-cols-4'} />
+            <MetricCards values={figures.productCosts} money={money} columns="sm:grid-cols-2" />
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="font-semibold">{dictionary.expenses}</h2>
+            <MetricCards money={money} columns="sm:grid-cols-2 lg:grid-cols-4" values={figures.payments} />
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+              <span>{copy.salesAfterPayments}</span>
+              <strong className="tabular-nums">{figures.salesAfterPayments === null ? '—' : money(figures.salesAfterPayments)}</strong>
+            </div>
+          </section>
+        </>
+      )}
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -183,14 +152,13 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={refreshing} onClick={() => refresh(() => router.refresh())}>{copy.refresh}</Button>
-            <Button variant={cash.startedAt ? 'success' : 'outline'} onClick={() => setDialog('movement')}>{copy.movement}</Button>
+            {canRecordMovement && <Button variant={cash.startedAt ? 'success' : 'outline'} onClick={() => setDialog('movement')}>{copy.movement}</Button>}
           </div>
         </div>
-        <MetricCards money={money} values={[
-          { label: balances ? copy.total : copy.netActivity, value: combinedAmount(balance) },
-          { label: copy.hand, value: balance.cashMinor },
-          { label: dictionary.payrollBank, value: balance.bankMinor },
-        ]} />
+        <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
+          <span>{balances ? copy.total : copy.netActivity}</span>
+          <strong className="tabular-nums">{money(combinedAmount(balances?.closing ?? activity.net) ?? 0)}</strong>
+        </p>
         <CashBalanceEquations cash={cash} dictionary={dictionary} money={money} />
         <section className="space-y-2">
           <h3 className="text-sm font-semibold">{copy.openingBalances}</h3>
@@ -198,7 +166,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
             ? openingBalances.map(({ key, values, formula }) => <SubtractionCards key={key} values={values} money={money} formula={formula} />)
             : <p className="text-sm text-muted-foreground">{cash.startedAt ? copy.notTracked : copy.startPrompt}</p>}
         </section>
-        {(review.legacy.length > 0 || review.pending.length > 0) && (
+        {review && (review.legacy.length > 0 || review.pending.length > 0) && (
           <div className="flex flex-wrap items-center gap-3">
             {review.legacy.length > 0 && (
               <>
@@ -220,29 +188,31 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
           onSaved={() => router.refresh()} />
       )}
 
-      <section className="space-y-3">
-        <h2 className="font-semibold">{copy.profit}</h2>
-        <SubtractionCards values={profitAfterProductCosts} money={money} formula={copy.productCostFormula} />
-        <SubtractionCards values={profit} money={money} formula={copy.profitFormula} />
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-          <span>{dictionary.totalExpenses}</span>
-          <strong className="tabular-nums">{money(totalProfitExpenses)}</strong>
-        </div>
-        {profitNote && <p className="text-sm text-muted-foreground">{profitNote}</p>}
-        {profitExpenses.length > 0 && (
-          <SettingsSection title={dictionary.expenseBreakdown}>
-            <dl className="space-y-2 text-sm">
-              {profitExpenses.map(({ label, value }) => (
-                <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3">
-                  <dt>{label}</dt>
-                  <dd className="font-medium tabular-nums">{money(value)}</dd>
-                </div>
-              ))}
-            </dl>
-          </SettingsSection>
-        )}
-        {warnings.missingCostLines > 0 && <p className="text-sm text-muted-foreground">{copy.costWarning}</p>}
-      </section>
+      {figures && (
+        <section className="space-y-3">
+          <h2 className="font-semibold">{copy.profit}</h2>
+          <SubtractionCards values={figures.profitAfterProductCosts} money={money} formula={copy.productCostFormula} />
+          <SubtractionCards values={figures.profit} money={money} formula={copy.profitFormula} />
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+            <span>{dictionary.totalExpenses}</span>
+            <strong className="tabular-nums">{money(figures.totalProfitExpenses)}</strong>
+          </div>
+          {figures.profitNote && <p className="text-sm text-muted-foreground">{figures.profitNote}</p>}
+          {figures.profitExpenses.length > 0 && (
+            <SettingsSection title={dictionary.expenseBreakdown}>
+              <dl className="space-y-2 text-sm">
+                {figures.profitExpenses.map(({ label, value }) => (
+                  <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <dt>{label}</dt>
+                    <dd className="font-medium tabular-nums">{money(value)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </SettingsSection>
+          )}
+          {warnings && warnings.missingCostLines > 0 && <p className="text-sm text-muted-foreground">{copy.costWarning}</p>}
+        </section>
+      )}
 
       <section id="cash-history" className="space-y-3">
         <h2 className="font-semibold">{copy.history}</h2>
@@ -280,10 +250,10 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
               .replace('{total}', new Intl.NumberFormat(moneyLocale).format(activity.totalPages))}</p>
             <div className="flex gap-2">
               {activity.page > 1 && (
-                <Link className={buttonVariants({ variant: 'outline', size: 'sm' })} href={cashHref(filter, activity.page - 1) + '#cash-history'}>{dictionary.previous}</Link>
+                <Link className={buttonVariants({ variant: 'outline', size: 'sm' })} href={cashSummaryHref(filter, { page: activity.page - 1, shift: view.shift }) + '#cash-history'}>{dictionary.previous}</Link>
               )}
               {activity.page < activity.totalPages && (
-                <Link className={buttonVariants({ variant: 'outline', size: 'sm' })} href={cashHref(filter, activity.page + 1) + '#cash-history'}>{dictionary.next}</Link>
+                <Link className={buttonVariants({ variant: 'outline', size: 'sm' })} href={cashSummaryHref(filter, { page: activity.page + 1, shift: view.shift }) + '#cash-history'}>{dictionary.next}</Link>
               )}
             </div>
           </nav>
@@ -294,7 +264,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
         onClose={() => setDialog(null)} onSaved={() => { setDialog(null); router.refresh() }} />}
       {dialog === 'movement' && <CashMovementDialog canReconcile={Boolean(cash.startedAt)} dictionary={dictionary} market={market} money={money} today={today}
         onClose={() => setDialog(null)} onSaved={() => { setDialog(null); router.refresh() }} />}
-      {reviewMode && <CashSaleReviewDialog dictionary={dictionary} locale={locale} market={market} today={today}
+      {review && reviewMode && <CashSaleReviewDialog dictionary={dictionary} locale={locale} market={market} today={today}
         mode={reviewMode} sales={review[reviewMode]} onClose={() => setReviewMode(null)} onSave={() => router.refresh()} />}
     </div>
   )

@@ -70,6 +70,7 @@ export interface Config {
     users: User;
     'cash-ledger': CashLedger;
     'cash-closings': CashClosing;
+    'cash-handovers': CashHandover;
     products: Product;
     employees: Employee;
     'employee-commission-rates': EmployeeCommissionRate;
@@ -102,6 +103,7 @@ export interface Config {
     users: UsersSelect<false> | UsersSelect<true>;
     'cash-ledger': CashLedgerSelect<false> | CashLedgerSelect<true>;
     'cash-closings': CashClosingsSelect<false> | CashClosingsSelect<true>;
+    'cash-handovers': CashHandoversSelect<false> | CashHandoversSelect<true>;
     products: ProductsSelect<false> | ProductsSelect<true>;
     employees: EmployeesSelect<false> | EmployeesSelect<true>;
     'employee-commission-rates': EmployeeCommissionRatesSelect<false> | EmployeeCommissionRatesSelect<true>;
@@ -250,6 +252,18 @@ export interface CashClosing {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "cash-handovers".
+ */
+export interface CashHandover {
+  id: string;
+  businessDate: string;
+  startedAt: string;
+  countryCode: string;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "products".
  */
 export interface Product {
@@ -278,6 +292,7 @@ export interface Product {
         buy: boolean;
         sell: boolean;
         priceMinor?: number | null;
+        fallbackCostMinor?: number | null;
         externalCode?: string | null;
         id?: string | null;
       }[]
@@ -1117,6 +1132,18 @@ export interface CashClosingsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "cash-handovers_select".
+ */
+export interface CashHandoversSelect<T extends boolean = true> {
+  id?: T;
+  businessDate?: T;
+  startedAt?: T;
+  countryCode?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "products_select".
  */
 export interface ProductsSelect<T extends boolean = true> {
@@ -1146,6 +1173,7 @@ export interface ProductsSelect<T extends boolean = true> {
         buy?: T;
         sell?: T;
         priceMinor?: T;
+        fallbackCostMinor?: T;
         externalCode?: T;
         id?: T;
       };
