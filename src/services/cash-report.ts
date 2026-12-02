@@ -10,20 +10,13 @@ import { getMarketProfile, type MarketProfile } from '@/lib/market'
 import type { CashLedger } from '@/payload-types'
 
 import { getCashOpening, type CashRequest } from './cash-postings'
+import { getPaymentSources } from './cash-payment-sources'
 import { cashOpeningOnDay, cashReportDay, dailyOpeningId, dailyOpeningSource, openingForFullDay, openingSnapshotSource, originalOpeningAmounts } from './cash-opening'
-import { cashLedgerExcludingSalesVat, groupCashMovements, usesRecordedBalance, type CashOpeningBalance, type PaymentSource } from './cash-report-ledger'
+import { addBalances, cashLedgerExcludingSalesVat, summarizeCashActivity, usesRecordedBalance, type CashOpeningBalance, type PaymentSource } from './cash-report-ledger'
 import { areShopSettingsComplete, marketContextFromSettings } from './settings'
 
 const pageSize = 20
 const emptyOpening = { cashMinor: 0, bankMinor: 0 }
-
-function addBalances(target: CashBalances, amounts: CashBalances) {
-  target.cashMinor += amounts.cashMinor
-  target.bankMinor += amounts.bankMinor
-}
-
-type ActivityKind = 'salesReceived' | 'expensesPaid' | 'payrollPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' | 'otherIn' | 'otherOut' | 'ownerPickup' | 'transfers' | 'adjustments'
-type PeriodCash = { history: CashLedger[]; net: CashBalances; moneyIn: CashBalances; moneyOut: CashBalances }
 
 function rowsThrough(rows: readonly CashLedger[], range: BusinessReportRange, now: Date) {
   const asOf = now.toISOString()
@@ -33,53 +26,6 @@ function rowsThrough(rows: readonly CashLedger[], range: BusinessReportRange, no
 
 function rowsInRange(rows: CashLedger[], { start, end }: BusinessReportRange) {
   return rows.filter(({ effectiveAt }) => (!start || effectiveAt >= start) && (!end || effectiveAt < end))
-}
-
-function summarizeActivity(rows: CashLedger[], paymentSources = new Map<string, PaymentSource>()) {
-  const activity: PeriodCash = {
-    history: rows, net: { cashMinor: 0, bankMinor: 0 },
-    moneyIn: { cashMinor: 0, bankMinor: 0 }, moneyOut: { cashMinor: 0, bankMinor: 0 },
-  }
-  const breakdown: Record<ActivityKind, CashBalances> = {
-    salesReceived: { cashMinor: 0, bankMinor: 0 }, expensesPaid: { cashMinor: 0, bankMinor: 0 },
-    payrollPaid: { cashMinor: 0, bankMinor: 0 }, moneyPaidToPeople: { cashMinor: 0, bankMinor: 0 },
-    stockPurchasesPaid: { cashMinor: 0, bankMinor: 0 },
-    otherIn: { cashMinor: 0, bankMinor: 0 },
-    otherOut: { cashMinor: 0, bankMinor: 0 }, transfers: { cashMinor: 0, bankMinor: 0 },
-    ownerPickup: { cashMinor: 0, bankMinor: 0 },
-    adjustments: { cashMinor: 0, bankMinor: 0 },
-  }
-  for (const { amounts, row } of groupCashMovements(rows)) {
-    addBalances(activity.net, amounts)
-    const { cashMinor, bankMinor } = amounts
-    activity.moneyIn.cashMinor += Math.max(0, cashMinor)
-    activity.moneyIn.bankMinor += Math.max(0, bankMinor)
-    activity.moneyOut.cashMinor += Math.max(0, -cashMinor)
-    activity.moneyOut.bankMinor += Math.max(0, -bankMinor)
-    const kind = row.source?.split(':', 1)[0] ?? row.kind
-    const subject = kind === 'payment' ? paymentSources.get(row.source ?? '')?.kind : undefined
-    switch (subject ?? kind) {
-      case 'sale':
-      case 'salesReceived': addBalances(breakdown.salesReceived, amounts); break
-      case 'expense':
-      case 'expensesPaid': addBalances(breakdown.expensesPaid, amounts); break
-      case 'payroll': addBalances(breakdown.payrollPaid, amounts); break
-      case 'moneyPaidToPeople': addBalances(breakdown.moneyPaidToPeople, amounts); break
-      case 'stockPurchase':
-      case 'stockPurchasesPaid': addBalances(breakdown.stockPurchasesPaid, amounts); break
-      case 'ownerPickup': addBalances(breakdown.ownerPickup, amounts); break
-      case 'transfer': addBalances(breakdown.transfers, amounts); break
-      case 'reconcile':
-      case 'correction': addBalances(breakdown.adjustments, amounts); break
-      default:
-        breakdown.otherIn.cashMinor += Math.max(0, cashMinor)
-        breakdown.otherIn.bankMinor += Math.max(0, bankMinor)
-        breakdown.otherOut.cashMinor += Math.min(0, cashMinor)
-        breakdown.otherOut.bankMinor += Math.min(0, bankMinor)
-    }
-  }
-
-  return { ...activity, breakdown }
 }
 
 export function summarizeCash(
@@ -95,7 +41,7 @@ export function summarizeCash(
     if (range.start && row.effectiveAt < range.start) addBalances(carried, row)
     else history.push(row)
   }
-  const { net, moneyIn, moneyOut, breakdown } = summarizeActivity(history, paymentSources)
+  const { net, moneyIn, moneyOut, breakdown } = summarizeCashActivity(history, paymentSources)
   const closing = { ...carried }
   addBalances(closing, net)
   return { carried, history, moneyIn, moneyOut, closing, breakdown }
@@ -103,10 +49,10 @@ export function summarizeCash(
 
 function shiftSummary(
   balances: ReturnType<typeof summarizeCash>,
-  activity: Pick<PeriodCash, 'moneyIn' | 'moneyOut'>,
+  activity: Pick<ReturnType<typeof summarizeCashActivity>, 'moneyIn' | 'moneyOut' | 'breakdown'>,
 ): CashShiftSummary {
-  const { moneyIn, moneyOut } = balances ?? activity
-  return { opening: balances?.carried ?? null, closing: balances?.closing ?? null, moneyIn, moneyOut }
+  const { moneyIn, moneyOut, breakdown } = balances ?? activity
+  return { opening: balances?.carried ?? null, closing: balances?.closing ?? null, moneyIn, moneyOut, ownerPickup: breakdown.ownerPickup }
 }
 
 export async function cashTransaction<T>(work: (req: CashRequest) => Promise<T>) {
@@ -323,7 +269,7 @@ export async function getCashReport(
     ? await cashLedgerExcludingSalesVat(payload, storedRows, paymentSources, legacyOpeningLookup(initial, openings, storedRows, market), req)
     : storedRows
   const rows = rowsInRange(through, range)
-  const activity = summarizeActivity(rows, paymentSources)
+  const activity = summarizeCashActivity(rows, paymentSources)
   const { opening, daily } = cashOpeningOnDay(initial, openings, market, date)
   const balanceRange = daily && view.shift === 'total' ? { ...range, start: dayStart } : range
   const reportOpening = opening && openingForFullDay(opening, through, dayStart, date, market)
@@ -336,7 +282,7 @@ export async function getCashReport(
   function summarizeShift(shift: 'morning' | 'evening') {
     const period = cashShiftRange(shift, selected, handoverAt)
     const shiftBalances = balancesFor(period)
-    return shiftSummary(shiftBalances, shiftBalances ?? summarizeActivity(rowsInRange(through, period), paymentSources))
+    return shiftSummary(shiftBalances, shiftBalances ?? summarizeCashActivity(rowsInRange(through, period), paymentSources))
   }
   const shiftSummaries = view.shift === 'total' && view.available ? {
     morning: handoverAt ? summarizeShift('morning') : shiftSummary(balances, activity),
@@ -362,39 +308,6 @@ export async function getCashReport(
     activity: { ...activity, history, page, totalPages,
       includesBeforeOpening: Boolean(balances && reportOpening && rows.some(({ effectiveAt }) => effectiveAt < reportOpening.effectiveAt)) },
   }
-}
-
-async function getPaymentSources(payload: Awaited<ReturnType<typeof getPayload>>, rows: CashLedger[], req?: CashRequest) {
-  const keys = [...new Set(rows.flatMap(({ source }) =>
-    source?.startsWith('payment:') ? [source.slice('payment:'.length)] : []))]
-  const sources = new Map<string, PaymentSource>()
-  for (let i = 0; i < keys.length; i += 200) {
-    const ids = keys.slice(i, i + 200)
-    const [{ docs: payments }, { docs: expenses }] = await Promise.all([
-      payload.find({
-        collection: 'money-payments', req, depth: 1, pagination: false, select: { account: true, direction: true },
-        populate: { 'money-accounts': { invoice: true, stockPurchase: true } }, where: { id: { in: ids } },
-      }),
-      payload.find({
-        collection: 'expenses', req, depth: 0, pagination: false, select: { cashPayment: true },
-        where: { cashPayment: { in: ids }, status: { equals: 'confirmed' } },
-      }),
-    ])
-    for (const payment of payments) {
-      if (payment.direction === 'weOwe') {
-        const isStockPurchase = typeof payment.account !== 'string' && payment.account?.stockPurchase
-        sources.set(`payment:${payment.id}`, { kind: isStockPurchase ? 'stockPurchasesPaid' : 'moneyPaidToPeople' })
-        continue
-      }
-      const invoice = typeof payment.account === 'string' ? undefined : payment.account?.invoice
-      const invoiceId = typeof invoice === 'string' ? invoice : invoice?.id
-      if (invoiceId) sources.set(`payment:${payment.id}`, { kind: 'salesReceived', invoiceId })
-    }
-    for (const expense of expenses) {
-      if (typeof expense.cashPayment === 'string') sources.set(`payment:${expense.cashPayment}`, { kind: 'expensesPaid' })
-    }
-  }
-  return sources
 }
 
 export type CashReport = Awaited<ReturnType<typeof getCashReport>>

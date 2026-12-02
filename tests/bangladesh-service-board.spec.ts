@@ -129,6 +129,7 @@ describe('Bangladesh Service Board flow', () => {
 
     const paidSale = await createServiceBoardSale({
       idempotencyKey: randomUUID(),
+      cashAccount: 'bank',
       items: [{ productId: product.id, quantityMilliunits: 1_000, unitPriceMinor: 5_000 }],
     })
     invoiceIds.push(paidSale.id)
@@ -159,6 +160,7 @@ describe('Bangladesh Service Board flow', () => {
     ])
     assert.equal(updatedBoard.summary.allSalesTodayMinor, 15_000)
     assert.equal(dashboard.today.totalMinor, 15_000)
+    assert.deepEqual(dashboard.todayReceipts, { cashMinor: 2_000, bankMinor: 5_000 })
     assert.equal(report.summary.grossSalesMinor, 15_000)
     assert.equal(ledger.summary.paidMinor, 3_000)
     assert.equal(updatedBoard.summary.moneyReceivedMinor, ledger.summary.paidMinor)

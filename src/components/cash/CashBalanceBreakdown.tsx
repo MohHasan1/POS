@@ -2,7 +2,7 @@ import { Fragment, type CSSProperties } from 'react'
 
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { cashBalanceRows, combinedAmount } from '@/lib/cash-summary-view'
+import { cashBalanceRows, cashBeforeOwnerPickup, cashBusinessMoneyOut, combinedAmount } from '@/lib/cash-summary-view'
 import type { Dictionary } from '@/lib/localization'
 import type { CashReport } from '@/services/cash-report'
 
@@ -14,8 +14,11 @@ export function CashBalanceEquations({ cash, dictionary, money }: {
   const copy = dictionary.cashSummary
   const { balances, activity } = cash
   const { moneyIn, moneyOut, breakdown } = balances ?? activity
-  const closing = balances?.closing ?? activity.net
+  const pickup = breakdown.ownerPickup
+  const businessMoneyOut = cashBusinessMoneyOut({ moneyOut, ownerPickup: pickup })
+  const closing = cashBeforeOwnerPickup(balances?.closing ?? activity.net, pickup)
   const opening = balances?.carried
+  const closingLabel = balances ? (balances.current ? copy.current : copy.closing) : copy.netActivity
 
   return (
     <div className="space-y-2">
@@ -27,8 +30,8 @@ export function CashBalanceEquations({ cash, dictionary, money }: {
         const figures: { label: string; value: number | null; operator?: string; detail?: string }[] = [
           ...(opening ? [{ label: copy.opening, value: opening[account] }] : []),
           { label: copy.income, value: moneyIn[account], operator: opening ? '+' : undefined },
-          { label: copy.outflow, value: moneyOut[account], operator: '−', detail: expenses ? `${copy.expensesPaid} ${money(-expenses)}` : undefined },
-          { label: balances ? (balances.current ? copy.current : copy.closing) : copy.netActivity, value: closing[account], operator: '=' },
+          { label: copy.outflow, value: businessMoneyOut[account], operator: '−', detail: expenses ? `${copy.expensesPaid} ${money(-expenses)}` : undefined },
+          { label: pickup[account] ? copy.balanceBeforePickup : closingLabel, value: closing[account], operator: '=' },
         ]
 
         return (

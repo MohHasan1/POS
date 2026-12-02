@@ -5,8 +5,10 @@ import { getPayload, type Payload } from 'payload'
 
 import type { DashboardSalesPeriod, SalesDashboard, SalesPeriodMetric, TopServiceMetric } from '@/lib/service-board-types'
 import { getPeriodBounds } from '@/lib/calendar'
+import { cashPaymentTotals } from '@/lib/cash'
 import { DEFAULT_MARKET, type MarketProfile, type SecondaryLanguage } from '@/lib/market'
 import type { Invoice } from '@/payload-types'
+import { getTodayCashActivity } from './cash-today-activity'
 import { getMoneyLedgerSummary } from './money'
 import { getShopSettings, marketContextFromSettings } from './settings'
 
@@ -42,7 +44,11 @@ export function buildSalesDashboard(
   now = new Date(),
   market: MarketProfile = DEFAULT_MARKET,
   secondaryLanguage: SecondaryLanguage = market.defaultSecondaryLanguage,
-  cashMetrics = { moneyPaidMinor: 0, moneyReceivedMinor: 0, moneyToPayMinor: 0, moneyToReceiveMinor: 0 },
+  cashMetrics = {
+    moneyPaidMinor: 0, moneyReceivedMinor: 0, moneyToPayMinor: 0, moneyToReceiveMinor: 0,
+    todayReceipts: { cashMinor: 0, bankMinor: 0 },
+    todayPayments: { expensesMinor: 0, totalMinor: 0 },
+  },
 ): SalesDashboard {
   const bounds = getPeriodBounds(market, now)
   const today = invoices.filter((invoice) =>
@@ -135,15 +141,19 @@ export async function getSalesDashboard(now = new Date()): Promise<SalesDashboar
   const market = marketContextFromSettings(settings)
   const bounds = getPeriodBounds(market.profile, now)
   const range = { start: bounds.todayStart.toISOString(), end: bounds.nextDayStart.toISOString() }
-  const [moneyToReceive, moneyToPay] = await Promise.all([
+  const [moneyToReceive, moneyToPay, todayActivity] = await Promise.all([
     getMoneyLedgerSummary('owedToUs', range, now),
     getMoneyLedgerSummary('weOwe', range, now),
+    getTodayCashActivity(payload, market.profile, now),
   ])
+  const { expensesMinor, totalMinor } = cashPaymentTotals(todayActivity)
   const cashMetrics = {
     moneyReceivedMinor: moneyToReceive.paidMinor,
     moneyToReceiveMinor: moneyToReceive.invoiceRemainingMinor,
     moneyPaidMinor: moneyToPay.paidMinor,
     moneyToPayMinor: moneyToPay.remainingMinor,
+    todayReceipts: todayActivity.salesReceived,
+    todayPayments: { expensesMinor, totalMinor },
   }
   const db = sqliteReportsDb(payload)
   if (db) {

@@ -57,6 +57,21 @@ export const cashMovementSchema = z.union([singleAccountMovementSchema, combined
 export type CashMovementInput = z.infer<typeof cashMovementSchema>
 
 export type CashBalances = { cashMinor: number; bankMinor: number }
+
+export function cashPaymentTotals({ expensesPaid, payrollPaid, moneyPaidToPeople, stockPurchasesPaid }: {
+  expensesPaid: CashBalances
+  payrollPaid: CashBalances
+  moneyPaidToPeople: CashBalances
+  stockPurchasesPaid: CashBalances
+}) {
+  const paid = ({ cashMinor, bankMinor }: CashBalances) => 0 - cashMinor - bankMinor
+  const expensesMinor = paid(expensesPaid)
+  const payrollMinor = paid(payrollPaid)
+  const peopleMinor = paid(moneyPaidToPeople)
+  const stockMinor = paid(stockPurchasesPaid)
+  return { expensesMinor, payrollMinor, peopleMinor, stockMinor, totalMinor: expensesMinor + payrollMinor + peopleMinor + stockMinor }
+}
+
 export type CashOpeningBasis = 'startOfDay' | 'countNow'
 export type CashOpeningInput = CashBalances & { basis: CashOpeningBasis }
 

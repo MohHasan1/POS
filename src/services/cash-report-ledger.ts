@@ -34,7 +34,7 @@ function vatOnReceipts(grossMinor: number, invoice: InvoiceVat) {
   return Math.sign(grossMinor) * Number((gross * BigInt(invoice.vatMinor) + total / 2n) / total)
 }
 
-function receiptInvoiceId(source: string | null | undefined, payments: ReadonlyMap<string, PaymentSource>) {
+export function receiptInvoiceId(source: string | null | undefined, payments: ReadonlyMap<string, PaymentSource>) {
   if (!source) return
   if (source.startsWith('sale:')) return source.slice('sale:'.length)
   const payment = payments.get(source)
@@ -126,4 +126,59 @@ export async function cashLedgerExcludingSalesVat(
   }
 
   return rows.map((row) => result.get(row.id) ?? row)
+}
+
+export function addBalances(target: CashBalances, amounts: CashBalances) {
+  target.cashMinor += amounts.cashMinor
+  target.bankMinor += amounts.bankMinor
+}
+
+type ActivityKind = 'salesReceived' | 'expensesPaid' | 'payrollPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' | 'otherIn' | 'otherOut' | 'ownerPickup' | 'transfers' | 'adjustments'
+type PeriodCash = { history: CashLedger[]; net: CashBalances; moneyIn: CashBalances; moneyOut: CashBalances }
+
+export function summarizeCashActivity(rows: CashLedger[], paymentSources = new Map<string, PaymentSource>()) {
+  const activity: PeriodCash = {
+    history: rows, net: { cashMinor: 0, bankMinor: 0 },
+    moneyIn: { cashMinor: 0, bankMinor: 0 }, moneyOut: { cashMinor: 0, bankMinor: 0 },
+  }
+  const breakdown: Record<ActivityKind, CashBalances> = {
+    salesReceived: { cashMinor: 0, bankMinor: 0 }, expensesPaid: { cashMinor: 0, bankMinor: 0 },
+    payrollPaid: { cashMinor: 0, bankMinor: 0 }, moneyPaidToPeople: { cashMinor: 0, bankMinor: 0 },
+    stockPurchasesPaid: { cashMinor: 0, bankMinor: 0 },
+    otherIn: { cashMinor: 0, bankMinor: 0 },
+    otherOut: { cashMinor: 0, bankMinor: 0 }, transfers: { cashMinor: 0, bankMinor: 0 },
+    ownerPickup: { cashMinor: 0, bankMinor: 0 },
+    adjustments: { cashMinor: 0, bankMinor: 0 },
+  }
+  for (const { amounts, row } of groupCashMovements(rows)) {
+    addBalances(activity.net, amounts)
+    const { cashMinor, bankMinor } = amounts
+    activity.moneyIn.cashMinor += Math.max(0, cashMinor)
+    activity.moneyIn.bankMinor += Math.max(0, bankMinor)
+    activity.moneyOut.cashMinor += Math.max(0, -cashMinor)
+    activity.moneyOut.bankMinor += Math.max(0, -bankMinor)
+    const kind = row.source?.split(':', 1)[0] ?? row.kind
+    const subject = kind === 'payment' ? paymentSources.get(row.source ?? '')?.kind : undefined
+    switch (subject ?? kind) {
+      case 'sale':
+      case 'salesReceived': addBalances(breakdown.salesReceived, amounts); break
+      case 'expense':
+      case 'expensesPaid': addBalances(breakdown.expensesPaid, amounts); break
+      case 'payroll': addBalances(breakdown.payrollPaid, amounts); break
+      case 'moneyPaidToPeople': addBalances(breakdown.moneyPaidToPeople, amounts); break
+      case 'stockPurchase':
+      case 'stockPurchasesPaid': addBalances(breakdown.stockPurchasesPaid, amounts); break
+      case 'ownerPickup': addBalances(breakdown.ownerPickup, amounts); break
+      case 'transfer': addBalances(breakdown.transfers, amounts); break
+      case 'reconcile':
+      case 'correction': addBalances(breakdown.adjustments, amounts); break
+      default:
+        breakdown.otherIn.cashMinor += Math.max(0, cashMinor)
+        breakdown.otherIn.bankMinor += Math.max(0, bankMinor)
+        breakdown.otherOut.cashMinor += Math.min(0, cashMinor)
+        breakdown.otherOut.bankMinor += Math.min(0, bankMinor)
+    }
+  }
+
+  return { ...activity, breakdown }
 }

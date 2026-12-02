@@ -1,6 +1,7 @@
 import type { ProductSummary } from './pos-types'
 import type { MarketProfile, SecondaryLanguage } from './market'
 import type { InvoicePaymentStatus } from './money-types'
+import type { CashBalances } from './cash'
 
 export type ServiceBoardCard = {
   customerName?: string
@@ -78,6 +79,8 @@ export type SalesDashboard = {
   moneyToPayMinor: number
   moneyToReceiveMinor: number
   today: DashboardSalesPeriod
+  todayReceipts: CashBalances
+  todayPayments: { expensesMinor: number; totalMinor: number }
   topServices: TopServiceMetric[]
   year: DashboardSalesPeriod
   market: MarketProfile

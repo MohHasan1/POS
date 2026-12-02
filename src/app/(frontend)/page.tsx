@@ -10,6 +10,7 @@ import {
 import { buttonVariants } from '@/components/ui/button'
 import { DashboardQuickActions } from '@/components/dashboard/DashboardQuickActions'
 import { DashboardSalesTotals } from '@/components/dashboard/DashboardSalesTotals'
+import { DashboardTodayReceipts } from '@/components/dashboard/DashboardTodayReceipts'
 import { getBusinessLogo } from '@/lib/business-information'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
@@ -26,17 +27,18 @@ const salesPrivacyCookie = 'pos-hide-sales-amounts'
 export default async function HomePage() {
   await requirePosAccess('/')
   const cookieStore = await cookies()
+  const now = new Date()
   const [{ dictionary, locale }, settings, recentInvoices, dashboard] = await Promise.all([
     getDictionary(),
     getShopSettings(),
     getInvoices(undefined, 4),
-    getSalesDashboard(),
+    getSalesDashboard(now),
   ])
   const dateLocale = marketLocale(dashboard.market, locale)
   const currentDate = new Intl.DateTimeFormat(dateLocale, {
     dateStyle: 'full',
     timeZone: dashboard.market.timeZone,
-  }).format(new Date())
+  }).format(now)
   const shopName = settings.displayName || settings.sellerNameEnglish || dictionary.defaultShopName
   const businessLogo = getBusinessLogo(settings)
 
@@ -77,6 +79,8 @@ export default async function HomePage() {
         hideLabel={dictionary.hideSalesOverview}
         showLabel={dictionary.showSalesOverview}
       >
+        <DashboardTodayReceipts receipts={dashboard.todayReceipts} payments={dashboard.todayPayments}
+          dictionary={dictionary} market={dashboard.market} locale={dateLocale} />
         <DashboardSalesTotals dashboard={dashboard} dictionary={dictionary} locale={dateLocale} />
 
         <div className="space-y-2">

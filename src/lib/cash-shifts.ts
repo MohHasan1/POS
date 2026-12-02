@@ -7,6 +7,7 @@ export type CashShiftSummary = {
   opening: CashBalances | null
   moneyIn: CashBalances
   moneyOut: CashBalances
+  ownerPickup: CashBalances
   closing: CashBalances | null
 }
 
