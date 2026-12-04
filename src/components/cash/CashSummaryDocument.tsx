@@ -2,16 +2,21 @@ import { ProfessionalReportLayout, ProfessionalReportMetrics } from '@/component
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { BusinessReport } from '@/lib/business-report-types'
 import { formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
-import { bankClosingFigures, cashBalanceRows, cashClosingFigures, cashMovementLabels, cashReportPeriodLabels, cashSummaryFigures, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
+import type { CashClosingReview } from '@/lib/cash-closing-review'
+import { bankClosingFigures, cashBalanceRows, cashClosingFigures, cashDrawerFigures, cashForTomorrowAllocation, cashMovementLabels, cashReportPeriodLabels, cashSummaryFigures, combinedAmount, openingBalanceRows, ownerWithdrawalSections } from '@/lib/cash-summary-view'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import type { CashClosingReport } from '@/services/cash-closing'
 import type { CashReport } from '@/services/cash-report'
 
-export function CashSummaryDocument({ cash, closing, dictionary, locale, report }: {
+import { CashClosingReviewDetails } from './CashClosingReviewDetails'
+import { CashForTomorrowBreakdown } from './CashForTomorrowCard'
+
+export function CashSummaryDocument({ cash, closing, closingReview = null, dictionary, locale, report }: {
   cash: CashReport
   closing: CashClosingReport['closing']
+  closingReview?: CashClosingReview | null
   dictionary: Dictionary
   locale: Locale
   report: BusinessReport
@@ -28,18 +33,23 @@ export function CashSummaryDocument({ cash, closing, dictionary, locale, report 
   const rangeEnd = range.end && formatMarketDate(new Date(Date.parse(range.end) - 1), market, displayLocale)
   const rangeLabel = rangeStart && rangeEnd && rangeStart !== rangeEnd
     ? `${rangeStart} – ${rangeEnd}` : rangeStart || dictionary.allTime
-  const { sales, productCosts, payments, salesAfterPayments, profitAfterProductCosts,
+  const { invoiceSales, productCosts, payments, salesAfterPayments, profitAfterProductCosts,
     profit, totalProfitExpenses, profitExpenses, profitNote } = cashSummaryFigures(cash, summary, filter.period, dictionary, market)
   const movementLabels = cashMovementLabels(copy)
   const { activity } = cash
   const openingBalances = openingBalanceRows(cash, dictionary)
+  const drawer = cashDrawerFigures(cash, copy)
+  const allocation = closing?.nextDayCashMinor != null && !closingReview ? cashForTomorrowAllocation(cash, closing.nextDayCashMinor) : null
 
   return (
     <ProfessionalReportLayout dictionary={dictionary} displayLocale={displayLocale} report={report}
       title={dictionary.cashSummaryTitle} periodLabel={cashReportPeriodLabels(dictionary)[filter.period]} rangeLabel={rangeLabel}>
       <section className="professional-report-section space-y-3">
         <h2 className="text-base font-bold">{dictionary.reportSummary}</h2>
-        <ProfessionalReportMetrics title={copy.sales} items={metricValues([...sales, ...productCosts])} />
+        <ProfessionalReportMetrics title={dictionary.payrollCash} items={metricValues(drawer.cash)} />
+        <ProfessionalReportMetrics title={dictionary.payrollBank} items={metricValues(drawer.bank)} />
+        {market.taxMode === 'saudiVat' && <p className="text-[8pt] text-muted-foreground">{copy.drawerVatHelp}</p>}
+        <ProfessionalReportMetrics title={copy.sales} items={metricValues([...invoiceSales, ...productCosts])} />
         <ProfessionalReportMetrics title={dictionary.expenses} items={metricValues([
           ...payments, { label: copy.salesAfterPayments, value: salesAfterPayments },
         ])} />
@@ -88,19 +98,37 @@ export function CashSummaryDocument({ cash, closing, dictionary, locale, report 
         </Table>
       </section>
 
+      {ownerWithdrawalSections(cash, copy).map(({ title, includesMorning, values }) => (
+        <section key={title} className="professional-report-section report-avoid-break">
+          <ProfessionalReportMetrics title={title} items={metricValues(values)} />
+          {includesMorning && <p className="mt-1 text-[8pt] text-muted-foreground">{copy.includesMorningWithdrawals}</p>}
+        </section>
+      ))}
+
       {closing && (
         <section className="professional-report-section report-avoid-break">
           <h2 className="mb-2 text-base font-bold">{copy.dailyClosing}</h2>
-          <ProfessionalReportMetrics title={copy.closedAt.replace('{date}', date(closing.closedAt))}
-            items={metricValues(cashClosingFigures(closing, copy))} />
-          {bankClosing.length > 0 && <ProfessionalReportMetrics title={dictionary.payrollBank} items={metricValues(bankClosing)} />}
-          {closing.note && <p className="mt-2 text-xs wrap-anywhere text-muted-foreground">{closing.note}</p>}
+          {closingReview || closing.review?.confirmedAt ? (
+            <>
+              <p className="mb-2 text-xs text-muted-foreground">{copy.closedAt.replace('{date}', date(closing.closedAt))}</p>
+              <CashClosingReviewDetails closing={closing} pending={closingReview} dictionary={dictionary} date={date} money={money} />
+            </>
+          ) : (
+            <>
+              <ProfessionalReportMetrics title={copy.closedAt.replace('{date}', date(closing.closedAt))}
+                items={metricValues(cashClosingFigures(closing, copy))} />
+              {bankClosing.length > 0 && <ProfessionalReportMetrics title={dictionary.payrollBank} items={metricValues(bankClosing)} />}
+              {closing.note && <p className="mt-2 text-xs wrap-anywhere text-muted-foreground">{closing.note}</p>}
+            </>
+          )}
         </section>
       )}
 
       {closing?.nextDayCashMinor != null && (
         <section className="professional-report-section report-avoid-break">
           <ProfessionalReportMetrics title={copy.cashForTomorrow} items={[[copy.openingCash, money(closing.nextDayCashMinor)]]} />
+          {closingReview && <p className="mt-1 text-xs text-muted-foreground">{copy.reviewCarryHelp}</p>}
+          {allocation && <CashForTomorrowBreakdown allocation={allocation} dictionary={dictionary} money={money} />}
         </section>
       )}
 
@@ -112,6 +140,7 @@ export function CashSummaryDocument({ cash, closing, dictionary, locale, report 
               <TableRow className="border-y border-black bg-black/5 text-left">
                 <TableHead className="h-auto p-1.5">{dictionary.date}</TableHead>
                 <TableHead className="h-auto p-1.5">{copy.kind}</TableHead>
+                {cash.view.handoverAt && <TableHead className="h-auto p-1.5">{copy.cashShift}</TableHead>}
                 <TableHead className="h-auto p-1.5">{dictionary.note}</TableHead>
                 <TableHead className="h-auto p-1.5 text-right">{copy.hand}</TableHead>
                 <TableHead className="h-auto p-1.5 text-right">{dictionary.payrollBank}</TableHead>
@@ -122,6 +151,7 @@ export function CashSummaryDocument({ cash, closing, dictionary, locale, report 
                 <TableRow key={movement.id} className="professional-report-row border-b border-black/20">
                   <TableCell className="p-1.5 whitespace-nowrap">{date(movement.effectiveAt)}</TableCell>
                   <TableCell className="p-1.5 font-medium">{movement.stockPurchasePayment ? copy.stockPurchasesPaid : movementLabels[movement.kind]}</TableCell>
+                  {movement.shift && <TableCell className="p-1.5">{movement.shift === 'morning' ? copy.shiftMorning : copy.shiftEvening}</TableCell>}
                   <TableCell className="p-1.5 wrap-anywhere whitespace-normal">{movement.note}</TableCell>
                   <TableCell className="p-1.5 text-right tabular-nums">{money(movement.cashMinor || null)}</TableCell>
                   <TableCell className="p-1.5 text-right tabular-nums">{money(movement.bankMinor || null)}</TableCell>

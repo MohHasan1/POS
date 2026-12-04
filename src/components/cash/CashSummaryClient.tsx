@@ -6,15 +6,13 @@ import { useRouter } from 'next/navigation'
 import { useId, useState, useTransition, type FormEvent } from 'react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
-import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { SettingsSection } from '@/components/ui/settings-section'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { BusinessReportFilter, BusinessReportPeriod, BusinessReportSummary, BusinessReportWarnings } from '@/lib/business-report-types'
 import { formatMarketDateTime } from '@/lib/calendar'
-import { cashBeforeOwnerPickup, cashMovementLabels, cashReportParams, cashReportPeriodLabels, cashSummaryFigures, cashSummaryHref, cashSummaryPath, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
+import { cashBalanceSectionTotals, cashForTomorrowAllocation, cashReportParams, cashReportPeriodLabels, cashSummaryFigures, cashSummaryHref, cashSummaryPath, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale, type MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
@@ -25,8 +23,12 @@ import type { CashClosingReport } from '@/services/cash-closing'
 import { CashBalanceBreakdown, CashBalanceEquations } from './CashBalanceBreakdown'
 import { CashClosingPanel } from './CashClosingPanel'
 import { CashDrawerSummary } from './CashDrawerSummary'
+import { CashEveningCarryover } from './CashEveningCarryover'
+import { CashForTomorrowCard } from './CashForTomorrowCard'
 import { CashMovementDialog } from './CashMovementDialog'
+import { CashMovementHistory } from './CashMovementHistory'
 import { CashOpeningDialog } from './CashOpeningDialog'
+import { CashOwnerWithdrawals } from './CashOwnerWithdrawals'
 import { CashSaleReviewDialog } from './CashSaleReviewDialog'
 import { CashShiftNavigation } from './CashShiftNavigation'
 import { CashShiftSummaries } from './CashShiftSummaries'
@@ -61,15 +63,15 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
   const options = (Object.keys(periodLabels) as BusinessReportPeriod[])
     .map((value) => ({ label: periodLabels[value], value }))
   const saudiVat = market.taxMode === 'saudiVat'
-  const { activity, balances, shiftSummaries, view } = cash
-  const pickup = (balances?.breakdown ?? activity.breakdown).ownerPickup
-  const hasPickup = pickup.cashMinor !== 0 || pickup.bankMinor !== 0
-  const businessBalance = cashBeforeOwnerPickup(balances?.closing ?? activity.net, pickup)
+  const { balances, shiftSummaries, view } = cash
+  const { total: businessBalance, label: balanceLabel } = cashBalanceSectionTotals(cash)
   const isTotal = view.shift === 'total'
+  const isEvening = view.shift === 'evening'
+  const nextDayCash = closing?.closing?.nextDayCashMinor
+  const allocation = nextDayCash != null && !closing?.needsReview ? cashForTomorrowAllocation(cash, nextDayCash) : null
   const canRecordMovement = isTotal || (view.day === today && (view.shift === 'evening' || !view.handoverAt))
-  const openingBalances = openingBalanceRows(cash, dictionary)
+  const openingBalances = isEvening ? [] : openingBalanceRows(cash, dictionary)
   const figures = summary && cashSummaryFigures(cash, summary, filter.period, dictionary, market)
-  const activityLabels = cashMovementLabels(copy)
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -149,7 +151,6 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-semibold">{copy.balances}</h2>
-            {cash.dailyBalanceDate && <p className="text-sm text-muted-foreground">{copy.balancesForDay.replace('{date}', cash.dailyBalanceDate)}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={refreshing} onClick={() => refresh(() => router.refresh())}>{copy.refresh}</Button>
@@ -157,16 +158,18 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
           </div>
         </div>
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          <span>{hasPickup ? copy.balanceBeforePickup : balances ? copy.total : copy.netActivity}</span>
+          <span>{copy[balanceLabel]}</span>
           <strong className="tabular-nums">{money(combinedAmount(businessBalance) ?? 0)}</strong>
         </p>
         <CashBalanceEquations cash={cash} dictionary={dictionary} money={money} />
-        <section className="space-y-2">
-          <h3 className="text-sm font-semibold">{copy.openingBalances}</h3>
-          {openingBalances.length > 0
-            ? openingBalances.map(({ key, values, formula }) => <SubtractionCards key={key} values={values} money={money} formula={formula} />)
-            : <p className="text-sm text-muted-foreground">{cash.startedAt ? copy.notTracked : copy.startPrompt}</p>}
-        </section>
+        {!isEvening && (
+          <section className="space-y-2">
+            <h3 className="text-sm font-semibold">{copy.openingBalances}</h3>
+            {openingBalances.length > 0
+              ? openingBalances.map(({ key, values, formula }) => <SubtractionCards key={key} values={values} money={money} formula={formula} />)
+              : <p className="text-sm text-muted-foreground">{cash.startedAt ? copy.notTracked : copy.startPrompt}</p>}
+          </section>
+        )}
         {review && (review.legacy.length > 0 || review.pending.length > 0) && (
           <div className="flex flex-wrap items-center gap-3">
             {review.legacy.length > 0 && (
@@ -183,9 +186,16 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
         <CashBalanceBreakdown cash={cash} dictionary={dictionary} money={money} />
       </section>
 
-      {closing && (
-        <CashClosingPanel report={closing} dictionary={dictionary} market={market} money={money} date={date}
-          balances={closing.businessDate === today ? balances?.closing : undefined}
+      {isEvening && <CashEveningCarryover cash={cash} dictionary={dictionary} money={money} />}
+      {isEvening && nextDayCash != null && (
+        <CashForTomorrowCard amount={nextDayCash} allocation={allocation} needsReview={Boolean(closing?.needsReview)} dictionary={dictionary} money={money} />
+      )}
+
+      <CashOwnerWithdrawals cash={cash} dictionary={dictionary} money={money} />
+
+      {isTotal && closing && (
+        <CashClosingPanel report={closing} allocation={allocation} dictionary={dictionary} market={market} money={money} date={date}
+          balances={closing.closing || closing.businessDate === today ? balances?.closing : undefined}
           onSaved={() => router.refresh()} />
       )}
 
@@ -215,51 +225,8 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
         </section>
       )}
 
-      <section id="cash-history" className="space-y-3">
-        <h2 className="font-semibold">{copy.history}</h2>
-        {activity.history.length ? (
-          <Card>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{dictionary.date}</TableHead>
-                  <TableHead>{copy.kind}</TableHead>
-                  <TableHead className="text-right">{copy.hand}</TableHead>
-                  <TableHead className="text-right">{dictionary.payrollBank}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {activity.history.map((row) => (
-                  <TableRow key={row.id}>
-                    <TableCell>{date(row.effectiveAt)}</TableCell>
-                    <TableCell>
-                      <div>{row.stockPurchasePayment ? copy.stockPurchasesPaid : activityLabels[row.kind]}</div>
-                      {row.note && <p className="max-w-sm text-xs text-muted-foreground wrap-anywhere whitespace-normal">{row.note}</p>}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">{row.cashMinor ? money(row.cashMinor) : '—'}</TableCell>
-                    <TableCell className="text-right tabular-nums">{row.bankMinor ? money(row.bankMinor) : '—'}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-        ) : <p className="text-sm text-muted-foreground">{copy.noHistory}</p>}
-        {activity.totalPages > 1 && (
-          <nav className="flex flex-wrap items-center justify-between gap-2" aria-label={copy.history}>
-            <p className="text-sm text-muted-foreground">{dictionary.pageOf
-              .replace('{page}', new Intl.NumberFormat(moneyLocale).format(activity.page))
-              .replace('{total}', new Intl.NumberFormat(moneyLocale).format(activity.totalPages))}</p>
-            <div className="flex gap-2">
-              {activity.page > 1 && (
-                <Link className={buttonVariants({ variant: 'outline', size: 'sm' })} href={cashSummaryHref(filter, { page: activity.page - 1, shift: view.shift }) + '#cash-history'}>{dictionary.previous}</Link>
-              )}
-              {activity.page < activity.totalPages && (
-                <Link className={buttonVariants({ variant: 'outline', size: 'sm' })} href={cashSummaryHref(filter, { page: activity.page + 1, shift: view.shift }) + '#cash-history'}>{dictionary.next}</Link>
-              )}
-            </div>
-          </nav>
-        )}
-      </section>
+      <CashMovementHistory cash={cash} filter={filter} dictionary={dictionary} moneyLocale={moneyLocale}
+        date={date} money={money} onSaved={() => router.refresh()} />
 
       {dialog === 'opening' && <CashOpeningDialog date={cash.openingEditor.date} today={today} balances={cash.openingEditor.balances} dictionary={dictionary} market={market}
         onClose={() => setDialog(null)} onSaved={() => { setDialog(null); router.refresh() }} />}

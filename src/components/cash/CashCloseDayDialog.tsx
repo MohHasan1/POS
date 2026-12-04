@@ -5,16 +5,17 @@ import { useId, useState, useTransition, type FormEvent } from 'react'
 import { closeCashDayAction } from '@/actions/cash'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { cashClosingSchema, type CashBalances } from '@/lib/cash'
+import { cashClosingReviewRevision } from '@/lib/cash-closing-review'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { decimalToMinor, minorToDecimal, signedDecimalToMinor } from '@/lib/money'
 import type { CashClosing } from '@/payload-types'
 
 import { CashClosingAccountFields, type ClosingAccountInput } from './CashClosingAccountFields'
+import { CashForTomorrowField } from './CashForTomorrowField'
 
 const emptyAccount = { counted: '', withdrawal: '' }
 
@@ -47,8 +48,10 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
   const actualBankMinor = countsBank ? signedDecimalToMinor(bank.counted, market) : null
   const ownerPickupMinor = cash.withdrawal.trim() ? decimalToMinor(cash.withdrawal, market) : 0
   const bankPickupMinor = bank.withdrawal.trim() ? decimalToMinor(bank.withdrawal, market) : 0
-  const nextDayCashMinor = cashForTomorrow.trim() ? decimalToMinor(cashForTomorrow, market)
+  const editOriginal = Boolean(closing?.review?.requestId)
+  const carryAmount = cashForTomorrow.trim() ? decimalToMinor(cashForTomorrow, market)
     : closing && closing.nextDayCashMinor == null ? undefined : 0
+  const nextDayCashMinor = editOriginal ? undefined : carryAmount
   const remainingCash = actualCashMinor === null || ownerPickupMinor === null ? 0 : Math.max(0, actualCashMinor - ownerPickupMinor)
   const hasDifference = (actualCashMinor !== null && actualCashMinor !== expected.cashMinor) ||
     (actualBankMinor !== null && actualBankMinor !== expected.bankMinor)
@@ -57,7 +60,7 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
     event.preventDefault()
     const parsed = cashClosingSchema.safeParse({
       businessDate, requestId, expectedCashMinor: expected.cashMinor, actualCashMinor, ownerPickupMinor, nextDayCashMinor,
-      revision: closing?.lastEditRequestId ?? closing?.requestId,
+      revision: closing ? cashClosingReviewRevision(closing) : undefined,
       expectedBankMinor: countsBank ? expected.bankMinor : undefined,
       actualBankMinor: countsBank ? actualBankMinor : undefined,
       bankPickupMinor: countsBank || bank.withdrawal.trim() ? bankPickupMinor : undefined,
@@ -85,7 +88,7 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
     <Dialog open onOpenChange={(open) => { if (!open && !loading) onClose() }}>
       <DialogContent showCloseButton={false} className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{closing ? copy.editClosing : copy.closeDay}</DialogTitle>
+          <DialogTitle>{editOriginal ? copy.editOriginalClosing : closing ? copy.editClosing : copy.closeDay}</DialogTitle>
           <DialogDescription>{copy.closeDayHelp}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" aria-busy={loading}>
@@ -98,21 +101,8 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
                 actual={actualBankMinor} withdrawal={bankPickupMinor} values={bank}
                 onChange={setBank} market={market} money={money} dictionary={dictionary} />
             </div>
-            <fieldset className="space-y-2 rounded-lg bg-muted/40 p-3">
-              <legend className="px-1 text-sm font-semibold">{copy.cashForTomorrow}</legend>
-              <p className="text-sm text-muted-foreground">{copy.cashForTomorrowHelp}</p>
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="min-w-28 flex-1 space-y-1.5">
-                  <Label htmlFor={id + 'cashForTomorrow'}>{dictionary.amount} · {market.currencyCode}</Label>
-                  <Input id={id + 'cashForTomorrow'} inputMode="decimal" placeholder="0" value={cashForTomorrow}
-                    onChange={(event) => setCashForTomorrow(event.target.value)} />
-                </div>
-                <Button type="button" variant="outline" disabled={remainingCash <= 0}
-                  onClick={() => setCashForTomorrow(minorToDecimal(remainingCash, market))}>
-                  {copy.useRemainingCash}
-                </Button>
-              </div>
-            </fieldset>
+            {!editOriginal && <CashForTomorrowField dictionary={dictionary} id={id + 'cashForTomorrow'} market={market}
+              remainingCash={remainingCash} onChange={setCashForTomorrow} value={cashForTomorrow} />}
             <div className="space-y-1.5">
               <Label htmlFor={id + 'note'}>{hasDifference ? dictionary.reason : dictionary.note}</Label>
               <Textarea id={id + 'note'} name="note" maxLength={500} rows={2} required={hasDifference}

@@ -26,6 +26,8 @@ import { up as addSupplies } from '@/migrations/20261126_064130_supplies'
 import { up as addSupplyUsageDetails } from '@/migrations/20261126_070707_supply_usage_details'
 import { up as addSupplyCosts } from '@/migrations/20261126_080156_supply_costs'
 import { up as addSupplyStock } from '@/migrations/20261127_055314_supply_stock'
+import { up as addCashClosingReview } from '@/migrations/20261202_184951_cash_closing_review'
+import { up as addCashMovementShift } from '@/migrations/20261203_093204_cash_movement_shift'
 import { up as addEmployeePayroll } from '@/lib/payroll-migration'
 import { up as addBusinessReports } from '@/lib/business-reports-migration'
 import { up as addMoneyOwed } from '@/lib/money-migration'
@@ -63,6 +65,10 @@ describe('SQLite migration reconciliation', () => {
     await addSupplyCosts(args)
     await addSupplyStock(args)
     await addSupplyStock(args)
+    await addCashClosingReview(args)
+    await addCashClosingReview(args)
+    await addCashMovementShift(args)
+    await addCashMovementShift(args)
 
     const { rows } = await db.run(sql`PRAGMA table_info('payload_locked_documents_rels');`)
     const columns = new Set(rows.map((row) => String((row as unknown as { name: unknown }).name)))

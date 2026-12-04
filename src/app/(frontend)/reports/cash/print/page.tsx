@@ -22,10 +22,8 @@ export default async function CashSummaryPrintPage({ searchParams }: {
   const { dictionary, locale } = await getDictionary()
   const report = await getBusinessReport(filter, locale)
   const now = new Date(report.generatedAt)
-  const [cash, closing] = await Promise.all([
-    getCashReport(filter, report.market, 'all', now),
-    getCashClosingForReport(filter, report.market, now),
-  ])
+  const cash = await getCashReport(filter, report.market, 'all', now, undefined, 'total')
+  const closing = await getCashClosingForReport(filter, report.market, now, cash.balances?.closing ?? null)
   const periodLabel = cashReportPeriodLabels(dictionary)[filter.period]
   const documentTitle = `${report.businessName} - ${periodLabel} - ${dictionary.cashSummaryTitle}`
 
@@ -37,7 +35,8 @@ export default async function CashSummaryPrintPage({ searchParams }: {
         </Link>
         <PrintButton documentTitle={documentTitle} label={dictionary.exportPDF} />
       </div>
-      <CashSummaryDocument cash={cash} closing={closing?.closing ?? null} dictionary={dictionary} locale={locale} report={report} />
+      <CashSummaryDocument cash={cash} closing={closing?.closing ?? null} closingReview={closing?.needsReview}
+        dictionary={dictionary} locale={locale} report={report} />
     </div>
   )
 }

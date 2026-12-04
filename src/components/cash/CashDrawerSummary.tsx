@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 
-import { cashDrawerFigures, cashShiftDrawerFigures } from '@/lib/cash-summary-view'
+import { cashDrawerFigures } from '@/lib/cash-summary-view'
 import type { Dictionary } from '@/lib/localization'
 import type { CashReport } from '@/services/cash-report'
 
@@ -13,7 +13,10 @@ export function CashDrawerSummary({ report, dictionary, money, excludeVat }: {
   excludeVat: boolean
 }) {
   const copy = dictionary.cashSummary
-  const figures = report.view.shift === 'total' ? cashDrawerFigures(report.balances, copy) : cashShiftDrawerFigures(report, copy)
+  const figures = cashDrawerFigures(report, copy)
+  const columns = report.view.shift === 'evening'
+    ? 'sm:grid-cols-3 xl:grid-cols-[repeat(var(--card-count),minmax(0,1fr))]'
+    : 'sm:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] lg:grid-cols-[repeat(var(--card-count),minmax(0,1fr))]'
   const rows = [
     { label: dictionary.payrollCash, values: figures.cash },
     { label: dictionary.payrollBank, values: figures.bank },
@@ -24,11 +27,15 @@ export function CashDrawerSummary({ report, dictionary, money, excludeVat }: {
       {rows.map(({ label, values }) => (
         <div key={label} className="space-y-2" style={{ '--card-count': values.length } as CSSProperties}>
           <h2 className="text-sm font-semibold">{label}</h2>
-          <MetricCards money={money} values={values} cardClassName="bg-muted/50 [&_p]:text-2xl"
-            columns="sm:grid-cols-[repeat(auto-fit,minmax(13rem,1fr))] lg:grid-cols-[repeat(var(--card-count),minmax(0,1fr))]" />
+          <MetricCards money={money} values={values} cardClassName="bg-muted/50 [&_p]:text-2xl" columns={columns} />
         </div>
       ))}
-      {excludeVat && <p className="text-xs text-muted-foreground">{copy.drawerVatHelp}</p>}
+      {(excludeVat || report.dailyBalanceDate) && (
+        <p className="text-xs text-muted-foreground">
+          {[report.dailyBalanceDate && copy.balancesForDay.replace('{date}', report.dailyBalanceDate),
+            excludeVat && copy.drawerVatHelp].filter(Boolean).join(' ')}
+        </p>
+      )}
     </section>
   )
 }

@@ -4,11 +4,11 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import type { ActionResult } from '@/actions/products'
-import { cashAccountSchema, cashAmountSchema, cashClosingSchema, cashMovementSchema, dailyCashOpeningSchema, salePaymentCorrectionSchema, type CashClosingInput, type CashOpeningInput, type CashMovementInput, type CashBalances, type DailyCashOpeningInput, type SalePaymentCorrectionInput } from '@/lib/cash'
+import { cashAccountSchema, cashAmountSchema, cashClosingReviewSchema, cashClosingSchema, cashMovementSchema, cashMovementShiftSchema, dailyCashOpeningSchema, salePaymentCorrectionSchema, type CashClosingReviewInput, type CashClosingInput, type CashOpeningInput, type CashMovementInput, type CashMovementShiftInput, type CashBalances, type DailyCashOpeningInput, type SalePaymentCorrectionInput } from '@/lib/cash'
 import { todayDateInput } from '@/lib/calendar'
 import { requirePosAccess } from '@/lib/require-pos-access'
-import { closeCashDay, getPreviousClosingCash } from '@/services/cash-closing'
-import { getCashMovementBalances, recordCashMovement, saveDailyCashOpening, startCashTracking, startEveningShift } from '@/services/cash-report'
+import { closeCashDay, confirmCashClosingReview, getPreviousClosingCash } from '@/services/cash-closing'
+import { changeCashMovementShift, getCashMovementBalances, recordCashMovement, saveDailyCashOpening, startCashTracking, startEveningShift } from '@/services/cash-report'
 import { classifyCashSales, confirmBankReceipt, correctSalePaymentMethod } from '@/services/cash-sale-review'
 import { getMarketContext } from '@/services/settings'
 
@@ -103,6 +103,20 @@ export async function recordCashMovementAction(input: CashMovementInput): Promis
   }
 }
 
+export async function changeCashMovementShiftAction(input: CashMovementShiftInput) {
+  await requirePosAccess('/reports/cash')
+  const parsed = cashMovementShiftSchema.safeParse(input)
+  if (!parsed.success) return { status: 'unavailable' as const }
+  try {
+    const result = await changeCashMovementShift(parsed.data)
+    if (result.status === 'saved') revalidatePath('/reports/cash')
+    return result
+  } catch (error) {
+    console.error('Could not change the cash movement shift.', error)
+    return { status: 'failed' as const }
+  }
+}
+
 export async function closeCashDayAction(input: CashClosingInput) {
   await requirePosAccess('/reports/cash')
   const parsed = cashClosingSchema.safeParse(input)
@@ -113,6 +127,20 @@ export async function closeCashDayAction(input: CashClosingInput) {
     return result
   } catch (error) {
     console.error('Could not save the cash closing.', error)
+    return { status: 'failed' as const }
+  }
+}
+
+export async function confirmCashClosingReviewAction(input: CashClosingReviewInput) {
+  await requirePosAccess('/reports/cash')
+  const parsed = cashClosingReviewSchema.safeParse(input)
+  if (!parsed.success) return { status: 'invalid' as const }
+  try {
+    const result = await confirmCashClosingReview(parsed.data)
+    if (result.status === 'saved') revalidatePath('/reports/cash')
+    return result
+  } catch (error) {
+    console.error('Could not confirm the cash closing review.', error)
     return { status: 'failed' as const }
   }
 }

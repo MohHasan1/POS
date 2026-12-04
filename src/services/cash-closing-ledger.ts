@@ -8,6 +8,10 @@ import type { CashRequest } from './cash-postings'
 
 type ClosingMovement = CashBalances & { kind: 'reconcile' | 'ownerPickup'; note?: string }
 
+export function cashClosingMovementSources(dayId: string) {
+  return ['reconcile', 'ownerPickup'].flatMap((kind) => [`${kind}:close:${dayId}`, `${kind}:net:close:${dayId}`])
+}
+
 export async function saveNextDayOpening(
   req: CashRequest, market: MarketProfile, closedAt: Date, amount: number | undefined, closing: CashClosing | null,
 ) {
@@ -40,7 +44,7 @@ export async function saveClosingMovements(
   const sources = editing
     ? (await req.payload.find({
       collection: 'cash-ledger', req, depth: 0, pagination: false,
-      where: { source: { in: movements.flatMap(({ kind }) => [`${kind}:close:${dayId}`, `${kind}:net:close:${dayId}`]) } },
+      where: { source: { in: cashClosingMovementSources(dayId) } },
     })).docs
     : []
 

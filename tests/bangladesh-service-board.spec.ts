@@ -3,13 +3,19 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, describe, it } from 'node:test'
 import { getPayload } from 'payload'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
-import { getPeriodBounds, todayDateInput } from '@/lib/calendar'
+import { CashSummaryDocument } from '@/components/cash/CashSummaryDocument'
+import { getPeriodBounds, todayDateInput, toMarketDateInput } from '@/lib/calendar'
+import { cashClosingReviewRevision } from '@/lib/cash-closing-review'
+import { cashDrawerFigures, ownerWithdrawalSections } from '@/lib/cash-summary-view'
+import { dictionaryForLocale } from '@/lib/localization'
 import { MARKET_PROFILES } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import { getBusinessReport } from '@/services/business-reporting'
-import { closeCashDay, getCashClosingForReport } from '@/services/cash-closing'
-import { getCashReport, startCashTracking } from '@/services/cash-report'
+import { closeCashDay, confirmCashClosingReview, getCashClosingForReport } from '@/services/cash-closing'
+import { getCashReport, saveDailyCashOpening, startCashTracking } from '@/services/cash-report'
 import { createExpenseCategory, createVariableExpense } from '@/services/expenses'
 import { createMoneyAccount, createMoneyPayment, createMoneyPerson, getInvoiceMoneyAccount, getMoneyDashboard } from '@/services/money'
 import { createProduct } from '@/services/products'
@@ -198,7 +204,8 @@ describe('Bangladesh Service Board flow', () => {
 
     assert.deepEqual(await closeCashDay({
       requestId: randomUUID(), businessDate: today, expectedCashMinor: 112_500,
-      actualCashMinor: 112_500, ownerPickupMinor: 112_500, nextDayCashMinor: 0, note: '',
+      actualCashMinor: 112_500, ownerPickupMinor: 112_500, nextDayCashMinor: 0,
+      expectedBankMinor: 26_000, actualBankMinor: 26_000, bankPickupMinor: 10_000, note: '',
     }), { status: 'saved' })
     const closing = (await getCashClosingForReport({ period: 'yesterday' }, market, nextDayStart))?.closing
     assert(closing)
@@ -209,12 +216,67 @@ describe('Bangladesh Service Board flow', () => {
     assert.equal(closing.actualCashMinor - closing.ownerPickupMinor, 0)
 
     const report = await getCashReport({ period: 'yesterday' }, market, 1, nextDayStart)
-    assert.deepEqual(report.balances?.closing, { cashMinor: 0, bankMinor: 26_000 })
+    assert.deepEqual(report.balances?.closing, { cashMinor: 0, bankMinor: 16_000 })
     assert.deepEqual(report.activity.breakdown.expensesPaid, { cashMinor: -33_000, bankMinor: 0 })
     assert.equal((await getBusinessReport({ period: 'today' })).summary.grossSalesMinor, 183_000)
     assert.deepEqual(report.activity.breakdown.adjustments, { cashMinor: 0, bankMinor: 0 })
-    assert.deepEqual(report.activity.breakdown.ownerPickup, { cashMinor: -112_500, bankMinor: 0 })
+    assert.deepEqual(report.activity.breakdown.ownerPickup, { cashMinor: -112_500, bankMinor: -10_000 })
+    const dictionary = dictionaryForLocale('en')
+    const copy = dictionary.cashSummary
+    const drawer = cashDrawerFigures(report, copy)
+    assert.deepEqual(drawer.bank, [
+      { label: copy.bankBeforePickup, value: 26_000 },
+      { label: copy.bankSalesReceived, value: 26_000 },
+    ])
+    assert.deepEqual(ownerWithdrawalSections(report, copy).map(({ title, values }) => [title, ...values.map(({ value }) => value)]),
+      [[copy.cashTakenByOwner, 112_500, 0], [copy.bankWithdrawals, 10_000, 16_000]])
+    const business = await getBusinessReport({ period: 'yesterday' }, 'en', false, nextDayStart)
+    const html = renderToStaticMarkup(createElement(CashSummaryDocument, { cash: report, closing, dictionary, locale: 'en', report: business }))
+    assert.match(html, /Cash taken by owner[\s\S]*Bank withdrawals[\s\S]*Bank balance left[\s\S]*৳160\.00/)
     const nextDay = await getCashReport({ period: 'today' }, market, 1, nextDayStart)
     assert.deepEqual(nextDay.balances?.carried, { cashMinor: 0, bankMinor: 0 })
+  })
+
+  it('reviews a backdated payment on its Dhaka business day and preserves the manual opening', async () => {
+    const market = MARKET_PROFILES.BD
+    const { todayStart } = getPeriodBounds(market)
+    const beforeMidnight = new Date(todayStart.getTime() - 1)
+    const today = todayDateInput(market)
+    const yesterday = toMarketDateInput(beforeMidnight, market)
+    const filter = { period: 'yesterday' } as const
+    await saveDailyCashOpening({ date: yesterday, cashMinor: 5_000, bankMinor: 3_000 })
+    assert.deepEqual(await closeCashDay({
+      requestId: randomUUID(), businessDate: yesterday, expectedCashMinor: 5_000,
+      actualCashMinor: 5_000, ownerPickupMinor: 1_000, nextDayCashMinor: 2_000, note: '',
+    }, beforeMidnight), { status: 'saved' })
+    await saveDailyCashOpening({ date: today, cashMinor: 1_500, bankMinor: 1_200 })
+
+    const category = await createExpenseCategory('Dhaka late expenses')
+    categoryIds.push(category.id)
+    for (const [date, amount] of [[today, 50], [yesterday, 700]] as const) {
+      const expense = await createVariableExpense({
+        idempotencyKey: randomUUID(), categoryId: category.id, name: 'Late bank payment', billDate: date,
+        totalMinor: amount, vatMinor: 0, paymentStatus: 'paid', paymentMethod: 'bank', paidAt: date,
+      })
+      expenseIds.push(expense.id)
+      if (date === today) assert.equal((await getCashClosingForReport(filter, market, new Date()))?.needsReview, null)
+    }
+
+    const pending = await getCashClosingForReport(filter, market, new Date())
+    assert(pending?.closing)
+    assert.deepEqual(pending.needsReview, {
+      expected: { cashMinor: 4_000, bankMinor: 2_300 }, confirmed: { cashMinor: 4_000, bankMinor: 3_000 },
+    })
+    assert.deepEqual(await confirmCashClosingReview({
+      requestId: randomUUID(), revision: cashClosingReviewRevision(pending.closing), businessDate: yesterday,
+      expectedCashMinor: 4_000, actualCashMinor: 4_000, expectedBankMinor: 2_300, actualBankMinor: 2_250,
+      nextDayCashMinor: 3_000, note: 'Reviewed the Dhaka bank statement',
+    }), { status: 'saved' })
+    assert.equal((await getCashClosingForReport(filter, market, new Date()))?.needsReview, null)
+    const reviewed = await getCashReport(filter, market, 'all')
+    assert.deepEqual(reviewed.balances?.closing, { cashMinor: 4_000, bankMinor: 2_250 })
+    assert.equal(reviewed.activity.history.find(({ kind }) => kind === 'reconcile')?.effectiveAt, beforeMidnight.toISOString())
+    assert.deepEqual((await getCashReport({ period: 'today' }, market, 1)).balances?.carried,
+      { cashMinor: 1_500, bankMinor: 1_200 })
   })
 })

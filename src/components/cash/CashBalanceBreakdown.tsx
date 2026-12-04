@@ -2,7 +2,7 @@ import { Fragment, type CSSProperties } from 'react'
 
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { cashBalanceRows, cashBeforeOwnerPickup, cashBusinessMoneyOut, combinedAmount } from '@/lib/cash-summary-view'
+import { cashBalanceRows, cashBalanceSectionTotals, cashBusinessMoneyOut, combinedAmount } from '@/lib/cash-summary-view'
 import type { Dictionary } from '@/lib/localization'
 import type { CashReport } from '@/services/cash-report'
 
@@ -14,10 +14,8 @@ export function CashBalanceEquations({ cash, dictionary, money }: {
   const copy = dictionary.cashSummary
   const { balances, activity } = cash
   const { moneyIn, moneyOut, breakdown } = balances ?? activity
-  const pickup = breakdown.ownerPickup
-  const businessMoneyOut = cashBusinessMoneyOut({ moneyOut, ownerPickup: pickup })
-  const closing = cashBeforeOwnerPickup(balances?.closing ?? activity.net, pickup)
-  const opening = balances?.carried
+  const businessMoneyOut = cashBusinessMoneyOut({ moneyOut, ownerPickup: breakdown.ownerPickup })
+  const { opening, total, pickup, label: totalLabel } = cashBalanceSectionTotals(cash)
   const closingLabel = balances ? (balances.current ? copy.current : copy.closing) : copy.netActivity
 
   return (
@@ -28,10 +26,11 @@ export function CashBalanceEquations({ cash, dictionary, money }: {
       ] as const).map(({ account, label }) => {
         const expenses = breakdown.expensesPaid[account]
         const figures: { label: string; value: number | null; operator?: string; detail?: string }[] = [
-          ...(opening ? [{ label: copy.opening, value: opening[account] }] : []),
+          ...(opening ? [{ label: cash.openingOwnerPickup[account] ? copy.openingBeforePickup : copy.opening, value: opening[account] }] : []),
           { label: copy.income, value: moneyIn[account], operator: opening ? '+' : undefined },
           { label: copy.outflow, value: businessMoneyOut[account], operator: '−', detail: expenses ? `${copy.expensesPaid} ${money(-expenses)}` : undefined },
-          { label: pickup[account] ? copy.balanceBeforePickup : closingLabel, value: closing[account], operator: '=' },
+          { label: totalLabel === 'eveningTotal' ? copy.eveningTotal : pickup[account] ? copy.balanceBeforePickup : closingLabel,
+            value: total[account], operator: '=' },
         ]
 
         return (

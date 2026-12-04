@@ -26,11 +26,12 @@ export default async function CashSummaryPage({ searchParams }: {
   const now = new Date()
   const today = todayDateInput(market, now)
   const cash = await getCashReport(filter, market, Number.isSafeInteger(page) ? page : 1, now, undefined, cashShiftFilter(params.shift))
-  const [business, review, closing] = cash.view.shift === 'total' ? await Promise.all([
-    getBusinessReport(filter, locale, false, now),
-    getCashSaleReview(market),
-    getCashClosingForReport(filter, market, now),
-  ]) : [null, null, null]
+  const isTotal = cash.view.shift === 'total'
+  const [business, review, closing] = await Promise.all([
+    isTotal ? getBusinessReport(filter, locale, false, now) : null,
+    isTotal ? getCashSaleReview(market) : null,
+    cash.view.shift !== 'morning' ? getCashClosingForReport(filter, market, now, cash.balances?.closing ?? null) : null,
+  ])
   return (
     <div className="mx-auto max-w-7xl space-y-5">
       <header>

@@ -223,6 +223,7 @@ export interface CashLedger {
   note?: string | null;
   source?: string | null;
   activeSource?: string | null;
+  shiftOverride?: ('morning' | 'evening') | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -244,6 +245,15 @@ export interface CashClosing {
   actualBankMinor?: number | null;
   bankPickupMinor?: number | null;
   note?: string | null;
+  review?: {
+    requestId?: string | null;
+    confirmedAt?: string | null;
+    expectedCashMinor?: number | null;
+    expectedBankMinor?: number | null;
+    actualCashMinor?: number | null;
+    actualBankMinor?: number | null;
+    note?: string | null;
+  };
   countryCode: string;
   currencyCode: string;
   timeZone: string;
@@ -1103,6 +1113,7 @@ export interface CashLedgerSelect<T extends boolean = true> {
   note?: T;
   source?: T;
   activeSource?: T;
+  shiftOverride?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -1124,6 +1135,17 @@ export interface CashClosingsSelect<T extends boolean = true> {
   actualBankMinor?: T;
   bankPickupMinor?: T;
   note?: T;
+  review?:
+    | T
+    | {
+        requestId?: T;
+        confirmedAt?: T;
+        expectedCashMinor?: T;
+        expectedBankMinor?: T;
+        actualCashMinor?: T;
+        actualBankMinor?: T;
+        note?: T;
+      };
   countryCode?: T;
   currencyCode?: T;
   timeZone?: T;

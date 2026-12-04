@@ -2,43 +2,47 @@ import config from '@payload-config'
 import { getPayload } from 'payload'
 
 import { resolveBusinessReportPeriod } from '@/lib/business-report-periods'
-import { cashShiftRange, cashShiftView, type CashShift, type CashShiftSummary } from '@/lib/cash-shifts'
+import { cashMovementCanChangeShift, cashMovementShift, cashShiftRange, cashShiftView, type CashShift, type CashShiftSummary, type CashWorkShift } from '@/lib/cash-shifts'
 import type { BusinessReportFilter, BusinessReportRange } from '@/lib/business-report-types'
 import { dateInputToISOString, todayDateInput, toMarketDateInput } from '@/lib/calendar'
-import { cashDeltas, type CashBalances, type CashMovementInput, type CashOpeningInput, type DailyCashOpeningInput } from '@/lib/cash'
+import { cashDeltas, type CashBalances, type CashMovementInput, type CashMovementShiftInput, type CashOpeningInput, type DailyCashOpeningInput } from '@/lib/cash'
 import { getMarketProfile, type MarketProfile } from '@/lib/market'
 import type { CashLedger } from '@/payload-types'
 
 import { getCashOpening, type CashRequest } from './cash-postings'
 import { getPaymentSources } from './cash-payment-sources'
 import { cashOpeningOnDay, cashReportDay, dailyOpeningId, dailyOpeningSource, openingForFullDay, openingSnapshotSource, originalOpeningAmounts } from './cash-opening'
-import { addBalances, cashLedgerExcludingSalesVat, summarizeCashActivity, usesRecordedBalance, type CashOpeningBalance, type PaymentSource } from './cash-report-ledger'
+import { addBalances, cashLedgerExcludingSalesVat, cashShiftTimes, summarizeCashActivity, usesRecordedBalance, type CashOpeningBalance, type PaymentSource } from './cash-report-ledger'
 import { areShopSettingsComplete, marketContextFromSettings } from './settings'
 
 const pageSize = 20
 const emptyOpening = { cashMinor: 0, bankMinor: 0 }
+const recordedTime = (row: CashLedger) => row.effectiveAt
 
-function rowsThrough(rows: readonly CashLedger[], range: BusinessReportRange, now: Date) {
+function rowsThrough(rows: readonly CashLedger[], range: BusinessReportRange, now: Date, rangeTime = recordedTime) {
   const asOf = now.toISOString()
-  return rows.filter(({ kind, effectiveAt }) => kind !== 'opening' &&
-    effectiveAt <= asOf && (!range.end || effectiveAt < range.end))
+  return rows.filter((row) => row.kind !== 'opening' &&
+    row.effectiveAt <= asOf && (!range.end || rangeTime(row) < range.end))
 }
 
-function rowsInRange(rows: CashLedger[], { start, end }: BusinessReportRange) {
-  return rows.filter(({ effectiveAt }) => (!start || effectiveAt >= start) && (!end || effectiveAt < end))
+function rowsInRange(rows: CashLedger[], { start, end }: BusinessReportRange, rangeTime = recordedTime) {
+  return rows.filter((row) => {
+    const effectiveAt = rangeTime(row)
+    return (!start || effectiveAt >= start) && (!end || effectiveAt < end)
+  })
 }
 
 export function summarizeCash(
   opening: CashOpeningBalance, rows: readonly CashLedger[], range: BusinessReportRange, now: Date,
-  paymentSources?: Map<string, PaymentSource>,
+  paymentSources?: Map<string, PaymentSource>, rangeTime = recordedTime,
 ) {
   if (opening.effectiveAt > now.toISOString() ||
     (range.end && opening.effectiveAt >= range.end && range.start !== range.end)) return null
   const carried = { cashMinor: opening.cashMinor, bankMinor: opening.bankMinor }
   const history = []
-  for (const row of rowsThrough(rows, range, now)) {
+  for (const row of rowsThrough(rows, range, now, rangeTime)) {
     if (row.effectiveAt < opening.effectiveAt) continue
-    if (range.start && row.effectiveAt < range.start) addBalances(carried, row)
+    if (range.start && rangeTime(row) < range.start) addBalances(carried, row)
     else history.push(row)
   }
   const { net, moneyIn, moneyOut, breakdown } = summarizeCashActivity(history, paymentSources)
@@ -50,9 +54,13 @@ export function summarizeCash(
 function shiftSummary(
   balances: ReturnType<typeof summarizeCash>,
   activity: Pick<ReturnType<typeof summarizeCashActivity>, 'moneyIn' | 'moneyOut' | 'breakdown'>,
+  openingOwnerPickup = emptyOpening,
 ): CashShiftSummary {
   const { moneyIn, moneyOut, breakdown } = balances ?? activity
-  return { opening: balances?.carried ?? null, closing: balances?.closing ?? null, moneyIn, moneyOut, ownerPickup: breakdown.ownerPickup }
+  return {
+    opening: balances?.carried ?? null, closing: balances?.closing ?? null,
+    openingOwnerPickup, moneyIn, moneyOut, ownerPickup: breakdown.ownerPickup,
+  }
 }
 
 export async function cashTransaction<T>(work: (req: CashRequest) => Promise<T>) {
@@ -183,6 +191,28 @@ export async function recordCashMovement(input: CashMovementInput) {
   })
 }
 
+export async function changeCashMovementShift({ movementId, shift }: CashMovementShiftInput, now = new Date()) {
+  return cashTransaction(async (req) => {
+    const settings = await req.payload.findGlobal({ slug: 'shop-settings', req, depth: 0 })
+    const { profile } = marketContextFromSettings(settings)
+    const movement = await req.payload.findByID({ collection: 'cash-ledger', id: movementId, req, depth: 0, disableErrors: true })
+    if (!movement || movement.countryCode !== profile.countryCode || movement.effectiveAt > now.toISOString() ||
+        !cashMovementCanChangeShift(movement)) return { status: 'unavailable' as const }
+
+    const businessDate = toMarketDateInput(movement.effectiveAt, profile)
+    const handover = await req.payload.findByID({
+      collection: 'cash-handovers', id: handoverId(profile, businessDate), req, depth: 0, disableErrors: true,
+    })
+    if (!handover || handover.startedAt > now.toISOString() || handover.startedAt <= dateInputToISOString(businessDate, profile)) {
+      return { status: 'noHandover' as const }
+    }
+    if (cashMovementShift(movement, handover.startedAt) !== shift) {
+      await req.payload.update({ collection: 'cash-ledger', id: movement.id, req, depth: 0, data: { shiftOverride: shift } })
+    }
+    return { status: 'saved' as const }
+  })
+}
+
 export async function getCashMovementBalances(
   market: MarketProfile, date: string, now = new Date(), req?: CashRequest,
 ): Promise<CashBalances | null> {
@@ -208,6 +238,41 @@ function legacyOpeningLookup(initial: CashLedger | null, openings: CashLedger[],
     const { opening } = cashOpeningOnDay(initial, originalOpenings, market, toMarketDateInput(time, market))
     return opening && opening.effectiveAt <= time ? opening : null
   }
+}
+
+async function reportLedgerExcludingSalesVat(
+  payload: CashRequest['payload'], rows: CashLedger[], paymentSources: Map<string, PaymentSource>,
+  initial: CashLedger | null, openings: CashLedger[], market: MarketProfile, req?: CashRequest,
+) {
+  const normalize = (entries: CashLedger[]) => cashLedgerExcludingSalesVat(
+    payload, entries, paymentSources, legacyOpeningLookup(initial, openings, entries, market), req,
+  )
+  const normalized = await normalize(rows)
+  const originalClosings = new Map<string, CashLedger[]>()
+  for (const row of rows) {
+    const { kind, source } = row
+    const prefix = `${kind}:close:`
+    if ((kind !== 'reconcile' && kind !== 'ownerPickup') || !source?.startsWith(prefix)) continue
+    const key = source.slice(prefix.length)
+    const entries = originalClosings.get(key) ?? []
+    entries.push(row)
+    originalClosings.set(key, entries)
+  }
+  const recorded = new Map<string, CashLedger>()
+
+  // Keep the VAT basis of old closing movements tied to the activity recorded at the time.
+  for (const movements of originalClosings.values()) {
+    const ids = new Set(movements.map(({ id }) => id))
+    const { effectiveAt } = movements[0]
+    const recordedThrough = movements.reduce((earliest, row) => row.createdAt < earliest ? row.createdAt : earliest, movements[0].createdAt)
+    const beforeClose = rows.filter((row) => row.effectiveAt <= effectiveAt)
+    const snapshot = beforeClose.filter((row) => row.createdAt <= recordedThrough || ids.has(row.id))
+    if (snapshot.length === beforeClose.length) continue
+    for (const row of await normalize(snapshot)) {
+      if (ids.has(row.id)) recorded.set(row.id, row)
+    }
+  }
+  return recorded.size ? normalized.map((row) => recorded.get(row.id) ?? row) : normalized
 }
 
 async function cashMovementDeltas(input: CashMovementInput, now: Date, req: CashRequest): Promise<CashBalances> {
@@ -239,6 +304,7 @@ async function cashMovementDeltas(input: CashMovementInput, now: Date, req: Cash
 export async function getCashReport(
   filter: BusinessReportFilter, market: MarketProfile, requestedPage: number | 'all',
   now = new Date(), req?: CashRequest, requestedShift?: CashShift,
+  snapshot?: { recordedThrough: string; closingSources: string[] },
 ) {
   const payload = req?.payload ?? await getPayload({ config })
   const { selected } = resolveBusinessReportPeriod(filter, market, now)
@@ -257,48 +323,68 @@ export async function getCashReport(
   const { docs } = await payload.find({
     collection: 'cash-ledger', req, depth: 0, pagination: false,
     sort: ['-effectiveAt', '-createdAt', 'id'],
-    where: { effectiveAt: { less_than_equal: now.toISOString() }, countryCode: { equals: market.countryCode } },
+    where: {
+      effectiveAt: { less_than_equal: now.toISOString() }, countryCode: { equals: market.countryCode },
+      ...(snapshot && { or: [
+        { createdAt: { less_than_equal: snapshot.recordedThrough } },
+        { source: { in: snapshot.closingSources } },
+      ] }),
+    },
   })
   const handoverAt = handover && handover.startedAt <= now.toISOString() ? handover.startedAt : null
   const { range, ...view } = cashShiftView(requestedShift ?? 'total', viewDay, today, handoverAt, selected)
   const storedRows = rowsThrough(docs, selected, now)
+  const rangeTime = cashShiftTimes(storedRows, dayStart, handoverAt)
   const openings = docs.filter(({ kind }) => kind === 'opening')
+    .map((row) => snapshot && row.updatedAt > snapshot.recordedThrough ? originalOpeningAmounts(row) : row)
   const usesVat = market.taxMode === 'saudiVat'
-  const paymentSources = await getPaymentSources(payload, usesVat ? storedRows : rowsInRange(storedRows, range), req)
+  const paymentSources = await getPaymentSources(payload, usesVat ? storedRows : rowsInRange(storedRows, range, rangeTime), req)
   const through = usesVat
-    ? await cashLedgerExcludingSalesVat(payload, storedRows, paymentSources, legacyOpeningLookup(initial, openings, storedRows, market), req)
+    ? await reportLedgerExcludingSalesVat(payload, storedRows, paymentSources, initial, openings, market, req)
     : storedRows
-  const rows = rowsInRange(through, range)
+  const rows = rowsInRange(through, range, rangeTime)
   const activity = summarizeCashActivity(rows, paymentSources)
   const { opening, daily } = cashOpeningOnDay(initial, openings, market, date)
   const balanceRange = daily && view.shift === 'total' ? { ...range, start: dayStart } : range
   const reportOpening = opening && openingForFullDay(opening, through, dayStart, date, market)
   const balancesFor = (period: BusinessReportRange) =>
-    reportOpening && summarizeCash(reportOpening, through, period, now, paymentSources)
+    reportOpening && summarizeCash(reportOpening, through, period, now, paymentSources, rangeTime)
   const balances = balancesFor(balanceRange)
   const dayBalances = balances && balanceRange.start !== dayStart
     ? balancesFor({ ...balanceRange, start: dayStart })
     : balances
-  function summarizeShift(shift: 'morning' | 'evening') {
+  // Evening opens with the physical handover. Keep Morning's withdrawals available for the business view.
+  const openingOwnerPickup = view.shift === 'evening' && dayBalances && balances ? {
+    cashMinor: dayBalances.breakdown.ownerPickup.cashMinor - balances.breakdown.ownerPickup.cashMinor,
+    bankMinor: dayBalances.breakdown.ownerPickup.bankMinor - balances.breakdown.ownerPickup.bankMinor,
+  } : emptyOpening
+  function summarizeShift(shift: 'morning' | 'evening', priorPickup?: CashBalances) {
     const period = cashShiftRange(shift, selected, handoverAt)
     const shiftBalances = balancesFor(period)
-    return shiftSummary(shiftBalances, shiftBalances ?? summarizeCashActivity(rowsInRange(through, period), paymentSources))
+    const shiftActivity = shiftBalances ?? summarizeCashActivity(rowsInRange(through, period, rangeTime), paymentSources)
+    return shiftSummary(shiftBalances, shiftActivity, shiftBalances ? priorPickup : undefined)
   }
-  const shiftSummaries = view.shift === 'total' && view.available ? {
-    morning: handoverAt ? summarizeShift('morning') : shiftSummary(balances, activity),
-    evening: handoverAt ? summarizeShift('evening') : null,
+  const morning = view.shift === 'total' && view.available
+    ? handoverAt ? summarizeShift('morning') : shiftSummary(balances, activity)
+    : null
+  const shiftSummaries = morning ? {
+    morning,
+    evening: handoverAt ? summarizeShift('evening', morning.closing ? morning.ownerPickup : undefined) : null,
   } : null
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
   const page = requestedPage === 'all' ? 1 : Math.min(Math.max(1, requestedPage), totalPages)
   const historyPage = requestedPage === 'all' ? rows : rows.slice((page - 1) * pageSize, page * pageSize)
   const history = historyPage.map((row) => ({
     ...row,
+    shift: handoverAt ? (rangeTime(row) < handoverAt ? 'morning' : 'evening') as CashWorkShift : null,
+    canChangeShift: Boolean(handoverAt && handoverAt > dayStart) && cashMovementCanChangeShift(row),
     stockPurchasePayment: Boolean(row.source?.startsWith('stockPurchase:') ||
       paymentSources.get(row.source ?? '')?.kind === 'stockPurchasesPaid'),
   }))
   return {
     view,
     shiftSummaries,
+    openingOwnerPickup,
     startedAt: initial?.effectiveAt ?? null,
     dailyBalanceDate: daily && !singleDay ? date : null,
     openingEditor: { date, balances: dayBalances?.carried ?? emptyOpening },

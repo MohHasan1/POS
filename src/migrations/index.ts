@@ -29,6 +29,8 @@ import * as migration_20261128_015304_editable_cash_closing from './20261128_015
 import * as migration_20261129_050953_stock_management from './20261129_050953_stock_management';
 import * as migration_20261130_150500_stock_unit_fallback_cost from './20261130_150500_stock_unit_fallback_cost';
 import * as migration_20261202_060021_cash_handovers from './20261202_060021_cash_handovers';
+import * as migration_20261202_184951_cash_closing_review from './20261202_184951_cash_closing_review';
+import * as migration_20261203_093204_cash_movement_shift from './20261203_093204_cash_movement_shift';
 
 export const migrations = [
   {
@@ -185,5 +187,15 @@ export const migrations = [
     up: migration_20261202_060021_cash_handovers.up,
     down: migration_20261202_060021_cash_handovers.down,
     name: '20261202_060021_cash_handovers',
+  },
+  {
+    up: migration_20261202_184951_cash_closing_review.up,
+    down: migration_20261202_184951_cash_closing_review.down,
+    name: '20261202_184951_cash_closing_review',
+  },
+  {
+    up: migration_20261203_093204_cash_movement_shift.up,
+    down: migration_20261203_093204_cash_movement_shift.down,
+    name: '20261203_093204_cash_movement_shift'
   },
 ];

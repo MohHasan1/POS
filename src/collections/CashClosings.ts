@@ -20,6 +20,17 @@ export const CashClosings: CollectionConfig = {
     { name: 'actualBankMinor', type: 'number' },
     { name: 'bankPickupMinor', type: 'number', min: 0 },
     { name: 'note', type: 'textarea', maxLength: 500 },
+    {
+      name: 'review', type: 'group', fields: [
+        { name: 'requestId', type: 'text' },
+        { name: 'confirmedAt', type: 'date' },
+        { name: 'expectedCashMinor', type: 'number' },
+        { name: 'expectedBankMinor', type: 'number' },
+        { name: 'actualCashMinor', type: 'number', min: 0 },
+        { name: 'actualBankMinor', type: 'number' },
+        { name: 'note', type: 'textarea', maxLength: 500 },
+      ],
+    },
     { name: 'countryCode', type: 'text', required: true },
     { name: 'currencyCode', type: 'text', required: true },
     { name: 'timeZone', type: 'text', required: true },

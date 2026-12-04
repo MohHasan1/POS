@@ -1,10 +1,25 @@
 import type { BusinessReportRange } from './business-report-types'
 import type { CashBalances } from './cash'
+import type { CashLedger } from '@/payload-types'
 
-export type CashShift = 'total' | 'morning' | 'evening'
+export const cashWorkShifts = ['morning', 'evening'] as const
+export type CashWorkShift = (typeof cashWorkShifts)[number]
+export type CashShift = 'total' | CashWorkShift
+
+export function cashMovementShift(row: Pick<CashLedger, 'effectiveAt' | 'shiftOverride'>, handoverAt: string): CashWorkShift {
+  return row.shiftOverride ?? (row.effectiveAt < handoverAt ? 'morning' : 'evening')
+}
+
+export function cashMovementCanChangeShift(row: CashLedger) {
+  const eligible = row.kind === 'expense' || row.kind === 'payment' || row.kind === 'payroll' || row.kind === 'outflow'
+  const moneyOut = row.cashMinor <= 0 && row.bankMinor <= 0 && (row.cashMinor < 0 || row.bankMinor < 0)
+  const current = !row.source || row.activeSource === row.source || (row.kind === 'outflow' && row.source.startsWith('outflow:'))
+  return eligible && moneyOut && current
+}
 
 export type CashShiftSummary = {
   opening: CashBalances | null
+  openingOwnerPickup: CashBalances
   moneyIn: CashBalances
   moneyOut: CashBalances
   ownerPickup: CashBalances

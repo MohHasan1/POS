@@ -20,5 +20,6 @@ export const CashLedger: CollectionConfig = {
     { name: 'note', type: 'textarea', maxLength: 500 },
     { name: 'source', type: 'text', index: true },
     { name: 'activeSource', type: 'text', unique: true },
+    { name: 'shiftOverride', type: 'select', options: ['morning', 'evening'] },
   ],
 }

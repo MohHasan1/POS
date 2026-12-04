@@ -27,6 +27,20 @@ export function groupCashMovements(rows: CashLedger[]) {
   return [...groups.values()]
 }
 
+export function cashShiftTimes(rows: CashLedger[], dayStart: string, handoverAt: string | null) {
+  const assignments = new Map<string, string>()
+  if (handoverAt) {
+    const morning = new Date(Date.parse(handoverAt) - 1).toISOString()
+    for (const { entries } of groupCashMovements(rows.filter(({ effectiveAt }) => effectiveAt >= dayStart))) {
+      // The active posting sets the shift for its entire group, including amount corrections.
+      const posting = entries.find(({ activeSource }) => activeSource) ?? entries.find(({ shiftOverride }) => shiftOverride)
+      if (!posting?.shiftOverride) continue
+      for (const { id } of entries) assignments.set(id, posting.shiftOverride === 'morning' ? morning : handoverAt)
+    }
+  }
+  return (row: CashLedger) => assignments.get(row.id) ?? row.effectiveAt
+}
+
 function vatOnReceipts(grossMinor: number, invoice: InvoiceVat) {
   if (!grossMinor || !invoice.vatMinor || invoice.totalMinor <= 0) return 0
   const gross = BigInt(Math.abs(grossMinor))

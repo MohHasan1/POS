@@ -62,11 +62,13 @@ async function replaceCashPosting(req: CashRequest, source: string, previous: Ca
         countryCode: previous.countryCode,
         currencyCode: previous.currencyCode,
         source,
+        shiftOverride: previous.shiftOverride,
       },
     })
   }
   if (next) {
-    await req.payload.create({ collection: 'cash-ledger', data: { ...next, source, activeSource: source }, req, depth: 0 })
+    const shiftOverride = previous?.effectiveAt === next.effectiveAt ? previous.shiftOverride : undefined
+    await req.payload.create({ collection: 'cash-ledger', data: { ...next, source, activeSource: source, shiftOverride }, req, depth: 0 })
   }
 }
 

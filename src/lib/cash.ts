@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { cashWorkShifts } from './cash-shifts'
+
 export const cashAccountSchema = z.enum(['cash', 'bank'])
 export type CashAccount = z.infer<typeof cashAccountSchema>
 
@@ -56,6 +58,12 @@ const combinedMovementSchema = z.discriminatedUnion('kind', [
 export const cashMovementSchema = z.union([singleAccountMovementSchema, combinedMovementSchema])
 export type CashMovementInput = z.infer<typeof cashMovementSchema>
 
+export const cashMovementShiftSchema = z.object({
+  movementId: z.string().min(1).max(160),
+  shift: z.enum(cashWorkShifts),
+})
+export type CashMovementShiftInput = z.infer<typeof cashMovementShiftSchema>
+
 export type CashBalances = { cashMinor: number; bankMinor: number }
 
 export function cashPaymentTotals({ expensesPaid, payrollPaid, moneyPaidToPeople, stockPurchasesPaid }: {
@@ -82,9 +90,11 @@ export const dailyCashOpeningSchema = z.object({
 })
 export type DailyCashOpeningInput = z.infer<typeof dailyCashOpeningSchema>
 
+const closingRevision = z.string().min(36).max(73)
+
 export const cashClosingSchema = z.object({
   requestId: z.uuid(),
-  revision: z.uuid().optional(),
+  revision: closingRevision.optional(),
   businessDate: z.iso.date(),
   expectedCashMinor: z.int(),
   actualCashMinor: cashAmountSchema.nonnegative(),
@@ -101,6 +111,20 @@ export const cashClosingSchema = z.object({
 )
 
 export type CashClosingInput = z.infer<typeof cashClosingSchema>
+
+export const cashClosingReviewSchema = z.object({
+  requestId: z.uuid(),
+  revision: closingRevision,
+  businessDate: z.iso.date(),
+  expectedCashMinor: z.int(),
+  expectedBankMinor: z.int(),
+  actualCashMinor: cashAmountSchema.nonnegative(),
+  actualBankMinor: cashAmountSchema,
+  nextDayCashMinor: cashAmountSchema.nonnegative().optional(),
+  note: z.string().trim().max(500),
+}).refine(({ actualCashMinor, nextDayCashMinor }) => (nextDayCashMinor ?? 0) <= actualCashMinor)
+
+export type CashClosingReviewInput = z.infer<typeof cashClosingReviewSchema>
 
 export function cashAccountForPayment(method: string | null | undefined): CashAccount | undefined {
   if (method === 'cash') return 'cash'

@@ -6,14 +6,19 @@ import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { CashBalances } from '@/lib/cash'
+import type { CashForTomorrowAllocation } from '@/lib/cash-for-tomorrow'
 import { bankClosingFigures, cashClosingFigures } from '@/lib/cash-summary-view'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import type { CashClosingReport } from '@/services/cash-closing'
 
 import { CashCloseDayDialog } from './CashCloseDayDialog'
+import { CashClosingReviewDetails } from './CashClosingReviewDetails'
+import { CashClosingReviewDialog } from './CashClosingReviewDialog'
+import { CashForTomorrowCard } from './CashForTomorrowCard'
 
-export function CashClosingPanel({ report, balances, dictionary, market, money, date, onSaved }: {
+export function CashClosingPanel({ report, balances, allocation, dictionary, market, money, date, onSaved }: {
+  allocation: CashForTomorrowAllocation | null
   dictionary: Dictionary
   money: (amount: number) => string
   onSaved: () => void
@@ -23,14 +28,22 @@ export function CashClosingPanel({ report, balances, dictionary, market, money, 
   date: (value: string) => string
 }) {
   const copy = dictionary.cashSummary
-  const [dialog, setDialog] = useState(false)
-  const { businessDate, closing } = report
+  const [dialog, setDialog] = useState<'close' | 'review' | null>(null)
+  const { businessDate, closing, needsReview } = report
+  const reviewBalances = needsReview?.expected ?? balances
+  const reviewed = Boolean(closing?.review?.requestId)
+  const showReview = reviewBalances && (needsReview || reviewed)
   const nextDayCash = closing?.nextDayCashMinor
   const expectedBalances = closing
     ? { cashMinor: closing.expectedCashMinor, bankMinor: closing.expectedBankMinor ?? 0 }
     : balances
 
   if (!expectedBalances) return null
+
+  function saved() {
+    setDialog(null)
+    onSaved()
+  }
 
   return (
     <>
@@ -39,19 +52,22 @@ export function CashClosingPanel({ report, balances, dictionary, market, money, 
           <CardTitle className="text-base">{copy.dailyClosing}</CardTitle>
           <div className="flex flex-wrap items-center gap-3">
             {closing && <p className="text-sm text-muted-foreground">{copy.closedAt.replace('{date}', date(closing.closedAt))}</p>}
-            <Button variant="outline" onClick={() => setDialog(true)}>
+            {reviewed && !needsReview && <Button variant="ghost" onClick={() => setDialog('close')}>{copy.editOriginalClosing}</Button>}
+            <Button variant="outline" onClick={() => setDialog(showReview ? 'review' : 'close')}>
               {closing && <Pencil aria-hidden="true" />}
-              {closing ? copy.editClosing : copy.closeDay}
+              {showReview ? copy.reviewClosing : closing ? copy.editClosing : copy.closeDay}
             </Button>
           </div>
         </CardHeader>
-        {closing && (
+        {closing && (showReview ? (
+          <CardContent><CashClosingReviewDetails closing={closing} pending={needsReview} dictionary={dictionary} date={date} money={money} /></CardContent>
+        ) : (
           <CardContent className="space-y-3">
             {([
               ['cash', cashClosingFigures(closing, copy)],
               ['bank', bankClosingFigures(closing, copy)],
             ] as const).map(([account, figures]) => figures.length > 0 && (
-              <dl key={account} className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+              <dl key={account} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 {figures.map(({ label, value }) => (
                   <div key={label}>
                     <dt className="text-sm text-muted-foreground">{label}</dt>
@@ -62,23 +78,18 @@ export function CashClosingPanel({ report, balances, dictionary, market, money, 
             ))}
             {closing.note && <p className="text-sm text-muted-foreground">{closing.note}</p>}
           </CardContent>
-        )}
-        {dialog && (
+        ))}
+        {dialog === 'close' && (
           <CashCloseDayDialog businessDate={businessDate} balances={expectedBalances} closing={closing} dictionary={dictionary} market={market}
-            money={money} onClose={() => setDialog(false)} onSaved={() => { setDialog(false); onSaved() }} />
+            money={money} onClose={() => setDialog(null)} onSaved={saved} />
+        )}
+        {dialog === 'review' && closing && reviewBalances && (
+          <CashClosingReviewDialog closing={closing} balances={reviewBalances} dictionary={dictionary} market={market}
+            money={money} onClose={() => setDialog(null)} onSaved={saved} />
         )}
       </Card>
       {(!closing || nextDayCash != null) && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">{copy.cashForTomorrow}</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {nextDayCash == null
-              ? <p className="text-sm text-muted-foreground">{copy.cashForTomorrowPending}</p>
-              : <p className="font-semibold tabular-nums">{money(nextDayCash)}</p>}
-          </CardContent>
-        </Card>
+        <CashForTomorrowCard amount={nextDayCash} allocation={allocation} needsReview={Boolean(needsReview)} dictionary={dictionary} money={money} />
       )}
     </>
   )
