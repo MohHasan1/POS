@@ -1,13 +1,15 @@
 'use client'
 
-import { ChevronDown, ChevronUp, Pencil, Plus, Receipt, RotateCcw, Users, XCircle } from 'lucide-react'
+import { ChevronDown, ChevronUp, Pencil, Plus, RotateCcw, Users, XCircle } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Fragment, useMemo, useState, useTransition } from 'react'
 
 import { voidMoneyAccountAction, voidMoneyPaymentAction } from '@/actions/money'
 import { MoneyAccountDialog } from '@/components/money/MoneyAccountDialog'
+import { MoneyPaymentAmountDialog } from '@/components/money/MoneyPaymentAmountDialog'
 import { MoneyPaymentDialog } from '@/components/money/MoneyPaymentDialog'
+import { MoneyPaymentHistory } from '@/components/money/MoneyPaymentHistory'
 import { MoneyPagination } from '@/components/money/MoneyPagination'
 import { MoneyPersonBalances } from '@/components/money/MoneyPersonBalances'
 import { MoneyTabs } from '@/components/money/MoneyTabs'
@@ -65,6 +67,7 @@ export function MoneyPageClient({
   const displayLocale = marketLocale(dashboard.market, locale)
   const [accountDialog, setAccountDialog] = useState<MoneyAccountView | null | undefined>(initialInvoiceId ? null : undefined)
   const [paymentDialog, setPaymentDialog] = useState<{ full: boolean; view: MoneyAccountView } | null>(null)
+  const [paymentEdit, setPaymentEdit] = useState<{ payment: MoneyPayment; remainingMinor: number } | null>(null)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [search, setSearch] = useState(initialSearch || '')
   const [status, setStatus] = useState<MoneyDerivedStatus | typeof ALL>(ALL)
@@ -203,7 +206,16 @@ export function MoneyPageClient({
                 {account.status === 'confirmed' && view.remainingMinor > 0 && <><Button size="sm" variant="success" onClick={() => setPaymentDialog({ full: false, view })}>{dictionary.addPayment}</Button><Button size="sm" variant="outline" onClick={() => setPaymentDialog({ full: true, view })}>{dictionary.payFullAmount}</Button></>}
                 {account.status === 'confirmed' && !purchaseId && <Button size="icon-sm" variant="destructive" title={dictionary.void} onClick={() => { setVoidTarget({ kind: 'account', view }); setVoidReason('') }}><XCircle /></Button>}
               </div></TableCell></TableRow>
-              {isExpanded && <TableRow><TableCell colSpan={8} className="bg-muted/25"><div className="space-y-2"><p className="text-sm font-medium">{dictionary.paymentHistory}</p>{view.payments.map((payment) => <div key={payment.id} className="flex flex-wrap items-center gap-3 rounded-lg bg-background p-2 text-sm"><span>{formatMarketDate(payment.paymentDate, dashboard.market, displayLocale)}</span><strong className="tabular-nums">{money(payment.amountMinor)}</strong><span className="text-muted-foreground">{dictionary[`payment_${payment.paymentMethod}`]}</span><Badge variant={payment.status === 'confirmed' ? 'secondary' : 'outline'}>{payment.status === 'confirmed' ? dictionary.confirmed : dictionary.voided}</Badge>{payment.receiptVoucher && <Link href={`/receipt-vouchers/${moneyRelationId(payment.receiptVoucher)}`} className="inline-flex items-center gap-1 text-primary hover:underline"><Receipt className="size-3" />{dictionary.receiptVouchers}</Link>}<span className="flex-1" />{payment.status === 'confirmed' && <Button size="sm" variant="destructive" onClick={() => { setVoidTarget({ kind: 'payment', payment }); setVoidReason('') }}>{dictionary.void}</Button>}</div>)}{!view.payments.length && <p className="text-sm text-muted-foreground">{dictionary.noPayments}</p>}</div></TableCell></TableRow>}
+              {isExpanded && (
+                <TableRow><TableCell colSpan={8} className="bg-muted/25">
+                  <MoneyPaymentHistory payments={view.payments} dictionary={dictionary} money={money}
+                    date={(value) => formatMarketDate(value, dashboard.market, displayLocale)}
+                    onEditAmount={direction === 'owedToUs' && account.status === 'confirmed'
+                      ? (payment) => setPaymentEdit({ payment, remainingMinor: view.remainingMinor })
+                      : undefined}
+                    onVoid={(payment) => { setVoidTarget({ kind: 'payment', payment }); setVoidReason('') }} />
+                </TableCell></TableRow>
+              )}
               </Fragment>
             })}
           </TableBody></Table>
@@ -216,6 +228,9 @@ export function MoneyPageClient({
     </Card>
     <MoneyAccountDialog accounts={dashboard.accounts} key={accountDialog === null ? `new-account-${initialInvoiceId || ''}` : `account-${accountDialog?.account.id || 'closed'}`} dictionary={dictionary} direction={direction} initialInvoiceId={initialInvoiceId} invoices={invoices} market={dashboard.market} onClose={() => setAccountDialog(undefined)} people={dashboard.people} products={products} today={today} view={accountDialog} />
     <MoneyPaymentDialog key={paymentDialog ? `${paymentDialog.view.account.id}:${paymentDialog.full}` : 'closed-payment'} dictionary={dictionary} full={paymentDialog?.full || false} market={dashboard.market} onClose={() => setPaymentDialog(null)} today={today} view={paymentDialog?.view || null} />
+    {paymentEdit && <MoneyPaymentAmountDialog key={paymentEdit.payment.id} {...paymentEdit}
+      dictionary={dictionary} market={dashboard.market} money={money} onClose={() => setPaymentEdit(null)}
+      onSaved={() => { setPaymentEdit(null); router.refresh() }} />}
     <Dialog open={Boolean(voidTarget)} onOpenChange={(open) => !open && setVoidTarget(null)}><DialogContent><DialogHeader><DialogTitle>{voidTarget?.kind === 'payment' ? dictionary.voidPayment : dictionary.voidMoneyRecord}</DialogTitle><DialogDescription>{voidTarget?.kind === 'payment' ? dictionary.voidPaymentWarning : dictionary.voidMoneyRecordWarning}</DialogDescription></DialogHeader><div className="space-y-1.5"><Label htmlFor="void-money-reason">{dictionary.reason} *</Label><Textarea id="void-money-reason" required maxLength={500} value={voidReason} onChange={(event) => setVoidReason(event.target.value)} /></div>{error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive" role="alert">{error}</p>}<DialogFooter><Button variant="cancel" onClick={() => setVoidTarget(null)}>{dictionary.cancel}</Button><Button variant="destructive" disabled={pending || !voidReason.trim()} onClick={submitVoid}>{dictionary.void}</Button></DialogFooter></DialogContent></Dialog>
   </div>
 }

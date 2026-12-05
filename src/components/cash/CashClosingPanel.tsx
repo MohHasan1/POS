@@ -3,6 +3,7 @@
 import { Pencil } from 'lucide-react'
 import { useState } from 'react'
 
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { CashBalances } from '@/lib/cash'
@@ -17,7 +18,7 @@ import { CashClosingReviewDetails } from './CashClosingReviewDetails'
 import { CashClosingReviewDialog } from './CashClosingReviewDialog'
 import { CashForTomorrowCard } from './CashForTomorrowCard'
 
-export function CashClosingPanel({ report, balances, allocation, dictionary, market, money, date, onSaved }: {
+export function CashClosingPanel({ report, balances, allocation, dictionary, market, money, date, pastDayLabel, onSaved }: {
   allocation: CashForTomorrowAllocation | null
   dictionary: Dictionary
   money: (amount: number) => string
@@ -26,6 +27,7 @@ export function CashClosingPanel({ report, balances, allocation, dictionary, mar
   balances?: CashBalances
   market: MarketProfile
   date: (value: string) => string
+  pastDayLabel?: string
 }) {
   const copy = dictionary.cashSummary
   const [dialog, setDialog] = useState<'close' | 'review' | null>(null)
@@ -49,9 +51,12 @@ export function CashClosingPanel({ report, balances, allocation, dictionary, mar
     <>
       <Card>
         <CardHeader className="flex flex-wrap items-center justify-between gap-3">
-          <CardTitle className="text-base">{copy.dailyClosing}</CardTitle>
+          <div className="flex items-center gap-2">
+            <CardTitle className="text-base">{copy.dailyClosing}</CardTitle>
+            {!closing && <Badge variant="secondary">{copy.closingPending}</Badge>}
+          </div>
           <div className="flex flex-wrap items-center gap-3">
-            {closing && <p className="text-sm text-muted-foreground">{copy.closedAt.replace('{date}', date(closing.closedAt))}</p>}
+            {closing && <p className="text-sm text-muted-foreground">{copy.closingSavedAt.replace('{date}', date(closing.createdAt))}</p>}
             {reviewed && !needsReview && <Button variant="ghost" onClick={() => setDialog('close')}>{copy.editOriginalClosing}</Button>}
             <Button variant="outline" onClick={() => setDialog(showReview ? 'review' : 'close')}>
               {closing && <Pencil aria-hidden="true" />}
@@ -81,7 +86,7 @@ export function CashClosingPanel({ report, balances, allocation, dictionary, mar
         ))}
         {dialog === 'close' && (
           <CashCloseDayDialog businessDate={businessDate} balances={expectedBalances} closing={closing} dictionary={dictionary} market={market}
-            money={money} onClose={() => setDialog(null)} onSaved={saved} />
+            money={money} pastDayLabel={pastDayLabel} onClose={() => setDialog(null)} onSaved={saved} />
         )}
         {dialog === 'review' && closing && reviewBalances && (
           <CashClosingReviewDialog closing={closing} balances={reviewBalances} dictionary={dictionary} market={market}

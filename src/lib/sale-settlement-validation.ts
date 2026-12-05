@@ -36,6 +36,7 @@ export const initialSalePaymentSchema = z
 
 export const saleSettlementSchema = z.object({
   accountIdempotencyKey: z.uuid(),
+  excludeInvoiceVat: z.boolean().optional(),
   initialPayment: initialSalePaymentSchema.optional(),
   personId: z.uuid(),
 })

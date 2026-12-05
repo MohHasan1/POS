@@ -23,6 +23,7 @@ export type InitialSalePaymentInput = {
 
 export type SaleSettlementInput = {
   accountIdempotencyKey: string
+  excludeInvoiceVat?: boolean
   initialPayment?: InitialSalePaymentInput
   personId: string
 }
@@ -43,6 +44,7 @@ export type MoneyProductInput = {
 export type MoneyAccountInput = {
   direction: MoneyDirection
   dueDate?: string
+  excludeInvoiceVat?: boolean
   idempotencyKey: string
   invoiceId?: string
   kind: MoneyKind
@@ -76,6 +78,12 @@ export type MoneyPaymentInput = {
   reference?: string
   transactionReference?: string
   transferDate?: string
+}
+
+export type MoneyPaymentAmountInput = {
+  paymentId: string
+  expectedAmountMinor: number
+  amountMinor: number
 }
 
 export type MoneyAccountView = {
@@ -112,4 +120,5 @@ export type MoneyInvoiceOption = {
   invoiceNumber: string
   issuedAt: string
   totalMinor: number
+  vatMinor: number
 }

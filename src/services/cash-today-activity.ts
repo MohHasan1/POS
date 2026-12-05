@@ -5,7 +5,7 @@ import type { MarketProfile } from '@/lib/market'
 import { moneyRelationId } from '@/lib/money-accounts'
 import type { CashLedger } from '@/payload-types'
 
-import { getPaymentSources } from './cash-payment-sources'
+import { getPaymentSources, invoicePaymentSource } from './cash-payment-sources'
 import { cashLedgerExcludingSalesVat, receiptInvoiceId, summarizeCashActivity, type PaymentSource } from './cash-report-ledger'
 
 const batchSize = 200
@@ -19,21 +19,21 @@ async function earlierInvoiceReceipts(
     const ids = invoiceIds.slice(offset, offset + batchSize)
     const sources = ids.map((id) => `sale:${id}`)
     const { docs: accounts } = await payload.find({
-      collection: 'money-accounts', depth: 0, pagination: false, select: { invoice: true },
+      collection: 'money-accounts', depth: 0, pagination: false, select: { invoice: true, originalAmountMinor: true },
       where: { invoice: { in: ids } },
     })
     if (accounts.length) {
-      const invoiceByAccount = new Map(accounts.map(({ id, invoice }) => [id, moneyRelationId(invoice)]))
+      const accountById = new Map(accounts.map((account) => [account.id, account]))
       const { docs: payments } = await payload.find({
         collection: 'money-payments', depth: 0, pagination: false, select: { account: true },
-        where: { account: { in: [...invoiceByAccount.keys()] }, direction: { equals: 'owedToUs' } },
+        where: { account: { in: [...accountById.keys()] }, direction: { equals: 'owedToUs' } },
       })
       for (const payment of payments) {
-        const invoiceId = invoiceByAccount.get(moneyRelationId(payment.account) ?? '')
-        if (!invoiceId) continue
+        const paymentSource = invoicePaymentSource(accountById.get(moneyRelationId(payment.account) ?? ''))
+        if (!paymentSource) continue
         const source = `payment:${payment.id}`
         sources.push(source)
-        paymentSources.set(source, { kind: 'salesReceived', invoiceId })
+        paymentSources.set(source, paymentSource)
       }
     }
     for (let index = 0; index < sources.length; index += batchSize) {

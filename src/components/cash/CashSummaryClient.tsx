@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { SettingsSection } from '@/components/ui/settings-section'
 import type { BusinessReportFilter, BusinessReportPeriod, BusinessReportSummary, BusinessReportWarnings } from '@/lib/business-report-types'
-import { formatMarketDateTime } from '@/lib/calendar'
+import { dateInputToISOString, formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
 import { cashBalanceSectionTotals, cashForTomorrowAllocation, cashReportParams, cashReportPeriodLabels, cashSummaryFigures, cashSummaryHref, cashSummaryPath, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale, type MarketProfile } from '@/lib/market'
@@ -195,7 +195,8 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
 
       {isTotal && closing && (
         <CashClosingPanel report={closing} allocation={allocation} dictionary={dictionary} market={market} money={money} date={date}
-          balances={closing.closing || closing.businessDate === today ? balances?.closing : undefined}
+          pastDayLabel={closing.businessDate < today ? formatMarketDate(dateInputToISOString(closing.businessDate, market), market, moneyLocale) : undefined}
+          balances={balances?.closing}
           onSaved={() => router.refresh()} />
       )}
 

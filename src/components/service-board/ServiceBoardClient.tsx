@@ -383,7 +383,7 @@ export function ServiceBoardClient({
 
     const parsedSettlement = saleSettlementInput(
       settlement,
-      saleTotalMinor,
+      saleTotals,
       view.market,
       dictionary,
     )
@@ -430,7 +430,7 @@ export function ServiceBoardClient({
     const unit = product && stockUnits(product).find(({ key }) => key === row.unitKey)
     return { productId: row.productId, quantityMilliunits: Number(row.quantity) * 1_000, piecesPerUnit: unit?.pieces }
   }))
-  const saleTotalMinor = saleRows.reduce((total, row) => {
+  const saleTotals = saleRows.reduce((totals, row) => {
     const product = visibleProducts.find((candidate) => candidate.id === row.productId)
     const unitPriceMinor = decimalToMinor(row.price, view.market)
     const quantityMilliunits = Math.round(Number(row.quantity) * 1_000)
@@ -440,18 +440,17 @@ export function ServiceBoardClient({
       !Number.isSafeInteger(quantityMilliunits) ||
       quantityMilliunits <= 0
     ) {
-      return total
+      return totals
     }
-    return (
-      total +
-      calculateLine({
-        priceIncludesVat: view.market.taxMode === 'none' ? false : product.priceIncludesVat,
-        quantityMilliunits,
-        unitPriceMinor,
-        vatCategory: view.market.taxMode === 'none' ? 'exempt' : product.vatCategory,
-      }).totalMinor
-    )
-  }, 0)
+    const line = calculateLine({
+      priceIncludesVat: view.market.taxMode === 'none' ? false : product.priceIncludesVat,
+      quantityMilliunits,
+      unitPriceMinor,
+      vatCategory: view.market.taxMode === 'none' ? 'exempt' : product.vatCategory,
+    })
+    return { totalMinor: totals.totalMinor + line.totalMinor, vatMinor: totals.vatMinor + line.vatMinor }
+  }, { totalMinor: 0, vatMinor: 0 })
+  const saleTotalMinor = saleTotals.totalMinor
   const popular = view.summary.mostPopularService
   const popularName = popular?.nameEnglish || '—'
 
@@ -929,7 +928,7 @@ export function ServiceBoardClient({
               people={people}
               showOptionalPerson
               today={todayDate}
-              totalMinor={saleTotalMinor}
+              totals={saleTotals}
               value={settlement}
               onChange={setSettlement}
               onPersonSelected={(person) => {

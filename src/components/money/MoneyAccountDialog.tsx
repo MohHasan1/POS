@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
 
 import { createMoneyAccountAction, createMoneyPersonAction, updateMoneyAccountAction } from '@/actions/money'
+import { InvoiceVatCollectionField } from '@/components/money/InvoiceVatCollectionField'
 import { MoneyProductFields, readMoneyProductRow, type MoneyProductRow } from '@/components/money/MoneyProductFields'
 import { MoneySupplierInvoicePicker } from '@/components/money/MoneySupplierInvoicePicker'
 import { Button } from '@/components/ui/button'
@@ -16,7 +17,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { toMarketDateInput } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import { moneyKindLabel, moneyKinds, moneyRelationId, supportsPayableProducts } from '@/lib/money-accounts'
+import { invoiceCollectionAmount, moneyKindLabel, moneyKinds, moneyRelationId, supportsPayableProducts } from '@/lib/money-accounts'
 import type { MoneyAccountView, MoneyDirection, MoneyInvoiceOption, MoneyKind } from '@/lib/money-types'
 import { decimalToMinor, minorToDecimal } from '@/lib/money'
 import type { MoneyPerson, Product } from '@/payload-types'
@@ -54,6 +55,7 @@ export function MoneyAccountDialog({
   const [kind, setKind] = useState<MoneyKind>(existing?.kind || (initialInvoiceId ? 'unpaidInvoice' : kinds[0]))
   const [personId, setPersonId] = useState(moneyRelationId(existing?.person) || '')
   const [invoiceId, setInvoiceId] = useState(moneyRelationId(existing?.invoice) || initialInvoiceId || '')
+  const [excludeInvoiceVat, setExcludeInvoiceVat] = useState<boolean>()
   const [recordDate, setRecordDate] = useState(existing ? toMarketDateInput(existing.recordDate, market) : today)
   const [dueDate, setDueDate] = useState(existing?.dueDate ? toMarketDateInput(existing.dueDate, market) : '')
   const [amount, setAmount] = useState(existing ? minorToDecimal(existing.originalAmountMinor, market) : '')
@@ -78,13 +80,19 @@ export function MoneyAccountDialog({
   const selectedPerson = people.find(({ id }) => id === personId)
   const selectedInvoice = kind === 'unpaidInvoice' ? invoices.find(({ id }) => id === invoiceId) : undefined
   const invoiceLocked = Boolean(existing?.invoice)
+  const linkedInvoice = typeof existing?.invoice === 'object' ? existing.invoice : selectedInvoice
+  const canChooseInvoiceVat = Boolean(linkedInvoice && linkedInvoice.vatMinor > 0)
+  const savedWithoutVat = Boolean(existing && linkedInvoice && existing.originalAmountMinor === invoiceCollectionAmount(linkedInvoice, true))
+  const linkedAmount = linkedInvoice && (!existing || excludeInvoiceVat !== undefined)
+    ? invoiceCollectionAmount(linkedInvoice, excludeInvoiceVat)
+    : invoiceLocked ? existing?.originalAmountMinor : undefined
   const canAddProducts = supportsPayableProducts(direction, kind)
   const parsedProducts = canAddProducts ? productRows.map((row) => readMoneyProductRow(row, market)) : []
   const calculatedProductTotalMinor = parsedProducts.reduce((total, row) => total + (row?.totalMinor ?? 0), 0)
   const usesProductTotal = parsedProducts.length > 0
   const shownDate = selectedInvoice ? toMarketDateInput(selectedInvoice.issuedAt, market) : recordDate
-  const shownAmount = selectedInvoice
-    ? minorToDecimal(selectedInvoice.totalMinor, market)
+  const shownAmount = linkedAmount !== undefined
+    ? minorToDecimal(linkedAmount, market)
     : usesProductTotal
       ? minorToDecimal(calculatedProductTotalMinor, market)
       : amount
@@ -123,14 +131,16 @@ export function MoneyAccountDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const originalAmountMinor = selectedInvoice?.totalMinor ?? (invoiceLocked ? existing?.originalAmountMinor : undefined)
+    const originalAmountMinor = linkedAmount
       ?? (usesProductTotal ? calculatedProductTotalMinor : decimalToMinor(amount, market))
     if (!originalAmountMinor || originalAmountMinor < 1) return setError(dictionary.moneyAmountError)
+    if (view && originalAmountMinor < view.paidMinor) return setError(dictionary.amountBelowPaymentsReceived)
     if (!parsedProducts.every((row) => row !== null)) return setError(dictionary.moneyAmountError)
     setError('')
     startTransition(async () => {
       const common = {
         dueDate: dueDate || undefined,
+        excludeInvoiceVat: canChooseInvoiceVat ? excludeInvoiceVat : undefined,
         kind,
         note: note || undefined,
         originalAmountMinor,
@@ -190,15 +200,22 @@ export function MoneyAccountDialog({
           {direction === 'owedToUs' && kind === 'unpaidInvoice' && !existing && (
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="money-invoice">{dictionary.selectInvoice} *</Label>
-              <Select value={invoiceId} onValueChange={(value) => setInvoiceId(value || '')}>
+              <Select value={invoiceId} onValueChange={(value) => {
+                setInvoiceId(value || '')
+                setExcludeInvoiceVat(undefined)
+              }}>
                 <SelectTrigger id="money-invoice" className="w-full"><SelectValue>{selectedInvoice ? `${selectedInvoice.invoiceNumber}${selectedInvoice.customerName ? ` · ${selectedInvoice.customerName}` : ''}` : dictionary.selectInvoice}</SelectValue></SelectTrigger>
                 <SelectContent>{invoices.map((invoice) => <SelectItem key={invoice.id} value={invoice.id}>{invoice.invoiceNumber}{invoice.customerName ? ` · ${invoice.customerName}` : ''} · {minorToDecimal(invoice.totalMinor, market)}</SelectItem>)}</SelectContent>
               </Select>
             </div>
           )}
+          {canChooseInvoiceVat && (
+            <InvoiceVatCollectionField checked={!(excludeInvoiceVat ?? savedWithoutVat)} dictionary={dictionary}
+              onChange={(includeVat) => setExcludeInvoiceVat(!includeVat)} />
+          )}
           <div className="space-y-1.5"><Label htmlFor="money-record-date">{dictionary.moneyRecordDate} *</Label><Input id="money-record-date" type="date" required max={today} disabled={Boolean(selectedInvoice || existing?.invoice)} value={shownDate} onChange={(event) => setRecordDate(event.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="money-due-date">{dictionary.dueDateOptional}</Label><Input id="money-due-date" type="date" min={shownDate} value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></div>
-          <div className="space-y-1.5"><Label htmlFor="money-amount">{dictionary.originalAmount} *</Label><Input id="money-amount" inputMode="decimal" required disabled={Boolean(selectedInvoice || existing?.invoice || usesProductTotal)} value={shownAmount} onChange={(event) => setAmount(event.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="money-amount">{linkedAmount !== undefined ? dictionary.amountToCollect : dictionary.originalAmount} *</Label><Input id="money-amount" inputMode="decimal" required disabled={linkedAmount !== undefined || usesProductTotal} value={shownAmount} onChange={(event) => setAmount(event.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="money-reference">{kind === 'pastTransaction' ? dictionary.supplierInvoiceNumberOptional : dictionary.reference}</Label><Input id="money-reference" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} /></div>
           {kind === 'pastTransaction' && !existing && <MoneySupplierInvoicePicker accounts={accounts} dictionary={dictionary} onOpen={onClose} />}
           {canAddProducts && (

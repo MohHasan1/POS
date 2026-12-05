@@ -23,6 +23,11 @@ function closingFilter(businessDate: string) {
   return { period: 'custom', startDate: businessDate, endDate: businessDate } as const
 }
 
+function closingTimeForDay(market: MarketProfile, day: Date, now: Date) {
+  const { nextDayStart } = getPeriodBounds(market, day)
+  return new Date(Math.min(now.getTime(), nextDayStart.getTime() - 1))
+}
+
 async function readCashClosing(payload: CashRequest['payload'], id: string, req?: CashRequest) {
   const options = { collection: 'cash-closings' as const, depth: 0, disableErrors: true, req } as const
   return await payload.findByID({ ...options, id: `${id}:net` }) ?? payload.findByID({ ...options, id })
@@ -159,8 +164,7 @@ export async function confirmCashClosingReview(input: CashClosingReviewInput, no
 
     if (cashMinor || bankMinor) {
       // A historical recount belongs to the day being reviewed, after that day's activity.
-      const { nextDayStart } = getPeriodBounds(profile, closedAt)
-      const effectiveAt = new Date(Math.min(now.getTime(), nextDayStart.getTime() - 1)).toISOString()
+      const effectiveAt = closingTimeForDay(profile, closedAt, now).toISOString()
       await req.payload.create({ collection: 'cash-ledger', req, depth: 0, data: {
         id: requestId, kind: 'reconcile', effectiveAt, cashMinor, bankMinor, note,
         source: `reconcile:net:review:${dayId}:${requestId}`,
@@ -196,8 +200,10 @@ export async function closeCashDay(input: CashClosingInput, nowOverride?: Date) 
     }
 
     const now = nowOverride ?? new Date()
-    if (!existing && businessDate !== todayDateInput(profile, now)) return { status: 'dayChanged' as const }
-    const closedAt = existing ? new Date(existing.closedAt) : now
+    const today = todayDateInput(profile, now)
+    if (!existing && businessDate > today) return { status: 'dayChanged' as const }
+    const closedAt = existing ? new Date(existing.closedAt)
+      : closingTimeForDay(profile, new Date(dateInputToISOString(businessDate, profile)), now)
     const previous = existing && await closingForDisplay(existing, profile, req)
     const balances = previous
       ? { cashMinor: previous.expectedCashMinor, bankMinor: previous.expectedBankMinor ?? 0 }
@@ -214,7 +220,9 @@ export async function closeCashDay(input: CashClosingInput, nowOverride?: Date) 
       return { status: 'invalid' as const }
     }
     if ((cashDifference || bankDifference) && !note) return { status: 'reasonRequired' as const }
-    if (!await saveNextDayOpening(req, profile, closedAt, nextDayCashMinor, existing)) return { status: 'openingAlreadySet' as const }
+    const openingSaved = await saveNextDayOpening(req, profile, closedAt, nextDayCashMinor, existing)
+    // A missed closing can be saved after the next day's opening has already been entered.
+    if (!openingSaved && businessDate === today) return { status: 'openingAlreadySet' as const }
 
     const data = {
       note, expectedCashMinor, actualCashMinor, ownerPickupMinor,

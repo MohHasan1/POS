@@ -14,14 +14,12 @@ function CashShiftBalanceTable({ title, summary, current, openingLabel, showEven
   money: (value: number) => string
 }) {
   const copy = dictionary.cashSummary
-  const { moneyIn, openingOwnerPickup } = summary
-  const { opening, closing, pickup } = cashBusinessBalances(summary)
+  const { moneyIn } = summary
+  const { opening, closing } = cashBusinessBalances(summary)
   const accounts = [
     { key: 'cashMinor', name: copy.hand },
     { key: 'bankMinor', name: dictionary.payrollBank },
   ] as const
-  const hasPickup = pickup.cashMinor !== 0 || pickup.bankMinor !== 0
-  const hasOpeningPickup = openingOwnerPickup.cashMinor !== 0 || openingOwnerPickup.bankMinor !== 0
   const businessMoneyOut = cashBusinessMoneyOut(summary)
   const change = cashShiftChange(summary)
   const closingLabel = current ? copy.current : copy.closing
@@ -31,10 +29,10 @@ function CashShiftBalanceTable({ title, summary, current, openingLabel, showEven
       <TableHeader>
         <TableRow>
           <TableHead>{copy.account}</TableHead>
-          <TableHead className="whitespace-normal text-right">{hasOpeningPickup ? copy.openingBeforePickup : openingLabel}</TableHead>
+          <TableHead className="whitespace-normal text-right">{openingLabel}</TableHead>
           <TableHead className="text-right">{copy.income}</TableHead>
           <TableHead className="text-right">{copy.outflow}</TableHead>
-          <TableHead className="whitespace-normal text-right">{showEveningOnly ? copy.morningAndEvening : hasPickup ? copy.balanceBeforePickup : closingLabel}</TableHead>
+          <TableHead className="whitespace-normal text-right">{showEveningOnly ? copy.morningAndEvening : closingLabel}</TableHead>
           {showEveningOnly && <TableHead className="whitespace-normal text-right">{copy.eveningOnly}</TableHead>}
         </TableRow>
       </TableHeader>
@@ -42,14 +40,7 @@ function CashShiftBalanceTable({ title, summary, current, openingLabel, showEven
         {accounts.map(({ key, name }) => (
           <TableRow key={key}>
             <TableHead scope="row" className="h-auto py-2">{name}</TableHead>
-            <TableCell className="text-right tabular-nums">
-              {opening ? money(opening[key]) : '—'}
-              {openingOwnerPickup[key] !== 0 && summary.opening && (
-                <span className="block whitespace-normal text-xs text-muted-foreground">
-                  {copy.actualEveningOpening} {money(summary.opening[key])}
-                </span>
-              )}
-            </TableCell>
+            <TableCell className="text-right tabular-nums">{opening ? money(opening[key]) : '—'}</TableCell>
             <TableCell className="text-right tabular-nums">{money(moneyIn[key])}</TableCell>
             <TableCell className="text-right tabular-nums">{money(businessMoneyOut[key])}</TableCell>
             <TableCell className="text-right tabular-nums">

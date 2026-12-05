@@ -2,7 +2,13 @@ import { toMarketDateInput } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import type { MoneyAccountView, MoneyDerivedStatus, MoneyDirection, MoneyKind, MoneyPersonBalance, MoneySummary } from '@/lib/money-types'
-import type { MoneyPerson } from '@/payload-types'
+import type { Invoice, MoneyPerson } from '@/payload-types'
+
+export type InvoiceCollectionTotals = Pick<Invoice, 'totalMinor' | 'vatMinor'>
+
+export function invoiceCollectionAmount({ totalMinor, vatMinor }: InvoiceCollectionTotals, excludeInvoiceVat = false) {
+  return excludeInvoiceVat ? totalMinor - vatMinor : totalMinor
+}
 
 export const moneyKinds = {
   owedToUs: ['unpaidInvoice', 'moneyLent', 'other'],

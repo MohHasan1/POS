@@ -225,7 +225,7 @@ describe('Bangladesh Service Board flow', () => {
     const copy = dictionary.cashSummary
     const drawer = cashDrawerFigures(report, copy)
     assert.deepEqual(drawer.bank, [
-      { label: copy.bankBeforePickup, value: 26_000 },
+      { label: copy.bankBalance, value: 26_000 },
       { label: copy.bankSalesReceived, value: 26_000 },
     ])
     assert.deepEqual(ownerWithdrawalSections(report, copy).map(({ title, values }) => [title, ...values.map(({ value }) => value)]),
@@ -245,11 +245,11 @@ describe('Bangladesh Service Board flow', () => {
     const yesterday = toMarketDateInput(beforeMidnight, market)
     const filter = { period: 'yesterday' } as const
     await saveDailyCashOpening({ date: yesterday, cashMinor: 5_000, bankMinor: 3_000 })
+    await saveDailyCashOpening({ date: today, cashMinor: 1_500, bankMinor: 1_200 })
     assert.deepEqual(await closeCashDay({
       requestId: randomUUID(), businessDate: yesterday, expectedCashMinor: 5_000,
       actualCashMinor: 5_000, ownerPickupMinor: 1_000, nextDayCashMinor: 2_000, note: '',
-    }, beforeMidnight), { status: 'saved' })
-    await saveDailyCashOpening({ date: today, cashMinor: 1_500, bankMinor: 1_200 })
+    }, todayStart), { status: 'saved' })
 
     const category = await createExpenseCategory('Dhaka late expenses')
     categoryIds.push(category.id)

@@ -324,7 +324,7 @@ export function CheckoutClient({
   }
 
   function finalize() {
-    const parsedSettlement = saleSettlementInput(settlement, totals.totalMinor, market, dictionary)
+    const parsedSettlement = saleSettlementInput(settlement, totals, market, dictionary)
     if (parsedSettlement.error) {
       setError(parsedSettlement.error)
       return
@@ -854,7 +854,7 @@ export function CheckoutClient({
             people={people}
             showOptionalPerson={!historical}
             today={saleToday}
-            totalMinor={totals.totalMinor}
+            totals={totals}
             value={settlement}
             onChange={setSettlement}
           />

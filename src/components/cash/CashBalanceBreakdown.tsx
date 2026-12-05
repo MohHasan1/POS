@@ -15,8 +15,8 @@ export function CashBalanceEquations({ cash, dictionary, money }: {
   const { balances, activity } = cash
   const { moneyIn, moneyOut, breakdown } = balances ?? activity
   const businessMoneyOut = cashBusinessMoneyOut({ moneyOut, ownerPickup: breakdown.ownerPickup })
-  const { opening, total, pickup, label: totalLabel } = cashBalanceSectionTotals(cash)
-  const closingLabel = balances ? (balances.current ? copy.current : copy.closing) : copy.netActivity
+  const { opening, total, label: totalLabel } = cashBalanceSectionTotals(cash)
+  const closingLabel = totalLabel === 'total' ? (balances?.current ? copy.current : copy.closing) : copy[totalLabel]
 
   return (
     <div className="space-y-2">
@@ -26,11 +26,10 @@ export function CashBalanceEquations({ cash, dictionary, money }: {
       ] as const).map(({ account, label }) => {
         const expenses = breakdown.expensesPaid[account]
         const figures: { label: string; value: number | null; operator?: string; detail?: string }[] = [
-          ...(opening ? [{ label: cash.openingOwnerPickup[account] ? copy.openingBeforePickup : copy.opening, value: opening[account] }] : []),
+          ...(opening ? [{ label: copy.opening, value: opening[account] }] : []),
           { label: copy.income, value: moneyIn[account], operator: opening ? '+' : undefined },
           { label: copy.outflow, value: businessMoneyOut[account], operator: '−', detail: expenses ? `${copy.expensesPaid} ${money(-expenses)}` : undefined },
-          { label: totalLabel === 'eveningTotal' ? copy.eveningTotal : pickup[account] ? copy.balanceBeforePickup : closingLabel,
-            value: total[account], operator: '=' },
+          { label: closingLabel, value: total[account], operator: '=' },
         ]
 
         return (

@@ -1,5 +1,6 @@
 import { toMarketDateInput } from '@/lib/calendar'
 import { getDocumentMarket } from '@/lib/market'
+import { invoiceCollectionAmount } from '@/lib/money-accounts'
 import type { SaleSettlementInput } from '@/lib/money-types'
 import type { FinalizeInvoiceInput } from '@/lib/pos-types'
 import type { Invoice, MoneyAccount, MoneyPayment } from '@/payload-types'
@@ -46,12 +47,13 @@ export async function finalizeInvoiceWithSettlement(
       throw new Error('Choose the same customer for the invoice and payment balance.')
     }
     const invoice = await finalizeInvoice({ ...input, customerPersonId: settlement.personId }, { ...options, unpaid: true }, req)
-    if (invoice.totalMinor < 1) throw new Error('A zero-value invoice cannot be marked unpaid.')
+    const collectionAmount = invoiceCollectionAmount(invoice, settlement.excludeInvoiceVat)
+    if (collectionAmount < 1) throw new Error('The amount to collect must be greater than zero.')
     if (
       settlement.initialPayment &&
-      settlement.initialPayment.amountMinor >= invoice.totalMinor
+      settlement.initialPayment.amountMinor >= collectionAmount
     ) {
-      throw new Error('Amount paid must be less than the invoice total.')
+      throw new Error('Amount paid must be less than the amount to collect.')
     }
 
     const profile = getDocumentMarket(invoice)
@@ -59,6 +61,7 @@ export async function finalizeInvoiceWithSettlement(
     const account = await createMoneyAccount(
       {
         direction: 'owedToUs',
+        excludeInvoiceVat: settlement.excludeInvoiceVat,
         idempotencyKey: settlement.accountIdempotencyKey,
         invoiceId: invoice.id,
         kind: 'unpaidInvoice',

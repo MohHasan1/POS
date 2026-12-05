@@ -1,9 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import config from '@payload-config'
 import { getPayload, type PayloadRequest } from 'payload'
 
 import { dateInputToISOString, getPeriodBounds, todayDateInput, toMarketDateInput } from '@/lib/calendar'
 import { getDocumentMarket } from '@/lib/market'
-import { moneyKinds, moneyRelationId as relationshipId, summarizeMoneyAccounts, supportsPayableProducts } from '@/lib/money-accounts'
+import { invoiceCollectionAmount, moneyKinds, moneyRelationId as relationshipId, summarizeMoneyAccounts, supportsPayableProducts } from '@/lib/money-accounts'
 import type {
   MoneyAccountInput,
   MoneyAccountUpdateInput,
@@ -12,10 +13,12 @@ import type {
   MoneyDirection,
   MoneyInvoiceOption,
   InvoicePaymentSummary,
+  MoneyPaymentAmountInput,
   MoneyPaymentInput,
 } from '@/lib/money-types'
 import type { Invoice, MoneyAccount, MoneyPayment, MoneyPerson, Product } from '@/payload-types'
 
+import { cashTransaction } from './cash-report'
 import { createIssuedReceiptVoucher, voidReceiptVoucher } from './receipt-vouchers'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from './settings'
 
@@ -207,7 +210,7 @@ async function createAccountData(input: MoneyAccountInput, req?: Partial<Payload
     })
     if (duplicate.totalDocs) throw new Error('This invoice is already being tracked.')
     invoiceId = invoice.id
-    originalAmountMinor = invoice.totalMinor
+    originalAmountMinor = invoiceCollectionAmount(invoice, input.excludeInvoiceVat)
     recordDate = toMarketDateInput(invoice.issuedAt, profile)
   }
   const products =
@@ -289,15 +292,21 @@ export async function updateMoneyAccount(
   id: string,
   input: MoneyAccountUpdateInput,
 ): Promise<MoneyAccount> {
+  return input.excludeInvoiceVat === undefined
+    ? saveMoneyAccountEdit(id, input)
+    : cashTransaction((req) => saveMoneyAccountEdit(id, input, req))
+}
+
+async function saveMoneyAccountEdit(id: string, input: MoneyAccountUpdateInput, req?: Partial<PayloadRequest>): Promise<MoneyAccount> {
   const payload = await getPayload({ config })
-  const current = await payload.findByID({ collection: 'money-accounts', id })
+  const current = await payload.findByID({ collection: 'money-accounts', id, req, depth: 0 })
   if (current.status !== 'confirmed') throw new Error('A voided record cannot be edited.')
   if (current.stockPurchase) throw new Error('This balance comes from a posted stock purchase.')
   const currentPersonId = relationshipId(current.person)
-  const person = input.personId === currentPersonId ? null : await activePerson(input.personId)
+  const person = input.personId === currentPersonId ? null : await activePerson(input.personId, req)
   const profile = getDocumentMarket(current)
   const { dueISO, recordISO } = validateDates(input.recordDate, input.dueDate, profile)
-  const payments = await confirmedPayments(id)
+  const payments = await confirmedPayments(id, req)
   if (payments.some(({ paymentDate }) => new Date(paymentDate) < new Date(recordISO))) {
     throw new Error('The record date cannot be after an existing payment.')
   }
@@ -307,7 +316,7 @@ export async function updateMoneyAccount(
     supportsPayableProducts(current.direction, input.kind)
       ? await resolveProducts(
           input.products,
-          undefined,
+          req,
           new Map(
             (current.products || []).flatMap((row) => {
               const id = relationshipId(row.product)
@@ -316,8 +325,12 @@ export async function updateMoneyAccount(
           ),
         )
       : []
-  const originalAmountMinor = current.invoice
-    ? current.originalAmountMinor
+  const invoiceId = relationshipId(current.invoice)
+  const invoice = invoiceId && input.excludeInvoiceVat !== undefined
+    ? await payload.findByID({ collection: 'invoices', id: invoiceId, req, depth: 0 })
+    : null
+  const originalAmountMinor = invoiceId
+    ? invoice ? invoiceCollectionAmount(invoice, input.excludeInvoiceVat) : current.originalAmountMinor
     : products.length
       ? productRowsTotal(products)
       : input.originalAmountMinor
@@ -327,11 +340,12 @@ export async function updateMoneyAccount(
   return payload.update({
     collection: 'money-accounts',
     id,
+    req,
     data: {
       dueDate: dueISO,
       kind: current.invoice ? 'unpaidInvoice' : input.kind,
       note: optional(input.note),
-      originalAmountMinor: originalAmountMinor!,
+      ...(invoice || !invoiceId ? { originalAmountMinor: originalAmountMinor! } : {}),
       person: person?.id || currentPersonId,
       personSnapshot: person
         ? { name: person.name, phone: optional(person.phone) }
@@ -495,6 +509,62 @@ export async function createMoneyPayment(input: MoneyPaymentInput): Promise<Mone
   }
 }
 
+export async function updateReceivedMoneyPaymentAmount({ paymentId, expectedAmountMinor, amountMinor }: MoneyPaymentAmountInput) {
+  return cashTransaction(async (req) => {
+    const { payload } = req
+    const payment = await payload.findByID({ collection: 'money-payments', id: paymentId, req, depth: 0 })
+    const accountId = relationshipId(payment.account)
+    if (payment.status !== 'confirmed' || payment.direction !== 'owedToUs' || !accountId) {
+      throw new Error('Choose a confirmed payment received.')
+    }
+    const account = await payload.findByID({ collection: 'money-accounts', id: accountId, req, depth: 0 })
+    if (account.status !== 'confirmed' || account.direction !== 'owedToUs') {
+      throw new Error('Choose an active Money to Receive record.')
+    }
+    const invoiceId = relationshipId(account.invoice)
+    if (amountMinor === payment.amountMinor) return { payment, invoiceId }
+    if (payment.amountMinor !== expectedAmountMinor) throw new Error('This payment changed. Refresh and open it again.')
+
+    const payments = await confirmedPayments(accountId, req)
+    const otherPayments = payments.reduce((sum, item) => item.id === paymentId ? sum : sum + item.amountMinor, 0)
+    if (!Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > account.originalAmountMinor - otherPayments) {
+      throw new Error('Enter a positive amount within the balance available for this payment.')
+    }
+
+    const voucherId = relationshipId(payment.receiptVoucher)
+    const replacement = voucherId ? await replacePaymentReceipt(payment, account, amountMinor, voucherId, req) : undefined
+    const updated = await payload.update({ collection: 'money-payments', id: paymentId, req, depth: 0, data: {
+      amountMinor,
+      ...(replacement && { receiptVoucher: replacement.id }),
+    } })
+    return { payment: updated, invoiceId }
+  })
+}
+
+async function replacePaymentReceipt(
+  payment: MoneyPayment, account: MoneyAccount, amountMinor: number, voucherId: string, req: Partial<PayloadRequest>,
+) {
+  const market = getDocumentMarket(payment)
+  const details = payment.paymentDetails
+  const replacement = await createIssuedReceiptVoucher(voucherInput({
+    accountId: account.id,
+    amountMinor,
+    bankName: details?.bankName ?? undefined,
+    chequeDate: details?.chequeDate ? toMarketDateInput(details.chequeDate, market) : undefined,
+    chequeNumber: details?.chequeNumber ?? undefined,
+    idempotencyKey: randomUUID(),
+    note: payment.note ?? undefined,
+    otherDescription: details?.otherDescription ?? undefined,
+    otherReference: details?.otherReference ?? undefined,
+    paymentDate: toMarketDateInput(payment.paymentDate, market),
+    paymentMethod: payment.paymentMethod,
+    transactionReference: details?.transactionReference ?? undefined,
+    transferDate: details?.transferDate ? toMarketDateInput(details.transferDate, market) : undefined,
+  }, { ...account, personSnapshot: { ...account.personSnapshot, name: payment.personSnapshot.name } }), req)
+  await voidReceiptVoucher(voucherId, `Payment amount corrected. Replaced by ${replacement.voucherNumber}.`, req, true)
+  return replacement
+}
+
 export async function voidMoneyPayment(id: string, reason: string): Promise<MoneyPayment> {
   const payload = await getPayload({ config })
   const transactionID = await payload.db.beginTransaction()
@@ -607,6 +677,7 @@ export async function getAvailableMoneyInvoices(): Promise<MoneyInvoiceOption[]>
       invoiceNumber: invoice.invoiceNumber,
       issuedAt: invoice.issuedAt,
       totalMinor: invoice.totalMinor,
+      vatMinor: invoice.vatMinor,
     }))
 }
 

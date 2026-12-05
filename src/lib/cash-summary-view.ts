@@ -138,11 +138,11 @@ export function cashForTomorrowAllocation(cash: CashReport, tomorrowCash: number
 }
 
 export function cashBalanceSectionTotals(cash: CashReport) {
-  const { opening, total, pickup } = cashReportBusinessBalances(cash)
-  return cash.view.shift === 'evening'
-    ? { opening: null, total: cashShiftChange(cashReportShiftActivity(cash)), pickup, label: 'eveningTotal' as const }
-    : { opening, total, pickup, label: pickup.cashMinor || pickup.bankMinor ? 'balanceBeforePickup' as const
-      : cash.balances ? 'total' as const : 'netActivity' as const }
+  if (cash.view.shift === 'evening') {
+    return { opening: null, total: cashShiftChange(cashReportShiftActivity(cash)), label: 'eveningTotal' as const }
+  }
+  const { opening, total } = cashReportBusinessBalances(cash)
+  return { opening, total, label: cash.balances ? 'total' as const : 'netActivity' as const }
 }
 
 export function cashDrawerFigures(cash: CashReport, copy: CashLabels) {
@@ -166,13 +166,13 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels) {
     }
   }
 
-  const { opening, closing, pickup } = cashReportBusinessBalances(cash)
+  const { opening, closing } = cashReportBusinessBalances(cash)
   const cashFigures = [
-    { label: pickup.cashMinor ? copy.cashBeforePickup : copy.hand, value: closing?.cashMinor ?? null },
+    { label: copy.cashBalance, value: closing?.cashMinor ?? null },
     { label: copy.cashSalesReceived, value: activity.breakdown.salesReceived.cashMinor },
   ]
   const bankFigures = [
-    { label: pickup.bankMinor ? copy.bankBeforePickup : copy.endingBank, value: closing?.bankMinor ?? null },
+    { label: copy.bankBalance, value: closing?.bankMinor ?? null },
     { label: copy.bankSalesReceived, value: activity.breakdown.salesReceived.bankMinor },
   ]
   if (view.shift === 'total') {
@@ -180,7 +180,7 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels) {
       cash: [
         ...cashFigures,
         {
-          label: pickup.cashMinor ? copy.cashChangeBeforePickup : copy.cashExcludingOpening,
+          label: copy.cashChange,
           value: closing && opening ? closing.cashMinor - opening.cashMinor : null,
         },
       ],
@@ -227,7 +227,7 @@ export function ownerWithdrawalSections(cash: CashReport, copy: CashLabels) {
 }
 
 export function openingBalanceRows(cash: CashReport, dictionary: Dictionary) {
-  const { opening, closing: ending, pickup } = cashReportBusinessBalances(cash)
+  const { opening, closing: ending } = cashReportBusinessBalances(cash)
   if (!opening || !ending) return []
   const copy = dictionary.cashSummary
   const accounts = [
@@ -239,9 +239,9 @@ export function openingBalanceRows(cash: CashReport, dictionary: Dictionary) {
   return accounts.map(({ key, title, formula, labels: [endingLabel, openingLabel, changeLabel] }) => {
     const start = opening[key]
     const end = ending[key]
-    return { key, title, formula: pickup[key] ? copy.openingChangeBeforePickup : formula, values: [
-      { label: pickup[key] ? copy.balanceBeforePickup : endingLabel, value: end },
-      { label: cash.openingOwnerPickup[key] ? copy.openingBeforePickup : openingLabel, value: start },
+    return { key, title, formula, values: [
+      { label: endingLabel, value: end },
+      { label: openingLabel, value: start },
       { label: changeLabel, value: end - start },
     ] }
   })
@@ -307,9 +307,8 @@ export function cashBalanceRows(cash: CashReport, copy: CashLabels): BalanceRow[
   const { balances, activity } = cash
   const breakdown = balances?.breakdown ?? activity.breakdown
   const { opening, total, label } = cashBalanceSectionTotals(cash)
-  const hasOpeningPickup = cash.openingOwnerPickup.cashMinor !== 0 || cash.openingOwnerPickup.bankMinor !== 0
   return [
-    ...(opening ? [{ label: hasOpeningPickup ? copy.openingBeforePickup : copy.opening, amounts: opening }] : []),
+    ...(opening ? [{ label: copy.opening, amounts: opening }] : []),
     {
       label: copy.salesReceived,
       amounts: breakdown.salesReceived,

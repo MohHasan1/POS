@@ -1,10 +1,12 @@
 import type { CashBalances } from '@/lib/cash'
+import { invoiceCollectionAmount } from '@/lib/money-accounts'
 import type { CashLedger, Invoice } from '@/payload-types'
 
 import type { CashRequest } from './cash-postings'
 
 export type CashOpeningBalance = Pick<CashLedger, 'effectiveAt' | 'cashMinor' | 'bankMinor'>
-export type PaymentSource = { kind: 'salesReceived'; invoiceId: string } | { kind: 'expensesPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' }
+export type PaymentSource = { kind: 'salesReceived'; invoiceId: string; collectionAmountMinor: number }
+  | { kind: 'expensesPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' }
 type InvoiceVat = Pick<Invoice, 'totalMinor' | 'vatMinor'>
 
 const accounts = ['cashMinor', 'bankMinor'] as const
@@ -94,6 +96,13 @@ export async function cashLedgerExcludingSalesVat(
     }
     const invoiceId = receiptInvoiceId(row.source, payments)
     const invoice = invoiceId ? invoices.get(invoiceId) : undefined
+    const payment = row.source ? payments.get(row.source) : undefined
+    const alreadyExcludesVat = invoice && payment?.kind === 'salesReceived' &&
+      payment.collectionAmountMinor === invoiceCollectionAmount(invoice, true)
+    if (alreadyExcludesVat) {
+      if (opening) addBalances(current, amounts)
+      continue
+    }
     if (invoiceId && invoice) {
       let paid = paidByInvoice.get(invoiceId) ?? 0
       const net = { cashMinor: 0, bankMinor: 0 }

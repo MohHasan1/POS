@@ -1,7 +1,14 @@
-import type { CashLedger } from '@/payload-types'
+import { moneyRelationId } from '@/lib/money-accounts'
+import type { CashLedger, MoneyAccount } from '@/payload-types'
 
 import type { CashRequest } from './cash-postings'
 import type { PaymentSource } from './cash-report-ledger'
+
+export function invoicePaymentSource(account: Pick<MoneyAccount, 'invoice' | 'originalAmountMinor'> | string | null | undefined): PaymentSource | undefined {
+  if (!account || typeof account === 'string') return
+  const invoiceId = moneyRelationId(account.invoice)
+  if (invoiceId) return { kind: 'salesReceived', invoiceId, collectionAmountMinor: account.originalAmountMinor }
+}
 
 export async function getPaymentSources(payload: CashRequest['payload'], rows: CashLedger[], req?: CashRequest) {
   const keys = [...new Set(rows.flatMap(({ source }) =>
@@ -12,7 +19,8 @@ export async function getPaymentSources(payload: CashRequest['payload'], rows: C
     const [{ docs: payments }, { docs: expenses }] = await Promise.all([
       payload.find({
         collection: 'money-payments', req, depth: 1, pagination: false, select: { account: true, direction: true },
-        populate: { 'money-accounts': { invoice: true, stockPurchase: true } }, where: { id: { in: ids } },
+        populate: { 'money-accounts': { invoice: true, originalAmountMinor: true, stockPurchase: true } },
+        where: { id: { in: ids } },
       }),
       payload.find({
         collection: 'expenses', req, depth: 0, pagination: false, select: { cashPayment: true },
@@ -25,9 +33,8 @@ export async function getPaymentSources(payload: CashRequest['payload'], rows: C
         sources.set(`payment:${payment.id}`, { kind: isStockPurchase ? 'stockPurchasesPaid' : 'moneyPaidToPeople' })
         continue
       }
-      const invoice = typeof payment.account === 'string' ? undefined : payment.account?.invoice
-      const invoiceId = typeof invoice === 'string' ? invoice : invoice?.id
-      if (invoiceId) sources.set(`payment:${payment.id}`, { kind: 'salesReceived', invoiceId })
+      const source = invoicePaymentSource(payment.account)
+      if (source) sources.set(`payment:${payment.id}`, source)
     }
     for (const expense of expenses) {
       if (typeof expense.cashPayment === 'string') sources.set(`payment:${expense.cashPayment}`, { kind: 'expensesPaid' })

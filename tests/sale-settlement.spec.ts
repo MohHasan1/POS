@@ -13,6 +13,7 @@ import {
   createMoneyPerson,
   getInvoicePaymentSummaries,
   summarizeMoneyLedger,
+  updateMoneyAccount,
 } from '@/services/money'
 import { createProduct } from '@/services/products'
 import { updateShopSettings } from '@/services/settings'
@@ -140,6 +141,68 @@ describe('invoice settlement tracking', () => {
     const paidSummary = (await getInvoicePaymentSummaries([created.invoice])).get(created.invoice.id)!
     assert.equal(paidSummary.status, 'paid')
     assert.equal(paidSummary.remainingMinor, 0)
+    await assert.rejects(updateMoneyAccount(created.account!.id, {
+      excludeInvoiceVat: true, kind: 'unpaidInvoice', personId: person.id, recordDate: todayDateInput(MARKET_PROFILES.SA),
+    }), /less than money already paid/)
+  })
+
+  it('collects the subtotal on linked invoices with VAT excluded from the balance', async () => {
+    const market = MARKET_PROFILES.SA
+    const today = todayDateInput(market)
+    const person = await createMoneyPerson({ name: 'Subtotal collection customer' })
+    personIds.push(person.id)
+    const product = await createProduct({
+      nameEnglish: 'VAT collection fixture', priceIncludesVat: true, priceMinor: 11_500, unitCostMinor: 2_000, vatCategory: 'standard',
+    })
+    productIds.push(product.id)
+    const input = {
+      idempotencyKey: randomUUID(), invoiceType: 'simplified' as const,
+      items: [{ productId: product.id, quantityMilliunits: 1_000, unitPriceMinor: 11_500 }],
+    }
+    const settlement = {
+      accountIdempotencyKey: randomUUID(), excludeInvoiceVat: true, personId: person.id,
+      initialPayment: { amountMinor: 2_500, idempotencyKey: randomUUID(), paymentMethod: 'cash' as const },
+    }
+    await assert.rejects(finalizeInvoiceWithSettlement(input, {}, {
+      ...settlement, initialPayment: { ...settlement.initialPayment, amountMinor: 10_000 },
+    }), /less than the amount to collect/)
+    const { invoice, account, initialPayment } = await finalizeInvoiceWithSettlement(input, {}, settlement)
+    assert(account && initialPayment)
+    invoiceIds.push(invoice.id)
+    accountIds.push(account.id)
+    paymentIds.push(initialPayment.id)
+    assert.equal(invoice.totalMinor, 11_500)
+    assert.equal(invoice.vatMinor, 1_500)
+    assert.equal(account.originalAmountMinor, 10_000)
+
+    const edit = { kind: 'unpaidInvoice' as const, personId: person.id, recordDate: today }
+    const remaining = async () => (await getInvoicePaymentSummaries([invoice])).get(invoice.id)?.remainingMinor
+    assert.equal(await remaining(), 7_500)
+    await updateMoneyAccount(account.id, { ...edit, excludeInvoiceVat: false })
+    assert.equal(await remaining(), 9_000)
+    const subtotalAccount = await updateMoneyAccount(account.id, { ...edit, excludeInvoiceVat: true })
+    await updateMoneyAccount(account.id, { ...edit, note: 'Collection note' })
+    assert.equal(await remaining(), 7_500)
+
+    const report = buildBusinessReport({
+      commissionOverrides: [], costOverrides: [], employees: [], expenses: [], invoices: [invoice],
+      moneyAccounts: [subtotalAccount], moneyPayments: [initialPayment], payrollEntries: [], products: [product],
+    }, { period: 'all' }, market, 'ar', new Date())
+    assert.equal(report.summary.grossSalesMinor, 11_500)
+    assert.equal(report.summary.vatMinor, 1_500)
+    assert.equal(report.summary.netSalesMinor, 10_000)
+    assert.equal(report.summary.grossProfitMinor, 8_000)
+    assert.equal(report.summary.owedToUsMinor, 7_500)
+
+    const payment = {
+      accountId: account.id, idempotencyKey: randomUUID(), paymentDate: today, paymentMethod: 'cash' as const,
+    }
+    await assert.rejects(createMoneyPayment({ ...payment, amountMinor: 7_501 }), /greater than the remaining amount/)
+    paymentIds.push((await createMoneyPayment({ ...payment, amountMinor: 7_500 })).id)
+    const paid = (await getInvoicePaymentSummaries([invoice])).get(invoice.id)
+    assert.equal(paid?.paidMinor, 10_000)
+    assert.equal(paid?.status, 'paid')
+    assert.equal(paid?.remainingMinor, 0)
   })
 
   it('rolls back the invoice when its required person is inactive', async () => {

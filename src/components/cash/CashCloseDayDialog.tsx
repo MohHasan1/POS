@@ -19,13 +19,14 @@ import { CashForTomorrowField } from './CashForTomorrowField'
 
 const emptyAccount = { counted: '', withdrawal: '' }
 
-export function CashCloseDayDialog({ businessDate, balances, closing, dictionary, market, money, onClose, onSaved }: {
+export function CashCloseDayDialog({ businessDate, balances, closing, dictionary, market, money, pastDayLabel, onClose, onSaved }: {
   businessDate: string
   balances: CashBalances
   closing: CashClosing | null
   dictionary: Dictionary
   market: MarketProfile
   money: (amount: number) => string
+  pastDayLabel?: string
   onClose: () => void
   onSaved: () => void
 }) {
@@ -50,7 +51,7 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
   const bankPickupMinor = bank.withdrawal.trim() ? decimalToMinor(bank.withdrawal, market) : 0
   const editOriginal = Boolean(closing?.review?.requestId)
   const carryAmount = cashForTomorrow.trim() ? decimalToMinor(cashForTomorrow, market)
-    : closing && closing.nextDayCashMinor == null ? undefined : 0
+    : (closing || pastDayLabel) && closing?.nextDayCashMinor == null ? undefined : 0
   const nextDayCashMinor = editOriginal ? undefined : carryAmount
   const remainingCash = actualCashMinor === null || ownerPickupMinor === null ? 0 : Math.max(0, actualCashMinor - ownerPickupMinor)
   const hasDifference = (actualCashMinor !== null && actualCashMinor !== expected.cashMinor) ||
@@ -89,7 +90,7 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
       <DialogContent showCloseButton={false} className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{editOriginal ? copy.editOriginalClosing : closing ? copy.editClosing : copy.closeDay}</DialogTitle>
-          <DialogDescription>{copy.closeDayHelp}</DialogDescription>
+          <DialogDescription>{pastDayLabel ? copy.closePastDayHelp.replace('{date}', pastDayLabel) : copy.closeDayHelp}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" aria-busy={loading}>
           <fieldset disabled={loading} className="space-y-4">

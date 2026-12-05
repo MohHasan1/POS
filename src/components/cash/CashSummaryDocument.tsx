@@ -110,12 +110,12 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
           <h2 className="mb-2 text-base font-bold">{copy.dailyClosing}</h2>
           {closingReview || closing.review?.confirmedAt ? (
             <>
-              <p className="mb-2 text-xs text-muted-foreground">{copy.closedAt.replace('{date}', date(closing.closedAt))}</p>
+              <p className="mb-2 text-xs text-muted-foreground">{copy.closingSavedAt.replace('{date}', date(closing.createdAt))}</p>
               <CashClosingReviewDetails closing={closing} pending={closingReview} dictionary={dictionary} date={date} money={money} />
             </>
           ) : (
             <>
-              <ProfessionalReportMetrics title={copy.closedAt.replace('{date}', date(closing.closedAt))}
+              <ProfessionalReportMetrics title={copy.closingSavedAt.replace('{date}', date(closing.createdAt))}
                 items={metricValues(cashClosingFigures(closing, copy))} />
               {bankClosing.length > 0 && <ProfessionalReportMetrics title={dictionary.payrollBank} items={metricValues(bankClosing)} />}
               {closing.note && <p className="mt-2 text-xs wrap-anywhere text-muted-foreground">{closing.note}</p>}

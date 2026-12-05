@@ -16,6 +16,7 @@ import {
   getMoneyDashboard,
   updateMoneyAccount,
   updateMoneyPerson,
+  updateReceivedMoneyPaymentAmount,
   voidMoneyPayment,
 } from '@/services/money'
 import { finalizeInvoice } from '@/services/invoices'
@@ -162,6 +163,61 @@ describe('money owed management', () => {
     assert.equal((await payload.findByID({ collection: 'receipt-vouchers', id: voucherId! })).status, 'voided')
     view = (await getMoneyDashboard('owedToUs')).accounts.find(({ account: item }) => item.id === account.id)!
     assert.equal(view.remainingMinor, 7_000)
+  })
+
+  it('corrects a received payment and replaces its receipt voucher once', async () => {
+    const person = await createMoneyPerson({ name: 'Payment correction customer' })
+    personIds.push(person.id)
+    const today = todayDateInput(MARKET_PROFILES.SA)
+    const account = await createMoneyAccount({
+      direction: 'owedToUs', idempotencyKey: randomUUID(), kind: 'other', recordDate: today,
+      personId: person.id, originalAmountMinor: 10_000,
+    })
+    accountIds.push(account.id)
+    const original = await createMoneyPayment({
+      accountId: account.id, amountMinor: 6_000, createReceiptVoucher: true,
+      idempotencyKey: randomUUID(), paymentDate: today, paymentMethod: 'cash',
+    })
+    paymentIds.push(original.id)
+    const originalVoucherId = moneyRelationId(original.receiptVoucher)
+    assert(originalVoucherId)
+    voucherIds.push(originalVoucherId)
+    const payload = await getPayload({ config })
+    const source = `payment:${original.id}`
+    const { docs: [initialEntry] } = await payload.find({
+      collection: 'cash-ledger', where: { activeSource: { equals: source } },
+    })
+    assert(initialEntry)
+    const input = { paymentId: original.id, expectedAmountMinor: 6_000, amountMinor: 5_500 }
+    await assert.rejects(updateReceivedMoneyPaymentAmount({ ...input, amountMinor: 10_001 }), /within the balance/)
+    assert.equal((await payload.findByID({ collection: 'receipt-vouchers', id: originalVoucherId })).status, 'issued')
+
+    const { payment } = await updateReceivedMoneyPaymentAmount(input)
+    const newVoucherId = moneyRelationId(payment.receiptVoucher)
+    assert(newVoucherId)
+    voucherIds.push(newVoucherId)
+    assert.notEqual(newVoucherId, originalVoucherId)
+    assert.equal(payment.id, original.id)
+    assert.equal(payment.paymentDate, original.paymentDate)
+    assert.equal(payment.amountMinor, 5_500)
+    assert.equal(moneyRelationId((await updateReceivedMoneyPaymentAmount(input)).payment.receiptVoucher), newVoucherId)
+    await assert.rejects(updateReceivedMoneyPaymentAmount({ ...input, amountMinor: 5_000 }), /payment changed/i)
+
+    const originalVoucher = await payload.findByID({ collection: 'receipt-vouchers', id: originalVoucherId })
+    const replacement = await payload.findByID({ collection: 'receipt-vouchers', id: newVoucherId })
+    assert.equal(originalVoucher.status, 'voided')
+    assert.equal(originalVoucher.amountMinor, 6_000)
+    assert.equal(replacement.status, 'issued')
+    assert.equal(replacement.amountMinor, 5_500)
+    assert.notEqual(replacement.voucherNumber, originalVoucher.voucherNumber)
+
+    const { docs: entries } = await payload.find({ collection: 'cash-ledger', where: { source: { equals: source } } })
+    assert.equal(entries.length, 3)
+    assert(entries.every(({ effectiveAt }) => effectiveAt === initialEntry.effectiveAt))
+    assert.equal(entries.reduce((total, entry) => total + entry.cashMinor, 0), 5_500)
+    const view = (await getMoneyDashboard('owedToUs')).accounts.find(({ account: item }) => item.id === account.id)
+    assert.equal(view?.paidMinor, 5_500)
+    assert.equal(view?.remainingMinor, 4_500)
   })
 
   it('locks invoice amounts and stores supplier products as references only', async () => {
