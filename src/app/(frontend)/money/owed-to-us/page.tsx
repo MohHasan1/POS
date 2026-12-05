@@ -17,5 +17,5 @@ export default async function OwedToUsPage({ searchParams }: { searchParams: Pro
     getAvailableMoneyInvoices(),
   ])
   const initialInvoiceId = invoices.some(({ id }) => id === params.invoice) ? params.invoice : undefined
-  return <div className="mx-auto max-w-7xl"><MoneyPageClient dashboard={dashboard} dictionary={dictionary} direction="owedToUs" initialInvoiceId={initialInvoiceId} initialSearch={params.record} invoices={invoices} locale={locale} products={[]} today={todayDateInput(dashboard.market)} /></div>
+  return <div className="mx-auto max-w-7xl"><MoneyPageClient key={params.record ?? initialInvoiceId} dashboard={dashboard} dictionary={dictionary} direction="owedToUs" initialInvoiceId={initialInvoiceId} initialSearch={params.record} invoices={invoices} locale={locale} products={[]} today={todayDateInput(dashboard.market)} /></div>
 }

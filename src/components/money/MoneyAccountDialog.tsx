@@ -77,14 +77,21 @@ export function MoneyAccountDialog({
   const [newPersonPhone, setNewPersonPhone] = useState('')
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
-  const selectedPerson = people.find(({ id }) => id === personId)
   const selectedInvoice = kind === 'unpaidInvoice' ? invoices.find(({ id }) => id === invoiceId) : undefined
+  const voidedAccount = selectedInvoice && accounts.find(({ account }) =>
+    account.status === 'voided' && moneyRelationId(account.invoice) === selectedInvoice.id,
+  )?.account
+  const previousPerson = people.find(({ id, active }) => active && id === moneyRelationId(voidedAccount?.person))
+  const selectedPersonId = personId || previousPerson?.id || ''
+  const selectedPerson = people.find(({ id }) => id === selectedPersonId)
   const invoiceLocked = Boolean(existing?.invoice)
   const linkedInvoice = typeof existing?.invoice === 'object' ? existing.invoice : selectedInvoice
   const canChooseInvoiceVat = Boolean(linkedInvoice && linkedInvoice.vatMinor > 0)
-  const savedWithoutVat = Boolean(existing && linkedInvoice && existing.originalAmountMinor === invoiceCollectionAmount(linkedInvoice, true))
+  const savedAccount = existing ?? voidedAccount
+  const savedWithoutVat = Boolean(savedAccount && linkedInvoice && savedAccount.originalAmountMinor === invoiceCollectionAmount(linkedInvoice, true))
+  const collectWithoutVat = excludeInvoiceVat ?? savedWithoutVat
   const linkedAmount = linkedInvoice && (!existing || excludeInvoiceVat !== undefined)
-    ? invoiceCollectionAmount(linkedInvoice, excludeInvoiceVat)
+    ? invoiceCollectionAmount(linkedInvoice, collectWithoutVat)
     : invoiceLocked ? existing?.originalAmountMinor : undefined
   const canAddProducts = supportsPayableProducts(direction, kind)
   const parsedProducts = canAddProducts ? productRows.map((row) => readMoneyProductRow(row, market)) : []
@@ -138,13 +145,14 @@ export function MoneyAccountDialog({
     if (!parsedProducts.every((row) => row !== null)) return setError(dictionary.moneyAmountError)
     setError('')
     startTransition(async () => {
+      const vatPreference = voidedAccount ? collectWithoutVat : excludeInvoiceVat
       const common = {
         dueDate: dueDate || undefined,
-        excludeInvoiceVat: canChooseInvoiceVat ? excludeInvoiceVat : undefined,
+        excludeInvoiceVat: canChooseInvoiceVat ? vatPreference : undefined,
         kind,
         note: note || undefined,
         originalAmountMinor,
-        personId,
+        personId: selectedPersonId,
         products: canAddProducts
           ? parsedProducts.map(({ productId, quantityMilliunits, unitPriceMinor }) => ({ productId, quantityMilliunits, unitPriceMinor }))
           : undefined,
@@ -158,6 +166,7 @@ export function MoneyAccountDialog({
             direction,
             idempotencyKey,
             invoiceId: kind === 'unpaidInvoice' ? invoiceId || undefined : undefined,
+            restoreRevision: voidedAccount?.voidedAt ?? voidedAccount?.updatedAt,
           })
       if (!result.ok) return setError(result.error)
       onClose()
@@ -183,9 +192,9 @@ export function MoneyAccountDialog({
           <div className="space-y-1.5">
             <Label htmlFor="money-person">{dictionary.person} *</Label>
             <div className="flex gap-2">
-              <Select value={personId} onValueChange={(value) => setPersonId(value || '')}>
+              <Select value={selectedPersonId} onValueChange={(value) => setPersonId(value || '')}>
                 <SelectTrigger id="money-person" className="min-w-0 flex-1"><SelectValue>{selectedPerson?.name || dictionary.selectPerson}</SelectValue></SelectTrigger>
-                <SelectContent>{people.filter(({ active, id }) => active || id === personId).map((person) => <SelectItem key={person.id} value={person.id}>{person.name}{person.phone ? ` · ${person.phone}` : ''}</SelectItem>)}</SelectContent>
+                <SelectContent>{people.filter(({ active, id }) => active || id === selectedPersonId).map((person) => <SelectItem key={person.id} value={person.id}>{person.name}{person.phone ? ` · ${person.phone}` : ''}</SelectItem>)}</SelectContent>
               </Select>
               <Button type="button" variant="outline" size="icon" title={dictionary.createPerson} onClick={() => setQuickPerson((value) => !value)}><UserPlus /></Button>
             </div>
@@ -210,7 +219,7 @@ export function MoneyAccountDialog({
             </div>
           )}
           {canChooseInvoiceVat && (
-            <InvoiceVatCollectionField checked={!(excludeInvoiceVat ?? savedWithoutVat)} dictionary={dictionary}
+            <InvoiceVatCollectionField checked={!collectWithoutVat} dictionary={dictionary}
               onChange={(includeVat) => setExcludeInvoiceVat(!includeVat)} />
           )}
           <div className="space-y-1.5"><Label htmlFor="money-record-date">{dictionary.moneyRecordDate} *</Label><Input id="money-record-date" type="date" required max={today} disabled={Boolean(selectedInvoice || existing?.invoice)} value={shownDate} onChange={(event) => setRecordDate(event.target.value)} /></div>
@@ -233,7 +242,12 @@ export function MoneyAccountDialog({
           )}
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="money-note">{dictionary.note}</Label><Textarea id="money-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></div>
           {error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive sm:col-span-2" role="alert">{error}</p>}
-          <DialogFooter className="sm:col-span-2"><Button type="button" variant="cancel" onClick={onClose}>{dictionary.cancel}</Button><Button type="submit" variant="success" disabled={pending || !personId || (kind === 'unpaidInvoice' && !existing && !invoiceId)}>{pending ? dictionary.saving : dictionary.save}</Button></DialogFooter>
+          <DialogFooter className="sm:col-span-2">
+            <Button type="button" variant="cancel" onClick={onClose}>{dictionary.cancel}</Button>
+            <Button type="submit" variant="success" disabled={pending || !selectedPersonId || (kind === 'unpaidInvoice' && !existing && !selectedInvoice)}>
+              {pending ? dictionary.saving : voidedAccount ? dictionary.restoreInvoiceBalance : dictionary.save}
+            </Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

@@ -27,7 +27,7 @@ import { cashPaymentTime } from '@/services/cash-postings'
 import { classifyCashSales, confirmBankReceipt, correctSalePaymentMethod, getCashSaleReview, getInvoiceSaleReceipt } from '@/services/cash-sale-review'
 import { createEmployee } from '@/services/employees'
 import { createExpenseCategory, createVariableExpense, updateExpense, voidExpense } from '@/services/expenses'
-import { createMoneyAccount, createMoneyPayment, createMoneyPerson, updateMoneyAccount, voidMoneyAccount, voidMoneyPayment } from '@/services/money'
+import { createMoneyAccount, createMoneyPayment, createMoneyPerson, getInvoicePaymentSummaries, updateMoneyAccount, voidMoneyAccount, voidMoneyPayment } from '@/services/money'
 import { createPayrollPayout, updatePayrollEntry } from '@/services/payroll'
 import { createProduct } from '@/services/products'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
@@ -340,8 +340,10 @@ describe('cash tracking with real source records', () => {
       idempotencyKey: randomUUID(), personId: person.id, recordDate: today,
     }))
     await balance(11_739, 28_261)
+    assert.equal((await getInvoicePaymentSummaries([paid])).get(paid.id)?.status, 'unpaid')
     await voidMoneyAccount(debt.id, 'The sale was paid')
     await balance(21_739, 28_261)
+    assert.equal((await getInvoicePaymentSummaries([paid])).get(paid.id)?.status, 'paid')
 
     const category = keep('expense-categories', await createExpenseCategory('Cash test expenses'))
     const bill = {
@@ -564,6 +566,7 @@ describe('cash tracking with real source records', () => {
     const issuedInvoice = await db.findByID({ collection: 'invoices', id: invoice.id, depth: 0 })
 
     assert.equal(await getInvoiceSaleReceipt(invoice.id), null)
+    assert.equal((await getInvoicePaymentSummaries([invoice])).get(invoice.id)?.status, 'unpaid')
     await assert.rejects(correctSalePaymentMethod({
       invoiceId: invoice.id, receiptId: randomUUID(), account: 'cash',
     }), /no recorded Cash or Bank receipt/)
@@ -572,6 +575,7 @@ describe('cash tracking with real source records', () => {
     assert(original)
     assert.equal(original.account, 'bank')
     assert.equal(original.amountMinor, 4)
+    assert.equal((await getInvoicePaymentSummaries([invoice])).get(invoice.id)?.status, 'paid')
 
     assert.deepEqual(await closeCashDay({
       requestId: randomUUID(), businessDate: today, expectedCashMinor: 300, actualCashMinor: 303, ownerPickupMinor: 0,

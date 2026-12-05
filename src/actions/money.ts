@@ -11,6 +11,7 @@ import {
   createMoneyAccount,
   createMoneyPayment,
   createMoneyPerson,
+  restoreInvoiceMoneyAccount,
   updateMoneyAccount,
   updateMoneyPerson,
   updateReceivedMoneyPaymentAmount,
@@ -97,7 +98,9 @@ function revalidateMoney(invoiceId?: string) {
   revalidatePath('/reports/cash')
   revalidatePath('/reports/print')
   revalidatePath('/')
+  revalidatePath('/invoices')
   if (invoiceId) revalidatePath(`/invoices/${invoiceId}`)
+  else revalidatePath('/invoices/[id]', 'page')
 }
 
 export async function createMoneyPersonAction(input: {
@@ -143,13 +146,16 @@ export async function updateMoneyPersonAction(
 }
 
 export async function createMoneyAccountAction(
-  input: MoneyAccountInput,
+  input: MoneyAccountInput & { restoreRevision?: string },
 ): Promise<ActionResult<{ id: string }>> {
   await requirePosAccess()
-  const parsed = accountSchema.safeParse(input)
+  const parsed = accountSchema.extend({ restoreRevision: z.iso.datetime().optional() }).safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
   try {
-    const account = await createMoneyAccount(parsed.data)
+    const { restoreRevision, ...data } = parsed.data
+    const account = restoreRevision
+      ? await restoreInvoiceMoneyAccount(data, restoreRevision)
+      : await createMoneyAccount(data)
     revalidateMoney(typeof account.invoice === 'string' ? account.invoice : account.invoice?.id)
     return { ok: true, data: { id: account.id } }
   } catch (error) {

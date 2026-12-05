@@ -1,13 +1,36 @@
 import { toMarketDateInput } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import type { MoneyAccountView, MoneyDerivedStatus, MoneyDirection, MoneyKind, MoneyPersonBalance, MoneySummary } from '@/lib/money-types'
-import type { Invoice, MoneyPerson } from '@/payload-types'
+import type { InvoicePaymentSummary, MoneyAccountView, MoneyDerivedStatus, MoneyDirection, MoneyKind, MoneyPersonBalance, MoneySummary } from '@/lib/money-types'
+import type { Invoice, MoneyAccount, MoneyPerson } from '@/payload-types'
 
 export type InvoiceCollectionTotals = Pick<Invoice, 'totalMinor' | 'vatMinor'>
 
 export function invoiceCollectionAmount({ totalMinor, vatMinor }: InvoiceCollectionTotals, excludeInvoiceVat = false) {
   return excludeInvoiceVat ? totalMinor - vatMinor : totalMinor
+}
+
+export function summarizeInvoicePayment(
+  invoice: Pick<Invoice, 'totalMinor' | 'bankPending'>,
+  account?: Pick<MoneyAccount, 'status' | 'originalAmountMinor' | 'personSnapshot'> | null,
+  accountPaidMinor = 0,
+  hasSaleReceipt = false,
+): InvoicePaymentSummary {
+  if (account?.status === 'confirmed') {
+    const paidMinor = Math.min(account.originalAmountMinor, accountPaidMinor)
+    const remainingMinor = account.originalAmountMinor - paidMinor
+    return {
+      paidMinor,
+      personName: account.personSnapshot.name,
+      remainingMinor,
+      status: remainingMinor === 0 ? 'paid' : paidMinor > 0 ? 'partial' : 'unpaid',
+    }
+  }
+  // A void can restore a receipt posted before the invoice was linked to Money.
+  if (!hasSaleReceipt && (account || invoice.bankPending)) {
+    return { paidMinor: 0, remainingMinor: account?.originalAmountMinor ?? invoice.totalMinor, status: 'unpaid' }
+  }
+  return { paidMinor: invoice.totalMinor, remainingMinor: 0, status: 'paid' }
 }
 
 export const moneyKinds = {
@@ -21,6 +44,12 @@ export function moneyKindLabel(kind: MoneyKind, dictionary: Dictionary) {
 
 export function supportsPayableProducts(direction: MoneyDirection, kind: MoneyKind) {
   return direction === 'weOwe' && (kind === 'supplierCredit' || kind === 'pastTransaction')
+}
+
+export type MoneyRecordTab = Exclude<MoneyDerivedStatus, 'overdue'>
+
+export function moneyRecordTab(status: MoneyDerivedStatus): MoneyRecordTab {
+  return status === 'overdue' ? 'open' : status
 }
 
 export function moneyRelationId(value: { id: string } | null | string | undefined) {

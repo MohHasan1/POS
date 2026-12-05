@@ -4,7 +4,7 @@ import { getPayload, type PayloadRequest } from 'payload'
 
 import { dateInputToISOString, getPeriodBounds, todayDateInput, toMarketDateInput } from '@/lib/calendar'
 import { getDocumentMarket } from '@/lib/market'
-import { invoiceCollectionAmount, moneyKinds, moneyRelationId as relationshipId, summarizeMoneyAccounts, supportsPayableProducts } from '@/lib/money-accounts'
+import { invoiceCollectionAmount, moneyKinds, moneyRelationId as relationshipId, summarizeInvoicePayment, summarizeMoneyAccounts, supportsPayableProducts } from '@/lib/money-accounts'
 import type {
   MoneyAccountInput,
   MoneyAccountUpdateInput,
@@ -201,14 +201,7 @@ async function createAccountData(input: MoneyAccountInput, req?: Partial<Payload
     if (input.direction !== 'owedToUs' || input.kind !== 'unpaidInvoice') {
       throw new Error('Only an unpaid-invoice record can link an invoice.')
     }
-    const invoice = await payload.findByID({ collection: 'invoices', id: input.invoiceId, req })
-    const duplicate = await payload.find({
-      collection: 'money-accounts',
-      limit: 1,
-      req,
-      where: { invoice: { equals: invoice.id } },
-    })
-    if (duplicate.totalDocs) throw new Error('This invoice is already being tracked.')
+    const invoice = await payload.findByID({ collection: 'invoices', id: input.invoiceId, req, depth: 0 })
     invoiceId = invoice.id
     originalAmountMinor = invoiceCollectionAmount(invoice, input.excludeInvoiceVat)
     recordDate = toMarketDateInput(invoice.issuedAt, profile)
@@ -249,6 +242,15 @@ function uniqueError(error: unknown) {
   return /duplicate|unique|constraint/i.test(error instanceof Error ? error.message : String(error))
 }
 
+async function findInvoiceMoneyAccount(invoiceId: string, req?: Partial<PayloadRequest>) {
+  const payload = req?.payload ?? await getPayload({ config })
+  const { docs: [account] } = await payload.find({
+    collection: 'money-accounts', depth: 0, limit: 1, req,
+    where: { invoice: { equals: invoiceId } },
+  })
+  return account
+}
+
 export async function createMoneyAccount(
   input: MoneyAccountInput,
   req?: Partial<PayloadRequest>,
@@ -258,6 +260,9 @@ export async function createMoneyAccount(
   const payload = await getPayload({ config })
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
+      if (input.invoiceId && (await findInvoiceMoneyAccount(input.invoiceId, req))) {
+        throw new Error('This invoice is already being tracked.')
+      }
       return await payload.create({
         collection: 'money-accounts',
         data: {
@@ -273,6 +278,30 @@ export async function createMoneyAccount(
     }
   }
   throw new Error('Unable to create a unique record number.')
+}
+
+export async function restoreInvoiceMoneyAccount(input: MoneyAccountInput, revision: string): Promise<MoneyAccount> {
+  if (!input.invoiceId || input.direction !== 'owedToUs' || input.kind !== 'unpaidInvoice') {
+    throw new Error('Choose an invoice with a voided balance to restore.')
+  }
+  const invoiceId = input.invoiceId
+  return cashTransaction(async (req) => {
+    const account = await findInvoiceMoneyAccount(invoiceId, req)
+    const voidedAt = account?.voidedAt ?? (account?.status === 'voided' ? account.updatedAt : undefined)
+    if (!account || voidedAt !== revision) {
+      throw new Error('This balance has changed. Refresh Money to Receive and try again.')
+    }
+    // Each void event can be restored once. Keep the original creation key for sale retries.
+    if (account.status === 'confirmed') return account
+    if ((await confirmedPayments(account.id, req)).length) {
+      throw new Error('Void the record payments before restoring this balance.')
+    }
+    const data = await createAccountData(input, req)
+    return req.payload.update({
+      collection: 'money-accounts', id: account.id, req,
+      data: { ...data, idempotencyKey: account.idempotencyKey, voidedAt },
+    })
+  })
 }
 
 async function confirmedPayments(accountId: string, req?: Partial<PayloadRequest>) {
@@ -664,15 +693,17 @@ export async function getAvailableMoneyInvoices(): Promise<MoneyInvoiceOption[]>
     payload.find({ collection: 'invoices', pagination: false, sort: '-issuedAt' }),
     payload.find({
       collection: 'money-accounts',
+      depth: 0,
       pagination: false,
-      where: { invoice: { exists: true } },
+      select: { invoice: true },
+      where: { invoice: { exists: true }, status: { equals: 'confirmed' } },
     }),
   ])
   const used = new Set(accounts.docs.map(({ invoice }) => relationshipId(invoice)).filter(Boolean))
   return invoices.docs
     .filter(({ id }) => !used.has(id))
     .map((invoice) => ({
-      customerName: invoice.serviceBoardDetails?.customerName || invoice.buyer?.name || undefined,
+      customerName: invoice.customerSnapshotName || invoice.serviceBoardDetails?.customerName || invoice.buyer?.name || undefined,
       id: invoice.id,
       invoiceNumber: invoice.invoiceNumber,
       issuedAt: invoice.issuedAt,
@@ -701,58 +732,44 @@ export async function getInvoiceMoneyAccount(invoiceId: string): Promise<MoneyAc
 }
 
 export async function getInvoicePaymentSummaries(
-  invoices: Pick<Invoice, 'id' | 'totalMinor'>[],
+  invoices: Pick<Invoice, 'id' | 'totalMinor' | 'bankPending'>[],
 ): Promise<Map<string, InvoicePaymentSummary>> {
-  const summaries = new Map<string, InvoicePaymentSummary>(
-    invoices.map((invoice) => [invoice.id, {
-      paidMinor: invoice.totalMinor,
-      remainingMinor: 0,
-      status: 'paid' as const,
-    }]),
-  )
-  if (!invoices.length) return summaries
+  if (!invoices.length) return new Map()
   const payload = await getPayload({ config })
-  const accounts = await payload.find({
+  const { docs: accounts } = await payload.find({
     collection: 'money-accounts',
     depth: 0,
     pagination: false,
-    where: {
-      and: [
-        { invoice: { in: invoices.map(({ id }) => id) } },
-        { status: { equals: 'confirmed' } },
-      ],
-    },
+    select: { invoice: true, originalAmountMinor: true, personSnapshot: true, status: true },
+    where: { invoice: { in: invoices.map(({ id }) => id) } },
   })
-  if (!accounts.docs.length) return summaries
-  const payments = await payload.find({
-    collection: 'money-payments',
-    depth: 0,
-    pagination: false,
-    where: {
-      and: [
-        { account: { in: accounts.docs.map(({ id }) => id) } },
-        { status: { equals: 'confirmed' } },
-      ],
-    },
-  })
+  const accountsByInvoice = new Map(accounts.map((account) => [relationshipId(account.invoice), account]))
+  const activeAccounts = accounts.filter(({ status }) => status === 'confirmed').map(({ id }) => id)
+  const receiptSources = invoices
+    .filter(({ id, bankPending }) => bankPending || accountsByInvoice.get(id)?.status === 'voided')
+    .map(({ id }) => `sale:${id}`)
+  const [payments, receipts] = await Promise.all([
+    activeAccounts.length ? payload.find({
+      collection: 'money-payments', depth: 0, pagination: false,
+      select: { account: true, amountMinor: true },
+      where: { account: { in: activeAccounts }, status: { equals: 'confirmed' } },
+    }) : { docs: [] },
+    receiptSources.length ? payload.find({
+      collection: 'cash-ledger', depth: 0, pagination: false, select: { activeSource: true },
+      where: { activeSource: { in: receiptSources }, kind: { equals: 'sale' } },
+    }) : { docs: [] },
+  ])
   const paidByAccount = new Map<string, number>()
   for (const payment of payments.docs) {
     const accountId = relationshipId(payment.account)
     if (accountId) paidByAccount.set(accountId, (paidByAccount.get(accountId) || 0) + payment.amountMinor)
   }
-  for (const account of accounts.docs) {
-    const invoiceId = relationshipId(account.invoice)
-    if (!invoiceId) continue
-    const paidMinor = Math.min(account.originalAmountMinor, paidByAccount.get(account.id) || 0)
-    const remainingMinor = Math.max(0, account.originalAmountMinor - paidMinor)
-    summaries.set(invoiceId, {
-      paidMinor,
-      personName: account.personSnapshot.name,
-      remainingMinor,
-      status: remainingMinor === 0 ? 'paid' : paidMinor > 0 ? 'partial' : 'unpaid',
-    })
-  }
-  return summaries
+  const receiptKeys = new Set(receipts.docs.map(({ activeSource }) => activeSource))
+  return new Map(invoices.map((invoice) => {
+    const account = accountsByInvoice.get(invoice.id)
+    const paidMinor = account ? paidByAccount.get(account.id) : undefined
+    return [invoice.id, summarizeInvoicePayment(invoice, account, paidMinor, receiptKeys.has(`sale:${invoice.id}`))]
+  }))
 }
 
 type MoneyLedgerRange = { start?: string; end?: string }

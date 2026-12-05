@@ -16,6 +16,7 @@ import { getDictionary } from '@/lib/localization'
 import { readPosAccess, requirePosAccess } from '@/lib/require-pos-access'
 import { getDocumentMarket, marketLocale } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
+import { summarizeInvoicePayment } from '@/lib/money-accounts'
 import { cn } from '@/lib/utils'
 import { getInvoiceSaleReceipt } from '@/services/cash-sale-review'
 import { getInvoice } from '@/services/invoices'
@@ -59,13 +60,9 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
       <StandardInvoiceTemplate invoice={invoice} qrDataURL={qrDataURL} />
     )
   const invoiceMarket = getDocumentMarket(invoice)
-  const paymentStatus = moneyAccount
-    ? moneyAccount.remainingMinor === 0
-      ? 'paid'
-      : moneyAccount.paidMinor > 0
-        ? 'partial'
-        : 'unpaid'
-    : 'paid'
+  const { status: paymentStatus, paidMinor, remainingMinor } = summarizeInvoicePayment(
+    invoice, moneyAccount?.account, moneyAccount?.paidMinor, Boolean(saleReceipt),
+  )
   const paymentStatusLabel = paymentStatus === 'partial'
     ? dictionary.paymentStatusPartial
     : paymentStatus === 'unpaid'
@@ -110,16 +107,33 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
         <div className="flex items-center justify-between gap-3"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{dictionary.paymentStatus}</p><Badge variant={paymentStatus === 'unpaid' ? 'destructive' : 'secondary'} className={paymentStatus === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}>{paymentStatusLabel}</Badge></div>
         {moneyAccount ? (
           <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm"><span className="text-muted-foreground">{dictionary.person}</span><span className="font-medium">{moneyAccount.account.personSnapshot.name}</span><span className="text-muted-foreground">{dictionary.amountPaid}</span><span className="font-medium tabular-nums">{formatMoney(moneyAccount.paidMinor, invoiceMarket, marketLocale(invoiceMarket, locale))}</span><span className="text-muted-foreground">{dictionary.amountRemaining}</span><span className="font-semibold tabular-nums">{formatMoney(moneyAccount.remainingMinor, invoiceMarket, marketLocale(invoiceMarket, locale))}</span></div>
-            <Link
-              href={`/money/owed-to-us?record=${encodeURIComponent(moneyAccount.account.recordNumber)}`}
-              className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-            >
-              {dictionary.viewMoneyRecord}
-            </Link>
+            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
+              <span className="text-muted-foreground">{dictionary.person}</span>
+              <span className="font-medium">{moneyAccount.account.personSnapshot.name}</span>
+              <span className="text-muted-foreground">{dictionary.amountPaid}</span>
+              <span className="font-medium tabular-nums">{formatMoney(paidMinor, invoiceMarket, marketLocale(invoiceMarket, locale))}</span>
+              <span className="text-muted-foreground">{dictionary.amountRemaining}</span>
+              <span className="font-semibold tabular-nums">{formatMoney(remainingMinor, invoiceMarket, marketLocale(invoiceMarket, locale))}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Link
+                href={`/money/owed-to-us?record=${encodeURIComponent(moneyAccount.account.recordNumber)}`}
+                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
+              >
+                {dictionary.viewMoneyRecord}
+              </Link>
+              {moneyAccount.derivedStatus === 'voided' && (
+                <>
+                  <Badge variant="outline">{dictionary.voided}</Badge>
+                  <Link href={`/money/owed-to-us?invoice=${invoice.id}`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
+                    {dictionary.restoreInvoiceBalance}
+                  </Link>
+                </>
+              )}
+            </div>
           </div>
         ) : (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{dictionary.invoiceOwedBalance}: {formatMoney(0, invoiceMarket, marketLocale(invoiceMarket, locale))}</p><Link href={`/money/owed-to-us?invoice=${invoice.id}`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>{dictionary.trackAsOwed}</Link></div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{dictionary.invoiceOwedBalance}: {formatMoney(remainingMinor, invoiceMarket, marketLocale(invoiceMarket, locale))}</p><Link href={`/money/owed-to-us?invoice=${invoice.id}`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>{dictionary.trackAsOwed}</Link></div>
         )}
         {saleReceipt && (
           <InvoicePaymentMethod key={saleReceipt.id} invoiceId={invoice.id} receipt={saleReceipt}

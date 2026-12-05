@@ -11,9 +11,12 @@ import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import {
   createMoneyPayment,
   createMoneyPerson,
+  getAvailableMoneyInvoices,
   getInvoicePaymentSummaries,
+  restoreInvoiceMoneyAccount,
   summarizeMoneyLedger,
   updateMoneyAccount,
+  voidMoneyAccount,
 } from '@/services/money'
 import { createProduct } from '@/services/products'
 import { updateShopSettings } from '@/services/settings'
@@ -203,6 +206,49 @@ describe('invoice settlement tracking', () => {
     assert.equal(paid?.paidMinor, 10_000)
     assert.equal(paid?.status, 'paid')
     assert.equal(paid?.remainingMinor, 0)
+  })
+
+  it('lets a voided invoice return to the picker and restores its balance without VAT', async () => {
+    const person = await createMoneyPerson({ name: 'Voided balance fixture' })
+    personIds.push(person.id)
+    const product = await createProduct({
+      nameEnglish: 'Unpaid service fixture', priceIncludesVat: true, priceMinor: 11_500, vatCategory: 'standard',
+    })
+    productIds.push(product.id)
+    const { invoice, account } = await finalizeInvoiceWithSettlement({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, quantityMilliunits: 1_000, unitPriceMinor: 11_500 }],
+    }, {}, { accountIdempotencyKey: randomUUID(), personId: person.id })
+    assert(account)
+    invoiceIds.push(invoice.id)
+    accountIds.push(account.id)
+
+    const inPicker = async () => (await getAvailableMoneyInvoices()).some(({ id }) => id === invoice.id)
+    assert.equal(await inPicker(), false)
+    const voided = await voidMoneyAccount(account.id, 'Correct the balance to exclude VAT')
+    assert(voided.voidedAt)
+    assert.equal(await inPicker(), true)
+    assert.deepEqual((await getInvoicePaymentSummaries([invoice])).get(invoice.id), {
+      paidMinor: 0, remainingMinor: 11_500, status: 'unpaid',
+    })
+
+    const input = {
+      invoiceId: invoice.id, personId: person.id, excludeInvoiceVat: true,
+      direction: 'owedToUs' as const, kind: 'unpaidInvoice' as const,
+      idempotencyKey: randomUUID(), recordDate: todayDateInput(MARKET_PROFILES.SA),
+    }
+    const restored = await restoreInvoiceMoneyAccount(input, voided.voidedAt)
+    assert.equal(restored.id, account.id)
+    assert.equal(restored.recordNumber, account.recordNumber)
+    assert.equal(restored.idempotencyKey, account.idempotencyKey)
+    assert.equal(restored.voidReason, voided.voidReason)
+    assert.equal(restored.status, 'confirmed')
+    assert.equal(restored.originalAmountMinor, 10_000)
+    assert.equal((await restoreInvoiceMoneyAccount(input, voided.voidedAt)).id, account.id)
+    assert.equal(await inPicker(), false)
+    const payload = await getPayload({ config })
+    assert.equal((await payload.count({ collection: 'money-accounts', where: { invoice: { equals: invoice.id } } })).totalDocs, 1)
+    assert.equal((await payload.findByID({ collection: 'invoices', id: invoice.id })).totalMinor, 11_500)
   })
 
   it('rolls back the invoice when its required person is inactive', async () => {

@@ -166,6 +166,9 @@ export async function confirmBankReceiptAction(input: { invoiceId: string; date:
     const { invoiceId, date, amountMinor } = parsed.data
     await confirmBankReceipt(invoiceId, date, amountMinor)
     revalidatePath('/reports/cash')
+    revalidatePath('/invoices')
+    revalidatePath(`/invoices/${invoiceId}`)
+    revalidatePath('/service-board')
     return { ok: true }
   } catch (error) {
     return errorMessage(error)
