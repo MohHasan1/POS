@@ -33,6 +33,7 @@ import { createProduct } from '@/services/products'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { getSalesDashboard } from '@/services/sales-reporting'
 import { isCountryLocked, updateShopSettings } from '@/services/settings'
+import { decodeZatcaQr } from '@/lib/zatca-qr'
 
 it('uses the change in starting cash and funds increases from Evening before Morning', () => {
   assert.deepEqual(allocateCashForTomorrow(4_000, 6_000, 7_000, 3_000), {
@@ -694,6 +695,46 @@ describe('cash tracking with real source records', () => {
       paymentMethod: 'bank_transfer', bankName: 'Bank', transactionReference: 'NET-COLLECTION', transferDate: today,
     }))
     await check(2_500, 7_500, 0)
+  })
+
+  it('uses the adjusted Checkout total for the invoice, VAT, cash, and amount to receive', async () => {
+    const product = keep('products', await createProduct({
+      nameEnglish: 'Adjustable price fixture', priceMinor: 433, priceIncludesVat: true, vatCategory: 'standard',
+    }))
+    const items = [{ productId: product.id, quantityMilliunits: 3_000, unitPriceMinor: 433 }]
+    const input = { invoiceType: 'simplified' as const, items, adjustedTotalMinor: 1_300 }
+    const invoice = keep('invoices', (await finalizeInvoiceWithSettlement({
+      ...input, idempotencyKey: randomUUID(),
+    }, { cashAccount: 'cash' })).invoice)
+    assert.equal(invoice.items[0].unitPriceMinor, 433)
+    assert.equal(invoice.items[0].totalMinor, 1_300)
+    assert.equal(invoice.totalMinor, 1_300)
+    assert.equal(invoice.subtotalMinor, 1_130)
+    assert.equal(invoice.vatMinor, 170)
+    const qr = decodeZatcaQr(invoice.qrPayload!)
+    assert.equal(qr.total, '13.00')
+    assert.equal(qr.vatTotal, '1.70')
+    assert.equal((await getInvoiceSaleReceipt(invoice.id))?.amountMinor, 1_300)
+
+    const person = keep('money-people', await createMoneyPerson({ name: 'Adjustment customer' }))
+    const pendingInput = { ...input, idempotencyKey: randomUUID() }
+    const settlement = {
+      accountIdempotencyKey: randomUUID(), personId: person.id, excludeInvoiceVat: true,
+      initialPayment: { amountMinor: 200, idempotencyKey: randomUUID(), paymentMethod: 'cash' as const },
+    }
+    const partial = await finalizeInvoiceWithSettlement(pendingInput, {}, settlement)
+    assert(partial.account && partial.initialPayment)
+    keep('invoices', partial.invoice)
+    keep('money-accounts', partial.account)
+    keep('money-payments', partial.initialPayment)
+    assert.equal(partial.account.originalAmountMinor, 1_130)
+    assert.equal((await getInvoicePaymentSummaries([partial.invoice])).get(partial.invoice.id)?.remainingMinor, 930)
+    assert.equal((await finalizeInvoiceWithSettlement({
+      ...pendingInput, adjustedTotalMinor: 1_400,
+    }, {}, settlement)).invoice.totalMinor, 1_300)
+
+    const cash = await getCashReport({ period: 'today' }, market, 1, new Date(Date.now() + 1))
+    assert.deepEqual(cash.activity.breakdown.salesReceived, { cashMinor: 1_330, bankMinor: 0 })
   })
 
   it('includes early bank receipts in the first day’s zero opening balance calculation', async () => {

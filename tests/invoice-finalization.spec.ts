@@ -6,6 +6,7 @@ import { getPayload } from 'payload'
 
 import { minorToDecimal } from '@/lib/money'
 import { DEFAULT_INVOICE_ADDRESS } from '@/lib/pos-types'
+import { applyInvoiceTotal, calculateInvoiceTotals, calculateLine, invoiceLineAdjustmentMinor } from '@/lib/vat'
 import { decodeZatcaQr } from '@/lib/zatca-qr'
 import { finalizeInvoice } from '@/services/invoices'
 
@@ -93,6 +94,21 @@ describe('invoice finalization', () => {
     assert.equal(invoice.buyer?.address, 'Jeddah, Saudi Arabia')
     assert.equal(invoice.buyer?.vatNumber, null)
     assert.equal(invoice.buyer?.identification, null)
+  })
+
+  it('apportions adjustments across mixed tax lines and keeps free items free', () => {
+    const lines = [
+      calculateLine({ unitPriceMinor: 10_000, quantityMilliunits: 1_000, vatCategory: 'standard', priceIncludesVat: false }),
+      calculateLine({ unitPriceMinor: 7_500, quantityMilliunits: 1_000, vatCategory: 'exempt', priceIncludesVat: false }),
+      calculateLine({ unitPriceMinor: 0, quantityMilliunits: 1_000, vatCategory: 'zero', priceIncludesVat: false }),
+    ]
+    const adjusted = applyInvoiceTotal(lines, 18_990)
+    assert.deepEqual(adjusted.map(({ totalMinor }) => totalMinor), [11_494, 7_496, 0])
+    assert.deepEqual(adjusted.map(invoiceLineAdjustmentMinor), [-6, -4, 0])
+    assert.deepEqual(calculateInvoiceTotals(adjusted), { subtotalMinor: 17_491, vatMinor: 1_499, totalMinor: 18_990 })
+    assert.equal(calculateInvoiceTotals(applyInvoiceTotal([lines[1]], 7_501)).vatMinor, 0)
+    assert.throws(() => applyInvoiceTotal([lines[2]], 100), /Add a priced item/)
+    assert.throws(() => applyInvoiceTotal(lines, -1), /valid final total/)
   })
 
   it('defaults a missing standard-invoice address to Riyadh, Saudi Arabia', async () => {

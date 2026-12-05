@@ -1,6 +1,7 @@
 import { formatMarketDateTime } from '@/lib/calendar'
 import { getDocumentMarket, localizedName, normalizedTranslations } from '@/lib/market'
 import { formatMoney, formatQuantity } from '@/lib/money'
+import { invoiceLineAdjustmentMinor } from '@/lib/vat'
 import type { Invoice } from '@/payload-types'
 
 type InvoiceItem = Invoice['items'][number]
@@ -233,6 +234,7 @@ export function InvoiceBody({ invoice, qrDataURL, standard }: InvoiceBodyProps) 
         <tbody>
           {invoice.items.map((item, index) => {
             const treatment = standard ? taxTreatment(item.vatCategory) : null
+            const adjustment = invoiceLineAdjustmentMinor(item)
             return (
               <tr key={item.id || index} className="invoice-item-row border-b">
                 <td className="px-1 py-2 align-top">{index + 1}</td>
@@ -243,6 +245,12 @@ export function InvoiceBody({ invoice, qrDataURL, standard }: InvoiceBodyProps) 
                   <span className="block text-right" dir="rtl">
                     {localizedName(normalizedTranslations(item.translations, { ar: item.descriptionArabic, bn: item.descriptionBangla }), invoice.secondaryLanguage || 'ar') || item.descriptionEnglish}
                   </span>
+                  {Boolean(adjustment) && (
+                    <span className="mt-1 block text-[9px] text-neutral-600">
+                      <span dir="ltr">Adjustment incl. VAT</span> / <span dir="rtl">تسوية شاملة الضريبة</span>{' '}
+                      <span dir="ltr">{adjustment > 0 ? '+' : ''}{money(adjustment)}</span>
+                    </span>
+                  )}
                   {treatment && (
                     <span className="mt-1 block text-[9px] text-neutral-600">
                       <span className="block" dir="ltr">

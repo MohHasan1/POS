@@ -15,6 +15,7 @@ import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 
 const optionalText = z.string().trim().max(500).optional()
 const checkoutSchema = z.object({
+  adjustedTotalMinor: z.number().int().nonnegative().optional(),
   bankPending: z.boolean().optional(),
   cashAccount: cashAccountSchema.optional(),
   customerPersonId: z.uuid().optional(),

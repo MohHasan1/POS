@@ -1,6 +1,7 @@
 import { formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
 import { getDocumentMarket, localizedName, normalizedTranslations } from '@/lib/market'
 import { formatMoney, formatQuantity } from '@/lib/money'
+import { invoiceLineAdjustmentMinor } from '@/lib/vat'
 import type { Invoice } from '@/payload-types'
 
 export function SalesInvoiceTemplate({ invoice }: { invoice: Invoice }) {
@@ -70,6 +71,7 @@ export function SalesInvoiceTemplate({ invoice }: { invoice: Invoice }) {
         </thead>
         <tbody>
           {invoice.items.map((item, index) => {
+            const adjustment = invoiceLineAdjustmentMinor(item)
             const localName = localizedName(
               normalizedTranslations(item.translations, {
                 ar: item.descriptionArabic,
@@ -84,6 +86,11 @@ export function SalesInvoiceTemplate({ invoice }: { invoice: Invoice }) {
                   <span className="block font-medium">{item.descriptionEnglish}</span>
                   {localName && localName !== item.descriptionEnglish && (
                     <span className="block">{localName}</span>
+                  )}
+                  {Boolean(adjustment) && (
+                    <span className="mt-1 block text-[9px] text-neutral-600">
+                      Adjustment / সমন্বয় {adjustment > 0 ? '+' : ''}{money(adjustment)}
+                    </span>
                   )}
                 </td>
                 <td className="px-1 py-2 text-right align-top tabular-nums">

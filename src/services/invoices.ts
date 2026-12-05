@@ -14,7 +14,7 @@ import { minorToDecimal } from '@/lib/money'
 import { DEFAULT_INVOICE_ADDRESS, type FinalizeInvoiceInput } from '@/lib/pos-types'
 import { toSaudiISOString } from '@/lib/saudi-time'
 import { stockFallback } from '@/lib/stock'
-import { calculateInvoiceTotals, calculateLine } from '@/lib/vat'
+import { applyInvoiceTotal, calculateInvoiceTotals, calculateLine } from '@/lib/vat'
 import { encodeZatcaQr } from '@/lib/zatca-qr'
 import type { Invoice, Product } from '@/payload-types'
 
@@ -92,10 +92,9 @@ function isUniqueConstraintError(error: unknown): boolean {
   return /duplicate|unique|constraint/i.test(message)
 }
 
-async function resolveItem(
+function resolveItem(
   item: FinalizeInvoiceInput['items'][number], product: Product | undefined,
   profile: MarketProfile,
-  commissionRates: Map<string, number>,
 ) {
   const descriptionEnglish = product?.nameEnglish || item.descriptionEnglish?.trim()
   if (!descriptionEnglish) throw new Error('Every invoice item requires an English description.')
@@ -121,15 +120,6 @@ async function resolveItem(
     vatCategory,
   })
 
-  const commissionRateBps = product ? commissionRates.get(product.id) : undefined
-  const commission =
-    commissionRateBps === undefined
-      ? undefined
-      : {
-          rateBps: commissionRateBps,
-          basisMinor: calculated.netMinor,
-          amountMinor: Math.round((calculated.netMinor * commissionRateBps) / 10_000),
-        }
   const unitCostMinor = product ? (product.unitCostMinor ?? 0) : undefined
   const cost =
     unitCostMinor === undefined
@@ -147,7 +137,6 @@ async function resolveItem(
     translations,
     ...calculated,
     cost,
-    commission,
   }
 }
 
@@ -224,7 +213,7 @@ export async function finalizeInvoice(
     const product = item.productId
       ? await payload.findByID({ collection: 'products', id: item.productId, req, depth: 0 })
       : undefined
-    const line = await resolveItem(item, product, profile, commissionRates)
+    const line = resolveItem(item, product, profile)
     if (product?.trackStock) {
       if (!product.active && options.entrySource !== 'paperBackfill') throw new Error('This stocked product is inactive.')
       if (item.quantityMilliunits % 1_000) throw new Error('Enter a whole quantity for stocked products.')
@@ -247,7 +236,13 @@ export async function finalizeInvoice(
       items.push(line)
     }
   }
-  const totals = calculateInvoiceTotals(items)
+  const finalizedItems = applyInvoiceTotal(items, input.adjustedTotalMinor).map((item) => {
+    const rateBps = typeof item.product === 'string' ? commissionRates.get(item.product) : undefined
+    if (rateBps === undefined) return item
+    const basisMinor = item.netMinor
+    return { ...item, commission: { rateBps, basisMinor, amountMinor: Math.round((basisMinor * rateBps) / 10_000) } }
+  })
+  const totals = calculateInvoiceTotals(finalizedItems)
   const seller = {
     nameArabic: settings.sellerNameArabic || undefined,
     nameBangla: settings.sellerNameBangla || undefined,
@@ -299,7 +294,7 @@ export async function finalizeInvoice(
           seller,
           buyer,
           serviceBoardDetails: options.serviceBoardDetails,
-          items,
+          items: finalizedItems,
           ...totals,
           qrPayload,
         },

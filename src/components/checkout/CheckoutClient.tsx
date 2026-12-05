@@ -47,7 +47,7 @@ import {
   type ProductSummary,
 } from '@/lib/pos-types'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
-import { calculateInvoiceTotals, calculateLine } from '@/lib/vat'
+import { applyInvoiceTotal, calculateInvoiceTotals, calculateLine } from '@/lib/vat'
 import { findScan, stockShortages, stockUnits } from '@/lib/stock'
 import type { MoneyPerson } from '@/payload-types'
 
@@ -55,6 +55,7 @@ import type { CartItem } from './checkout-cart'
 import { CheckoutCustomProductDialog } from './CheckoutCustomProductDialog'
 import { CheckoutProductList } from './CheckoutProductList'
 import { CheckoutProductNames } from './CheckoutProductNames'
+import { CheckoutTotalAdjustment } from './CheckoutTotalAdjustment'
 import { CheckoutBuyingEstimate, CheckoutCostValue, sellingPriceLabel } from './CheckoutUnitPrices'
 
 function itemSecondaryName(item: CartItem, language: SecondaryLanguage) {
@@ -116,6 +117,7 @@ export function CheckoutClient({
   const [quantityInputs, setQuantityInputs] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [saleConfirmationOpen, setSaleConfirmationOpen] = useState(false)
+  const [adjustedTotal, setAdjustedTotal] = useState<string | null>(null)
   const [cashAccount, setCashAccount] = useState<CashAccount>('cash')
   const [bankPending, setBankPending] = useState(false)
   const [historicalSuccess, setHistoricalSuccess] = useState(false)
@@ -144,10 +146,15 @@ export function CheckoutClient({
       .filter(Boolean)
       .some((value) => value!.toLocaleLowerCase().includes(query)),
   )
-  const calculated = cart.map((item) => calculateLine(item))
+  const historical = saleMode === 'historical'
+  const unadjustedLines = cart.map((item) => calculateLine(item))
+  const originalTotalMinor = unadjustedLines.reduce((sum, item) => sum + item.totalMinor, 0)
+  const canAdjustTotal = !historical && originalTotalMinor > 0
+  const adjustedTotalMinor = canAdjustTotal && adjustedTotal !== null ? decimalToMinor(adjustedTotal, market) : null
+  const invalidAdjustedTotal = canAdjustTotal && adjustedTotal !== null && adjustedTotalMinor === null
+  const calculated = applyInvoiceTotal(unadjustedLines, adjustedTotalMinor ?? undefined)
   const cartCosts = stockCosts ? estimateCartCosts(stockCosts, cart) : []
   const totals = calculateInvoiceTotals(calculated)
-  const historical = saleMode === 'historical'
   const showPaymentAccount = !historical && !settlement.enabled && totals.totalMinor > 0
   const cartQuantityMilliunits = cart.reduce((total, item) => total + item.quantityMilliunits * (item.piecesPerUnit ?? 1), 0)
   const cartQuantity = new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en-US', {
@@ -323,7 +330,13 @@ export function CheckoutClient({
     }))
   }
 
+  function closeSaleConfirmation() {
+    setSaleConfirmationOpen(false)
+    setAdjustedTotal(null)
+  }
+
   function finalize() {
+    if (invalidAdjustedTotal) return
     const parsedSettlement = saleSettlementInput(settlement, totals, market, dictionary)
     if (parsedSettlement.error) {
       setError(parsedSettlement.error)
@@ -355,6 +368,7 @@ export function CheckoutClient({
             settlement: parsedSettlement.settlement,
           })
         : await finalizeInvoiceAction({
+            adjustedTotalMinor: adjustedTotalMinor ?? undefined,
             customerPersonId: settlement.personId || undefined,
             cashAccount: !parsedSettlement.settlement ? cashAccount : undefined,
             bankPending: !parsedSettlement.settlement && cashAccount === 'bank' && bankPending,
@@ -381,7 +395,7 @@ export function CheckoutClient({
         setHistoricalSuccess(true)
         return
       }
-      setSaleConfirmationOpen(false)
+      closeSaleConfirmation()
       router.push(`/invoices/${result.data.id}`)
     })
   }
@@ -814,7 +828,7 @@ export function CheckoutClient({
       <Dialog
         open={saleConfirmationOpen}
         onOpenChange={(open) => {
-          if (!pending) setSaleConfirmationOpen(open)
+          if (!open && !pending) closeSaleConfirmation()
         }}
       >
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
@@ -834,6 +848,9 @@ export function CheckoutClient({
               ).replace('{amount}', formatMoney(totals.totalMinor, market, moneyLocale))}
             </DialogDescription>
           </DialogHeader>
+          {canAdjustTotal && <CheckoutTotalAdjustment dictionary={dictionary} market={market} locale={moneyLocale}
+            originalMinor={originalTotalMinor} adjustedMinor={adjustedTotalMinor} value={adjustedTotal}
+            disabled={pending} onChange={setAdjustedTotal} />}
           {showPaymentAccount && (
             <CashAccountSelector dictionary={dictionary} value={cashAccount} onChange={setCashAccount}
               bankPending={bankPending} onBankPending={setBankPending} />
@@ -868,11 +885,11 @@ export function CheckoutClient({
               type="button"
               variant="cancel"
               disabled={pending}
-              onClick={() => setSaleConfirmationOpen(false)}
+              onClick={closeSaleConfirmation}
             >
               {dictionary.cancel}
             </Button>
-            <Button type="button" variant="success" disabled={pending} onClick={finalize}>
+            <Button type="button" variant="success" disabled={pending || invalidAdjustedTotal} onClick={finalize}>
               {pending
                 ? historical
                   ? dictionary.recordingPastSale
