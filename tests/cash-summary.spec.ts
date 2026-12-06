@@ -7,16 +7,17 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import { CashClosingPanel } from '@/components/cash/CashClosingPanel'
+import { CashDrawerSummary } from '@/components/cash/CashDrawerSummary'
 import { CashOwnerWithdrawals } from '@/components/cash/CashOwnerWithdrawals'
 import { CashEveningCarryover } from '@/components/cash/CashEveningCarryover'
 import { CashShiftSummaries } from '@/components/cash/CashShiftSummaries'
 import { CashSummaryDocument } from '@/components/cash/CashSummaryDocument'
 import { resolveBusinessReportPeriod } from '@/lib/business-report-periods'
-import { dateInputToISOString, getPeriodBounds, todayDateInput, toMarketDateInput } from '@/lib/calendar'
-import { cashMovementSchema } from '@/lib/cash'
+import { dateInputToISOString, getPeriodBounds, shiftCalendarDate, todayDateInput, toMarketDateInput } from '@/lib/calendar'
+import { cashMovementDeltas, cashMovementExceedsBalance, cashMovementSchema } from '@/lib/cash'
 import { cashClosingReviewRevision } from '@/lib/cash-closing-review'
 import { allocateCashForTomorrow } from '@/lib/cash-for-tomorrow'
-import { cashBalanceActivity, cashBalanceRows, cashBalanceSectionTotals, cashBusinessBalances, cashBusinessMoneyOut, cashDrawerFigures, cashForTomorrowAllocation, cashReportBusinessBalances, cashReportFilter, cashReportParams, cashSummaryFigures, eveningCashTotals, openingBalanceRows, ownerWithdrawalSections } from '@/lib/cash-summary-view'
+import { cashBalanceActivity, cashBalanceRows, cashBalanceSectionTotals, cashBusinessBalances, cashBusinessMoneyOut, cashDrawerFigures, cashForTomorrowAllocation, cashReportBusinessBalances, cashReportFilter, cashReportParams, cashSummaryDayHref, cashSummaryFigures, eveningCashResultFigures, eveningCashTotals, openingBalanceRows, ownerWithdrawalSections } from '@/lib/cash-summary-view'
 import { dictionaryForLocale } from '@/lib/localization'
 import { MARKET_PROFILES } from '@/lib/market'
 import type { CashLedger } from '@/payload-types'
@@ -80,6 +81,14 @@ for (const market of [MARKET_PROFILES.SA, MARKET_PROFILES.BD]) {
     const earlier = dateInputToISOString('2026-11-30', market)
     assert.equal(cashPaymentTime(earlier, market, now), earlier)
     assert.equal(cashPaymentTime(dateInputToISOString('2026-12-01', market), market, now), now.toISOString())
+
+    const today = todayDateInput(market, now)
+    const previousDay = shiftCalendarDate(today, -1)
+    assert.equal(previousDay, '2026-11-30')
+    assert.equal(cashSummaryDayHref(previousDay, today, 'evening'), '/reports/cash?period=yesterday&shift=evening')
+    assert.equal(cashSummaryDayHref(shiftCalendarDate(previousDay, 1), today, 'evening'), '/reports/cash?period=today&shift=evening')
+    assert.equal(cashSummaryDayHref(shiftCalendarDate(previousDay, -1), today, 'morning'),
+      '/reports/cash?period=custom&start=2026-11-29&end=2026-11-29&shift=morning')
   })
 }
 
@@ -183,7 +192,7 @@ describe('cash tracking with real source records', () => {
       assert.deepEqual(shiftFigures(evening), {
         cash: {
           [labels.morningCashWithStarting]: 1200, [labels.dayStartingCash]: 1000, [labels.cashSalesReceived]: 0,
-          [labels.outflow]: 800, [labels.eveningCashWithStarting]: 200, [labels.eveningCashOnly]: -800,
+          [labels.outflow]: 800, [labels.setAsideForTomorrow]: null,
         },
         bank: {
           [labels.bankSalesReceived]: 0, [labels.outflow]: 25, [labels.eveningBankOnly]: 225,
@@ -199,13 +208,14 @@ describe('cash tracking with real source records', () => {
         change: -650, evening: { adjustment: -650, cashLeft: -150 }, morning: { adjustment: 0, cashLeft: 200 },
       })
       assert.deepEqual(cashForTomorrowAllocation(total, 350), allocation)
+      assert.deepEqual(cashForTomorrowAllocation(morning, 350), allocation)
       const eveningBalance = cashBalanceRows(evening, labels)
       assert(!eveningBalance.some(({ label }) => label === labels.opening))
       assert.deepEqual(eveningBalance.at(-1), {
         label: labels.eveningTotal, amounts: { cashMinor: -800, bankMinor: 225 }, total: true,
       })
-      const carryover = renderToStaticMarkup(createElement(CashEveningCarryover, { cash: evening, dictionary, money: String }))
-      assert.match(carryover, /Evening money out<\/span>[\s\S]*?>825<\/strong>/)
+      const carryover = renderToStaticMarkup(createElement(CashEveningCarryover, { cash: evening, allocation: null, dictionary, money: String }))
+      assert.match(carryover, /Bank carried from Morning<\/dt>[\s\S]*?>1000<\/dd>/)
 
       const closingTime = new Date(handoverTime.getTime() - 1)
       const withdrawal = {
@@ -271,6 +281,76 @@ describe('cash tracking with real source records', () => {
       assert.deepEqual(ids(await report('evening')), ids(after))
     })
   }
+
+  it('explains next-day cash in the shift cards, daily calculation and PDF after closing edits', async () => {
+    await updateShopSettings({
+      businessAddress: 'Riyadh', countryCode: 'SA', sellerNameArabic: 'متجر الاختبار',
+      sellerNameEnglish: 'Cash Reserve Fixture', vatNumber: '310000000000003',
+    })
+    const businessDate = '2026-11-30'
+    const start = Date.parse(dateInputToISOString(businessDate, market))
+    const at = (hour: number) => new Date(start + hour * 3_600_000)
+    await saveDailyCashOpening({ date: businessDate, cashMinor: 4_000, bankMinor: 2_000 })
+    keep('cash-handovers', await startEveningShift(businessDate, at(12)))
+    const payload = await getPayload({ config })
+    for (const [hour, kind, cashMinor] of [[9, 'income', 10_000], [13, 'income', 33_500], [14, 'expense', -1_000]] as const) {
+      await payload.create({ collection: 'cash-ledger', data: {
+        id: randomUUID(), effectiveAt: at(hour).toISOString(), kind, cashMinor, bankMinor: 0,
+        countryCode: market.countryCode, currencyCode: market.currencyCode,
+      } })
+    }
+    const filter = { period: 'custom', startDate: businessDate, endDate: businessDate } as const
+    const [total, morning, evening] = await Promise.all((['total', 'morning', 'evening'] as const).map((shift) =>
+      getCashReport(filter, market, 'all', at(17), undefined, shift)))
+    const dictionary = dictionaryForLocale('en')
+    const copy = dictionary.cashSummary
+    const results = (allocation?: ReturnType<typeof cashForTomorrowAllocation>) =>
+      eveningCashResultFigures(evening, copy, allocation).map(({ value }) => value)
+    assert.deepEqual(results(), [36_500, 32_500, 46_500])
+
+    const input = {
+      businessDate, requestId: randomUUID(), expectedCashMinor: 46_500, actualCashMinor: 46_500,
+      ownerPickupMinor: 0, nextDayCashMinor: 6_000, note: '',
+    }
+    assert.deepEqual(await closeCashDay(input, at(16)), { status: 'saved' })
+    const closing = await getCashClosingForReport(filter, market, at(17), morning.dayClosing)
+    assert(closing?.closing)
+    keep('cash-closings', closing.closing)
+    assert.equal(closing.needsReview, null)
+    const allocation = cashForTomorrowAllocation(evening, closing.closing.nextDayCashMinor)
+    assert.deepEqual(results(allocation), [34_500, 30_500, 44_500])
+    const drawer = renderToStaticMarkup(createElement(CashDrawerSummary, {
+      report: evening, allocation, dictionary, money: String, excludeVat: true,
+    }))
+    assert.match(drawer, /Money out[\s\S]*Set aside for tomorrow[\s\S]*Evening cash \+ starting cash[\s\S]*Evening cash only[\s\S]*Total cash including Morning[\s\S]*44500/)
+
+    const edit = { ...input, requestId: randomUUID(), revision: input.requestId, nextDayCashMinor: 38_000 }
+    assert.deepEqual(await closeCashDay(edit, at(17)), { status: 'saved' })
+    const edited = await getCashClosingForReport(filter, market, at(17), total.dayClosing)
+    assert(edited?.closing)
+    const split = cashForTomorrowAllocation(total, edited.closing.nextDayCashMinor)
+    assert.equal(split?.morning.adjustment, 1_500)
+    assert.equal(split?.evening?.adjustment, 32_500)
+    assert.deepEqual(results(split), [4_000, 0, 12_500])
+    for (const [cash, reserved, cashLeft, bank] of [
+      [total, 34_000, 12_500, 2_000], [morning, 1_500, 12_500, 2_000], [evening, 32_500, 0, 0],
+    ] as const) {
+      const rows = cashBalanceRows(cash, copy, split)
+      assert.deepEqual(rows.at(-2), { label: copy.setAsideForTomorrow, amounts: { cashMinor: -reserved, bankMinor: 0 }, signed: true })
+      assert.deepEqual(rows.at(-1)?.amounts, { cashMinor: cashLeft, bankMinor: bank })
+    }
+    assert.equal(cashForTomorrowAllocation(total, 38_000, true), null)
+    assert.deepEqual(total.activity.breakdown.expensesPaid, { cashMinor: -1_000, bankMinor: 0 })
+    assert.deepEqual(total.balances?.closing, { cashMinor: 46_500, bankMinor: 2_000 })
+    const business = await getBusinessReport(filter, 'en', false, at(17))
+    const html = renderToStaticMarkup(createElement(CashSummaryDocument, {
+      cash: total, closing: edited.closing, dictionary, locale: 'en', report: business,
+    }))
+    assert.match(html, /How the balance is calculated[\s\S]*Set aside for tomorrow[\s\S]*340\.00[\s\S]*Cash and bank total[\s\S]*125\.00/)
+    const nextDay = await getCashReport({ period: 'today' }, market, 1, at(24), undefined, 'evening')
+    assert.equal(nextDay.view.shift, 'total')
+    assert.deepEqual(nextDay.openingEditor.balances, { cashMinor: 38_000, bankMinor: 0 })
+  })
 
   it('captures paid amounts, updates linked records once, and reconciles both accounts', async () => {
     await updateShopSettings({
@@ -718,24 +798,24 @@ describe('cash tracking with real source records', () => {
     await check(2_500, 7_500, 0)
   })
 
-  it('adds VAT to the adjusted Checkout subtotal and uses the right collection amounts', async () => {
+  it('includes VAT within the adjusted Checkout total and uses the right collection amounts', async () => {
     const product = keep('products', await createProduct({
-      nameEnglish: 'Adjustable price fixture', priceMinor: 433, priceIncludesVat: false, vatCategory: 'standard',
+      nameEnglish: 'Adjustable price fixture', priceMinor: 10_000, priceIncludesVat: false, vatCategory: 'standard',
     }))
-    const items = [{ productId: product.id, quantityMilliunits: 3_000, unitPriceMinor: 433 }]
-    const input = { invoiceType: 'simplified' as const, items, adjustedSubtotalMinor: 1_300 }
+    const items = [{ productId: product.id, quantityMilliunits: 1_000, unitPriceMinor: 10_000 }]
+    const input = { invoiceType: 'simplified' as const, items, adjustedTotalMinor: 11_000 }
     const invoice = keep('invoices', (await finalizeInvoiceWithSettlement({
       ...input, idempotencyKey: randomUUID(),
     }, { cashAccount: 'cash' })).invoice)
-    assert.equal(invoice.items[0].unitPriceMinor, 433)
-    assert.equal(invoice.items[0].totalMinor, 1_495)
-    assert.equal(invoice.totalMinor, 1_495)
-    assert.equal(invoice.subtotalMinor, 1_300)
-    assert.equal(invoice.vatMinor, 195)
+    assert.equal(invoice.items[0].unitPriceMinor, 10_000)
+    assert.equal(invoice.items[0].totalMinor, 11_000)
+    assert.equal(invoice.totalMinor, 11_000)
+    assert.equal(invoice.subtotalMinor, 9_565)
+    assert.equal(invoice.vatMinor, 1_435)
     const qr = decodeZatcaQr(invoice.qrPayload!)
-    assert.equal(qr.total, '14.95')
-    assert.equal(qr.vatTotal, '1.95')
-    assert.equal((await getInvoiceSaleReceipt(invoice.id))?.amountMinor, 1_495)
+    assert.equal(qr.total, '110.00')
+    assert.equal(qr.vatTotal, '14.35')
+    assert.equal((await getInvoiceSaleReceipt(invoice.id))?.amountMinor, 11_000)
 
     const person = keep('money-people', await createMoneyPerson({ name: 'Adjustment customer' }))
     const pendingInput = { ...input, idempotencyKey: randomUUID() }
@@ -748,14 +828,14 @@ describe('cash tracking with real source records', () => {
     keep('invoices', partial.invoice)
     keep('money-accounts', partial.account)
     keep('money-payments', partial.initialPayment)
-    assert.equal(partial.account.originalAmountMinor, 1_300)
-    assert.equal((await getInvoicePaymentSummaries([partial.invoice])).get(partial.invoice.id)?.remainingMinor, 1_100)
+    assert.equal(partial.account.originalAmountMinor, 9_565)
+    assert.equal((await getInvoicePaymentSummaries([partial.invoice])).get(partial.invoice.id)?.remainingMinor, 9_365)
     assert.equal((await finalizeInvoiceWithSettlement({
-      ...pendingInput, adjustedSubtotalMinor: 1_400,
-    }, {}, settlement)).invoice.totalMinor, 1_495)
+      ...pendingInput, adjustedTotalMinor: 11_200,
+    }, {}, settlement)).invoice.totalMinor, 11_000)
 
     const cash = await getCashReport({ period: 'today' }, market, 1, new Date(Date.now() + 1))
-    assert.deepEqual(cash.activity.breakdown.salesReceived, { cashMinor: 1_500, bankMinor: 0 })
+    assert.deepEqual(cash.activity.breakdown.salesReceived, { cashMinor: 9_765, bankMinor: 0 })
   })
 
   it('includes early bank receipts in the first day’s zero opening balance calculation', async () => {
@@ -829,6 +909,7 @@ describe('cash tracking with real source records', () => {
     await startCashTracking({ basis: 'startOfDay', cashMinor: 10_000, bankMinor: 5_000 })
     const next = () => ({ id: randomUUID(), date: todayDateInput(market), note: 'Both accounts' })
     const income = cashMovementSchema.parse({ ...next(), kind: 'income', cashMinor: 5_000, bankMinor: 2_000 })
+    assert.deepEqual(cashMovementDeltas(income), { cashMinor: 5_000, bankMinor: 2_000 })
     const recorded = await recordCashMovement(income)
     assert.deepEqual({ cashMinor: recorded.cashMinor, bankMinor: recorded.bankMinor }, { cashMinor: 5_000, bankMinor: 2_000 })
     assert.equal((await recordCashMovement(income)).id, recorded.id)
@@ -836,10 +917,18 @@ describe('cash tracking with real source records', () => {
 
     assert.equal(cashMovementSchema.safeParse({ ...next(), kind: 'outflow', cashMinor: -200, bankMinor: 600 }).success, false)
     assert.equal(cashMovementSchema.safeParse({ ...next(), kind: 'income' }).success, false)
-    await recordCashMovement(cashMovementSchema.parse({ ...next(), kind: 'outflow', cashMinor: 2_000, bankMinor: 3_000 }))
+    const outflow = cashMovementSchema.parse({ ...next(), kind: 'outflow', cashMinor: 2_000, bankMinor: 3_000 })
+    assert.deepEqual(cashMovementDeltas(outflow), { cashMinor: -2_000, bankMinor: -3_000 })
+    const transfer = cashMovementSchema.parse({ ...next(), kind: 'transfer', account: 'bank', amountMinor: 7_001 })
+    const transferChanges = cashMovementDeltas(transfer)
+    assert.deepEqual(transferChanges, { cashMinor: 7_001, bankMinor: -7_001 })
+    assert.equal(cashMovementExceedsBalance(transferChanges, { cashMinor: 15_000, bankMinor: 7_000 }), true)
+    await recordCashMovement(outflow)
     assert.deepEqual(await getCurrentCashBalances(), { cashMinor: 13_000, bankMinor: 4_000 })
 
-    await recordCashMovement(cashMovementSchema.parse({ ...next(), kind: 'reconcile', cashMinor: 12_000, bankMinor: 0 }))
+    const reconcile = cashMovementSchema.parse({ ...next(), kind: 'reconcile', cashMinor: 12_000, bankMinor: 0 })
+    assert.deepEqual(cashMovementDeltas(reconcile, { cashMinor: 13_000, bankMinor: 4_000 }), { cashMinor: -1_000, bankMinor: -4_000 })
+    await recordCashMovement(reconcile)
     assert.deepEqual(await getCurrentCashBalances(), { cashMinor: 12_000, bankMinor: 0 })
     await recordCashMovement(cashMovementSchema.parse({ ...next(), kind: 'reconcile', bankMinor: 800 }))
     assert.deepEqual(await getCurrentCashBalances(), { cashMinor: 12_000, bankMinor: 800 })

@@ -6,9 +6,11 @@ import { todayDateInput } from '@/lib/calendar'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { marketSupports } from '@/lib/market'
+import { getCheckoutStockCosts } from '@/services/checkout-costs'
 import { employeeRelationshipId, getEmployees } from '@/services/employees'
 import { getMoneyPeople } from '@/services/money'
 import { getProducts } from '@/services/products'
+import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from '@/services/settings'
 
 export const metadata: Metadata = { title: 'Record Past Sale' }
@@ -24,6 +26,10 @@ export default async function HistoricalSalesPage() {
   ])
   const market = marketContextFromSettings(settings)
   if (!marketSupports(market.profile, 'historicalSales')) notFound()
+  const [stockCosts, buyingEstimates] = await Promise.all([
+    getCheckoutStockCosts(products),
+    getProductBuyingEstimates(products),
+  ])
   const configuredDefaultEmployeeId = employeeRelationshipId(settings.defaultEmployee)
   const defaultEmployeeId = employees.some(({ id }) => id === configuredDefaultEmployeeId)
     ? configuredDefaultEmployeeId
@@ -39,6 +45,7 @@ export default async function HistoricalSalesPage() {
       </header>
       <CheckoutClient
         autoTranslateProducts={market.autoTranslateProducts}
+        buyingEstimates={buyingEstimates}
         defaultEmployeeId={defaultEmployeeId}
         defaultPriceIncludesVat={settings.defaultPriceIncludesVat ?? false}
         defaultSaleDate={todayDateInput(market.profile)}
@@ -51,6 +58,7 @@ export default async function HistoricalSalesPage() {
         saleMode="historical"
         secondaryLanguage={market.secondaryLanguage}
         settingsReady={areShopSettingsComplete(settings)}
+        stockCosts={stockCosts}
       />
     </div>
   )

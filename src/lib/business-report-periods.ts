@@ -1,4 +1,4 @@
-import { dateInputToISOString, todayDateInput } from './calendar'
+import { dateInputToISOString, shiftCalendarDate as shiftDay, todayDateInput } from './calendar'
 import type { BusinessReportFilter, BusinessReportRange } from './business-report-types'
 import type { MarketProfile } from './market'
 
@@ -9,12 +9,6 @@ type ResolvedReportPeriod = {
 
 function inputDate(value: Date): string {
   return value.toISOString().slice(0, 10)
-}
-
-function shiftDay(value: string, amount: number): string {
-  const date = new Date(`${value}T00:00:00.000Z`)
-  date.setUTCDate(date.getUTCDate() + amount)
-  return inputDate(date)
 }
 
 function shiftMonth(value: string, amount: number): string {

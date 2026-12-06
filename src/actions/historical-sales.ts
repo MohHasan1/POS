@@ -10,11 +10,14 @@ import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { marketSupports } from '@/lib/market'
 import { saleSettlementSchema } from '@/lib/sale-settlement-validation'
 import { stockUnitKeySchema } from '@/lib/stock'
+import { maxAdjustedTotalMinor } from '@/lib/vat'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { getMarketContext } from '@/services/settings'
 
 const optionalText = z.string().trim().max(500).optional()
 const historicalSaleSchema = z.object({
+  adjustedTotalMinor: z.number().int().min(0).max(maxAdjustedTotalMinor).optional(),
+  customerPersonId: z.uuid().optional(),
   deductHistoricalStock: z.boolean().optional(),
   employeeId: z.uuid().nullable().optional(),
   externalReference: z
@@ -71,6 +74,8 @@ export async function recordHistoricalSaleAction(
     const issuedAt = new Date(dateInputToISOString(parsed.data.saleDate, market.profile))
     const { invoice } = await finalizeInvoiceWithSettlement(
       {
+        adjustedTotalMinor: parsed.data.adjustedTotalMinor,
+        customerPersonId: parsed.data.customerPersonId,
         employeeId: parsed.data.employeeId,
         idempotencyKey: parsed.data.idempotencyKey,
         invoiceType: market.profile.taxMode === 'none' ? 'sales' : 'simplified',

@@ -1,11 +1,12 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { z } from 'zod'
 
 import { requirePosAccess } from '@/lib/require-pos-access'
-import type { StockCountInput, StockPurchaseInput, StockSettingsInput } from '@/lib/stock'
-import { adjustStockCount, saveStockSettings } from '@/services/stock'
-import { postStockPurchase } from '@/services/stock-purchases'
+import { stockUnits, type StockCountInput, type StockPurchaseInput, type StockSettingsInput } from '@/lib/stock'
+import { adjustStockCount, getStockProduct, saveStockSettings } from '@/services/stock'
+import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
 
 async function saveStock<T>(save: () => Promise<T>) {
   await requirePosAccess()
@@ -13,6 +14,7 @@ async function saveStock<T>(save: () => Promise<T>) {
     const data = await save()
     revalidatePath('/stock', 'layout')
     revalidatePath('/checkout')
+    revalidatePath('/historical-sales')
     revalidatePath('/products')
     revalidatePath('/service-board')
     revalidatePath('/money/we-owe')
@@ -28,6 +30,16 @@ async function saveStock<T>(save: () => Promise<T>) {
 
 export async function postStockPurchaseAction(input: StockPurchaseInput) {
   return saveStock(() => postStockPurchase(input))
+}
+
+export async function getQuickRestockDetailsAction(productId: string, returnPath: '/checkout' | '/historical-sales') {
+  await requirePosAccess(returnPath === '/historical-sales' ? '/historical-sales' : '/checkout')
+  if (!z.uuid().safeParse(productId).success) return { ok: false as const }
+  const product = await getStockProduct(productId)
+  if (!product?.active || !product.trackStock || !stockUnits(product).some(({ buy }) => buy)) {
+    return { ok: false as const }
+  }
+  return { ok: true as const, product, prices: await getRestockPrices([product]) }
 }
 
 export async function saveStockSettingsAction(input: StockSettingsInput) {

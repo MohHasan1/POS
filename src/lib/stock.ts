@@ -5,6 +5,7 @@ export const baseStockUnit = 'piece'
 export const generatedCodePrefix = 'QP-'
 export const maxStockAmount = 99_999_999_999
 export const maxStockPieces = 1_000_000_000
+const maxPurchaseQuantity = 100_000
 export const stockLevels = ['allStock', 'inStock', 'low', 'zero', 'negative'] as const
 export type StockLevel = (typeof stockLevels)[number]
 
@@ -41,7 +42,7 @@ export const stockPurchaseSchema = z.object({
   items: z.array(z.object({
     productId: z.uuid(),
     unitKey: stockUnitKeySchema,
-    quantity: z.int().min(1).max(100_000),
+    quantity: z.int().min(1).max(maxPurchaseQuantity),
     unitPriceMinor: z.int().min(0).max(maxStockAmount),
     excludedVatMinor: z.int().min(0).max(maxStockAmount).optional(),
   })).min(1).max(100),
@@ -131,14 +132,24 @@ export function purchaseAmounts(quantity: number, priceMinor: number, excludedVa
   return { totalMinor, costMinor: totalMinor - excludedVatMinor }
 }
 
-export function stockShortages<T extends Pick<Product, 'id' | 'trackStock' | 'stockOnHand' | 'nameEnglish'>>(
-  products: readonly T[],
-  lines: readonly { productId?: string; quantityMilliunits: number; piecesPerUnit?: number }[],
-) {
+type StockSaleLine = { productId?: string; quantityMilliunits: number; piecesPerUnit?: number }
+
+export function stockSalePiecesByProduct(lines: readonly StockSaleLine[]) {
   const quantities = new Map<string, number>()
   for (const { productId, quantityMilliunits, piecesPerUnit = 1 } of lines) {
     if (productId) quantities.set(productId, (quantities.get(productId) ?? 0) + quantityMilliunits / 1000 * piecesPerUnit)
   }
+  return quantities
+}
+
+export function suggestedPurchaseQuantity(missingPieces: number, piecesPerUnit: number) {
+  return Math.min(maxPurchaseQuantity, Math.max(1, Math.ceil(missingPieces / piecesPerUnit)))
+}
+
+export function stockShortages<T extends Pick<Product, 'id' | 'trackStock' | 'stockOnHand' | 'nameEnglish'>>(
+  products: readonly T[], lines: readonly StockSaleLine[],
+) {
+  const quantities = stockSalePiecesByProduct(lines)
   return products.filter(({ id, trackStock, stockOnHand }) =>
     trackStock && quantities.has(id) && (quantities.get(id) ?? 0) > (stockOnHand ?? 0))
 }

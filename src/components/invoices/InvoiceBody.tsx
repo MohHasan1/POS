@@ -247,7 +247,8 @@ export function InvoiceBody({ invoice, qrDataURL, standard }: InvoiceBodyProps) 
                   </span>
                   {Boolean(adjustment) && (
                     <span className="mt-1 block text-[9px] text-neutral-600">
-                      <span dir="ltr">Adjustment incl. VAT</span> / <span dir="rtl">تسوية شاملة الضريبة</span>{' '}
+                      <span dir="ltr">{adjustment < 0 ? 'Discount incl. VAT' : 'Price increase incl. VAT'}</span> /{' '}
+                      <span dir="rtl">{adjustment < 0 ? 'خصم شامل الضريبة' : 'زيادة السعر شاملة الضريبة'}</span>{' '}
                       <span dir="ltr">{adjustment > 0 ? '+' : ''}{money(adjustment)}</span>
                     </span>
                   )}

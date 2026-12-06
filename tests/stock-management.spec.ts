@@ -7,7 +7,7 @@ import { getPayload } from 'payload'
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { estimateCartCosts, estimateStockCost } from '@/lib/checkout-cost'
 import { MARKET_PROFILES } from '@/lib/market'
-import { findScan, stockUnitIdentity, stockUnits } from '@/lib/stock'
+import { findScan, stockSalePiecesByProduct, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getCheckoutStockCosts } from '@/services/checkout-costs'
 import { dailyOpeningId } from '@/services/cash-opening'
@@ -114,6 +114,32 @@ describe('retail stock and supplier purchases', () => {
     })
     assert.equal(renamed.nameEnglish, 'Renamed tracked product')
     assert.deepEqual([renamed.priceMinor, stockUnits(renamed)[0].fallbackCostMinor], [14_000, 7_000])
+  })
+
+  it('posts stock independently and deducts the cart only when Checkout finalizes', async () => {
+    await configure('SA')
+    const product = await enable((await newProduct('Quick restock fixture')).id)
+    const supplier = await newPerson('Quick restock supplier')
+    const items = [{ productId: product.id, stockUnitKey: 'piece', quantityMilliunits: 2_000, unitPriceMinor: 12_000 }]
+    const requestedPieces = stockSalePiecesByProduct(items).get(product.id)!
+    assert.equal(suggestedPurchaseQuantity(requestedPieces - (product.stockOnHand ?? 0), 1), 2)
+    assert.equal(suggestedPurchaseQuantity(requestedPieces - (product.stockOnHand ?? 0), 10), 1)
+    assert.equal(suggestedPurchaseQuantity(-1, 1), 1)
+
+    const purchaseInput = {
+      id: randomUUID(), paymentMode: 'later' as const, supplierId: supplier.id,
+      items: [{ productId: product.id, unitKey: 'piece', quantity: 3, unitPriceMinor: 3_500 }],
+    }
+    const purchase = await postStockPurchase(purchaseInput)
+    assert.equal((await postStockPurchase(purchaseInput)).id, purchase.id)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, 3)
+    assert.equal((await getStockPurchase(purchase.id))?.remaining, 10_500)
+
+    const invoiceInput = { idempotencyKey: randomUUID(), invoiceType: 'simplified' as const, items }
+    assert.equal(await findByIdempotencyKey(invoiceInput.idempotencyKey), null)
+    const { invoice } = await finalizeInvoiceWithSettlement(invoiceInput, { cashAccount: 'cash' })
+    assert.equal(invoice.items[0].cost?.totalCostMinor, 7_000)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, 1)
   })
 
   it('creates a named pack unit and deducts physical pieces at checkout', async () => {
@@ -257,6 +283,8 @@ describe('retail stock and supplier purchases', () => {
       { amountMinor: 50_000, source: 'stock' },
       { amountMinor: 14_000, source: 'stock' },
     ])
+    const historicalCosts = estimateCartCosts(stockCosts, [{ ...items[1], piecesPerUnit: 1 }], false)
+    assert.deepEqual(historicalCosts, [{ amountMinor: 8_000, source: 'configured' }])
     assert.deepEqual(estimateStockCost(stockCosts[product.id], 12), { amountMinor: 64_000, source: 'stock' })
     assert.deepEqual(estimateStockCost(stockCosts[product.id], 21), { amountMinor: 127_000, source: 'estimated' })
     assert.equal(estimateStockCost({ ...stockCosts[product.id], fallback: null }, 21), undefined)
@@ -301,8 +329,14 @@ describe('retail stock and supplier purchases', () => {
     await postStockPurchase({ ...first, id: randomUUID(), items: [{ ...first.items[0], unitPriceMinor: 80_000 }] })
     assert.equal((await getStockProduct(product.id))?.stockOnHand, 8)
     const older = { entrySource: 'paperBackfill' as const, issuedAt: new Date(dateInputToISOString('2026-10-01', market)) }
-    const historical = await finalizeInvoice({ ...input, items: [items[1]], idempotencyKey: randomUUID() }, older)
+    const historical = await finalizeInvoiceWithSettlement({
+      ...input, items: [items[1]], adjustedTotalMinor: 23_000, idempotencyKey: randomUUID(),
+    }, older).then(({ invoice }) => invoice)
+    assert.equal(historical.issuedAt, older.issuedAt.toISOString())
+    assert.equal(historical.customerSnapshotName, customer.name)
+    assert.equal(historical.totalMinor, 23_000)
     assert.equal(historical.items[0].stock?.posted, false)
+    assert.equal(historical.items[0].cost?.totalCostMinor, historicalCosts[0]?.amountMinor)
     assert.equal((await getStockProduct(product.id))?.stockOnHand, 8)
     const deducted = await finalizeInvoice({ ...input, items: [items[1]], idempotencyKey: randomUUID() }, { ...older, deductHistoricalStock: true })
     assert.equal(deducted.items[0].stock?.posted, true)

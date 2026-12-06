@@ -30,7 +30,7 @@ export default async function CashSummaryPage({ searchParams }: {
   const [business, review, closing] = await Promise.all([
     isTotal ? getBusinessReport(filter, locale, false, now) : null,
     isTotal ? getCashSaleReview(market) : null,
-    cash.view.shift !== 'morning' ? getCashClosingForReport(filter, market, now, cash.balances?.closing ?? null) : null,
+    cash.singleDay ? getCashClosingForReport(filter, market, now, cash.dayClosing) : null,
   ])
   return (
     <div className="mx-auto max-w-7xl space-y-5">

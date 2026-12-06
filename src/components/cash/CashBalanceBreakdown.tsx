@@ -2,19 +2,22 @@ import { Fragment, type CSSProperties } from 'react'
 
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { cashBalanceActivity, cashBalanceRows, cashBalanceSectionTotals, cashBusinessMoneyOut, combinedAmount } from '@/lib/cash-summary-view'
+import type { CashForTomorrowAllocation } from '@/lib/cash-for-tomorrow'
+import { cashBalanceActivity, cashBalanceRows, cashBalanceSectionTotals, cashBusinessMoneyOut, cashSetAsideFigure, cashSetAsideForShift, combinedAmount } from '@/lib/cash-summary-view'
 import type { Dictionary } from '@/lib/localization'
 import type { CashReport } from '@/services/cash-report'
 
-export function CashBalanceEquations({ cash, dictionary, money }: {
+export function CashBalanceEquations({ cash, allocation, dictionary, money }: {
   cash: CashReport
+  allocation: CashForTomorrowAllocation | null
   dictionary: Dictionary
   money: (value: number) => string
 }) {
   const copy = dictionary.cashSummary
   const { moneyIn, moneyOut, breakdown } = cashBalanceActivity(cash)
   const businessMoneyOut = cashBusinessMoneyOut({ moneyOut, ownerPickup: breakdown.ownerPickup })
-  const { opening, total, label: totalLabel } = cashBalanceSectionTotals(cash)
+  const { opening, total, label: totalLabel } = cashBalanceSectionTotals(cash, allocation)
+  const setAside = cashSetAsideForShift(allocation, cash.view.shift)
   const closingLabel = totalLabel === 'total' ? (cash.balances?.current ? copy.current : copy.closing) : copy[totalLabel]
 
   return (
@@ -28,6 +31,7 @@ export function CashBalanceEquations({ cash, dictionary, money }: {
           ...(opening ? [{ label: copy.opening, value: opening[account] }] : []),
           { label: copy.income, value: moneyIn[account], operator: opening ? '+' : undefined },
           { label: copy.outflow, value: businessMoneyOut[account], operator: '−', detail: expenses ? `${copy.expensesPaid} ${money(-expenses)}` : undefined },
+          ...(account === 'cashMinor' && setAside ? [{ ...cashSetAsideFigure(setAside, copy), operator: setAside > 0 ? '−' : '+' }] : []),
           { label: closingLabel, value: total[account], operator: '=' },
         ]
 
@@ -56,13 +60,14 @@ export function CashBalanceEquations({ cash, dictionary, money }: {
   )
 }
 
-export function CashBalanceBreakdown({ cash, dictionary, money }: {
+export function CashBalanceBreakdown({ cash, allocation, dictionary, money }: {
   cash: CashReport
+  allocation: CashForTomorrowAllocation | null
   dictionary: Dictionary
   money: (value: number) => string
 }) {
   const copy = dictionary.cashSummary
-  const rows = cashBalanceRows(cash, copy)
+  const rows = cashBalanceRows(cash, copy, allocation)
 
   return (
     <div className="space-y-2">

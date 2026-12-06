@@ -4,8 +4,9 @@ import type { CashClosing, CashLedger } from '@/payload-types'
 import type { CashReport } from '@/services/cash-report'
 
 import type { BusinessReportFilter, BusinessReportPeriod, BusinessReportSummary } from './business-report-types'
+import { shiftCalendarDate } from './calendar'
 import { cashPaymentTotals, type CashBalances } from './cash'
-import { allocateCashForTomorrow } from './cash-for-tomorrow'
+import { allocateCashForTomorrow, type CashForTomorrowAllocation } from './cash-for-tomorrow'
 import type { CashShift, CashShiftSummary } from './cash-shifts'
 import type { Dictionary } from './localization'
 import type { MarketProfile } from './market'
@@ -41,6 +42,13 @@ export function cashSummaryHref(filter: BusinessReportFilter, { shift = 'total',
   if (shift !== 'total') params.set('shift', shift)
   if (page > 1) params.set('page', String(page))
   return `${cashSummaryPath}?${params}`
+}
+
+export function cashSummaryDayHref(day: string, today: string, shift: CashShift) {
+  const filter: BusinessReportFilter = day === today ? { period: 'today' }
+    : day === shiftCalendarDate(today, -1) ? { period: 'yesterday' }
+    : { period: 'custom', startDate: day, endDate: day }
+  return cashSummaryHref(filter, { shift })
 }
 
 export function cashReportPeriodLabels(dictionary: Dictionary): Record<BusinessReportPeriod, string> {
@@ -108,10 +116,12 @@ function cashReportShiftActivity(cash: CashReport) {
   return { moneyIn, moneyOut, ownerPickup: breakdown.ownerPickup }
 }
 
-export function eveningCashTotals(cash: CashReport) {
+export function eveningCashTotals(cash: CashReport, allocation?: CashForTomorrowAllocation | null) {
   const activity = cashReportShiftActivity(cash)
-  const evening = cashShiftChange(activity)
-  const { opening: morningCarry, closing: withMorning } = cashReportBusinessBalances(cash)
+  const evening = cashAfterSetAside(cashShiftChange(activity), cashSetAsideForShift(allocation, 'evening'))
+  const { opening: morningOpening, closing } = cashReportBusinessBalances(cash)
+  const morningCarry = morningOpening && cashAfterSetAside(morningOpening, cashSetAsideForShift(allocation, 'morning'))
+  const withMorning = closing && cashAfterSetAside(closing, cashSetAsideForShift(allocation, 'total'))
   const startingCash = morningCarry === null ? null : cash.openingEditor.balances.cashMinor
   return {
     evening,
@@ -124,47 +134,60 @@ export function eveningCashTotals(cash: CashReport) {
   }
 }
 
-export function cashForTomorrowAllocation(cash: CashReport, tomorrowCash: number) {
-  const { view, shiftSummaries, openingEditor } = cash
-  if (!view.day || view.shift === 'morning') return null
-  const { closing } = cashReportBusinessBalances(cash)
+export function cashForTomorrowAllocation(cash: CashReport, tomorrowCash?: number | null, needsReview = false) {
+  const { shiftSummaries, openingEditor } = cash
+  if (!shiftSummaries || tomorrowCash == null || needsReview) return null
+  const { morning, evening } = shiftSummaries
+  const { closing } = cashBusinessBalances(morning)
   if (!closing) return null
 
   const startingCash = openingEditor.balances.cashMinor
-  const dayCash = closing.cashMinor - startingCash
-  const eveningCash = view.shift === 'evening' ? cashShiftChange(cashReportShiftActivity(cash)).cashMinor
-    : shiftSummaries?.evening ? cashShiftChange(shiftSummaries.evening).cashMinor : null
-  return allocateCashForTomorrow(startingCash, tomorrowCash, dayCash - (eveningCash ?? 0), eveningCash)
+  const eveningCash = evening ? cashShiftChange(evening).cashMinor : null
+  return allocateCashForTomorrow(startingCash, tomorrowCash, closing.cashMinor - startingCash, eveningCash)
 }
 
-export function cashBalanceSectionTotals(cash: CashReport) {
+export function cashSetAsideForShift(allocation: CashForTomorrowAllocation | null | undefined, shift: CashShift) {
+  return (shift === 'total' ? allocation?.change : allocation?.[shift]?.adjustment) ?? 0
+}
+
+export function cashAfterSetAside(balance: CashBalances, amount: number): CashBalances {
+  return { ...balance, cashMinor: balance.cashMinor - amount }
+}
+
+export function cashSetAsideFigure(amount: number, copy: CashLabels) {
+  return { label: amount < 0 ? copy.releasedStartingCash : copy.setAsideForTomorrow, value: Math.abs(amount) }
+}
+
+export function cashBalanceSectionTotals(cash: CashReport, allocation?: CashForTomorrowAllocation | null) {
   if (!cash.singleDay) {
     const { net, breakdown } = cash.activity
     return { opening: null, total: cashBeforeOwnerPickup(net, breakdown.ownerPickup), label: 'netActivity' as const }
   }
-  if (cash.view.shift === 'evening') {
-    return { opening: null, total: cashShiftChange(cashReportShiftActivity(cash)), label: 'eveningTotal' as const }
+  const shift = cash.view.shift
+  const setAside = cashSetAsideForShift(allocation, shift)
+  if (shift === 'evening') {
+    return { opening: null, total: cashAfterSetAside(cashShiftChange(cashReportShiftActivity(cash)), setAside), label: 'eveningTotal' as const }
   }
   const { opening, total } = cashReportBusinessBalances(cash)
-  return { opening, total, label: cash.balances ? 'total' as const : 'netActivity' as const }
+  return { opening, total: cashAfterSetAside(total, setAside), label: cash.balances ? 'total' as const : 'netActivity' as const }
 }
 
 export function cashBalanceActivity({ singleDay, balances, activity }: CashReport) {
   return singleDay ? balances ?? activity : activity
 }
 
-export function cashDrawerFigures(cash: CashReport, copy: CashLabels) {
+export function cashDrawerFigures(cash: CashReport, copy: CashLabels, allocation?: CashForTomorrowAllocation | null) {
   const { balances, activity, openingEditor, view } = cash
+  const setAside = cashSetAsideForShift(allocation, view.shift)
   if (view.shift === 'evening') {
-    const totals = eveningCashTotals(cash)
+    const totals = eveningCashTotals(cash, allocation)
     return {
       cash: [
         { label: copy.morningCashWithStarting, value: totals.morningCarry?.cashMinor ?? null },
         { label: copy.dayStartingCash, value: totals.startingCash },
         { label: copy.cashSalesReceived, value: activity.breakdown.salesReceived.cashMinor },
         { label: copy.outflow, value: totals.moneyOut.cashMinor },
-        { label: copy.eveningCashWithStarting, value: totals.withStartingCash },
-        { label: copy.eveningCashOnly, value: totals.evening.cashMinor },
+        { ...cashSetAsideFigure(setAside, copy), value: allocation ? Math.abs(setAside) : null },
       ],
       bank: [
         { label: copy.bankSalesReceived, value: activity.breakdown.salesReceived.bankMinor },
@@ -176,7 +199,7 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels) {
 
   const { opening, closing } = cashReportBusinessBalances(cash)
   const cashFigures = [
-    { label: copy.cashBalance, value: closing?.cashMinor ?? null },
+    { label: copy.cashBalance, value: closing && closing.cashMinor - setAside },
     { label: copy.cashSalesReceived, value: activity.breakdown.salesReceived.cashMinor },
   ]
   const bankFigures = [
@@ -189,7 +212,7 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels) {
         ...cashFigures,
         {
           label: copy.cashChange,
-          value: closing && opening ? closing.cashMinor - opening.cashMinor : null,
+          value: closing && opening ? closing.cashMinor - opening.cashMinor - setAside : null,
         },
       ],
       bank: bankFigures,
@@ -207,7 +230,7 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels) {
       ...cashFigures,
       { label: copy.dayStartingCash, value: balances ? startingCash : null },
       { label: copy.outflow, value: paid('cashMinor') },
-      { label: copy.shiftCashAfterPayments, value: change.cashMinor },
+      { label: copy.shiftCashAfterPayments, value: change.cashMinor - setAside },
     ],
     bank: [
       ...bankFigures,
@@ -215,6 +238,15 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels) {
       { label: copy.shiftBankChange, value: change.bankMinor },
     ],
   }
+}
+
+export function eveningCashResultFigures(cash: CashReport, copy: CashLabels, allocation?: CashForTomorrowAllocation | null) {
+  const totals = eveningCashTotals(cash, allocation)
+  return [
+    { label: copy.eveningCashWithStarting, value: totals.withStartingCash },
+    { label: copy.eveningCashOnly, value: totals.evening.cashMinor },
+    { label: copy.totalCashWithMorning, value: totals.withMorning?.cashMinor ?? null },
+  ]
 }
 
 export function ownerWithdrawalSections(cash: CashReport, copy: CashLabels) {
@@ -234,10 +266,11 @@ export function ownerWithdrawalSections(cash: CashReport, copy: CashLabels) {
   }))
 }
 
-export function openingBalanceRows(cash: CashReport, dictionary: Dictionary) {
+export function openingBalanceRows(cash: CashReport, dictionary: Dictionary, allocation?: CashForTomorrowAllocation | null) {
   if (!cash.singleDay) return []
-  const { opening, closing: ending } = cashReportBusinessBalances(cash)
-  if (!opening || !ending) return []
+  const { opening, closing } = cashReportBusinessBalances(cash)
+  if (!opening || !closing) return []
+  const ending = cashAfterSetAside(closing, cashSetAsideForShift(allocation, cash.view.shift))
   const copy = dictionary.cashSummary
   const accounts = [
     { key: 'cashMinor', title: copy.openingCash, formula: copy.openingCashFormula,
@@ -312,9 +345,10 @@ export function cashSummaryFigures(cash: CashReport, summary: BusinessReportSumm
 
 type BalanceRow = { label: string; amounts: Amounts; signed?: boolean; total?: boolean }
 
-export function cashBalanceRows(cash: CashReport, copy: CashLabels): BalanceRow[] {
+export function cashBalanceRows(cash: CashReport, copy: CashLabels, allocation?: CashForTomorrowAllocation | null): BalanceRow[] {
   const { breakdown } = cashBalanceActivity(cash)
-  const { opening, total, label } = cashBalanceSectionTotals(cash)
+  const { opening, total, label } = cashBalanceSectionTotals(cash, allocation)
+  const setAside = cashSetAsideForShift(allocation, cash.view.shift)
   return [
     ...(opening ? [{ label: copy.opening, amounts: opening }] : []),
     {
@@ -324,6 +358,7 @@ export function cashBalanceRows(cash: CashReport, copy: CashLabels): BalanceRow[
     },
     ...(['otherIn', 'expensesPaid', 'payrollPaid', 'moneyPaidToPeople', 'stockPurchasesPaid', 'otherOut', 'transfers', 'adjustments'] as const)
       .map((kind) => ({ label: copy[kind], amounts: breakdown[kind], signed: true })),
+    ...(setAside ? [{ label: cashSetAsideFigure(setAside, copy).label, amounts: { cashMinor: -setAside, bankMinor: 0 }, signed: true }] : []),
     { label: copy[label], amounts: total, total: true },
   ]
 }

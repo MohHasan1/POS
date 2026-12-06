@@ -47,7 +47,7 @@ export type CheckoutItemInput = {
 }
 
 export type FinalizeInvoiceInput = {
-  adjustedSubtotalMinor?: number
+  adjustedTotalMinor?: number
   buyer?: BuyerInput
   customerPersonId?: string
   employeeId?: string | null

@@ -47,14 +47,15 @@ import {
   type ProductSummary,
 } from '@/lib/pos-types'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
-import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine, maxAdjustedSubtotalMinor } from '@/lib/vat'
-import { findScan, stockShortages, stockUnits } from '@/lib/stock'
+import { applyInvoiceTotal, calculateInvoiceTotals, calculateLine, maxAdjustedTotalMinor } from '@/lib/vat'
+import { findScan, stockSalePiecesByProduct, stockShortages, stockUnits } from '@/lib/stock'
 import type { MoneyPerson } from '@/payload-types'
 
 import type { CartItem } from './checkout-cart'
 import { CheckoutCustomProductDialog } from './CheckoutCustomProductDialog'
 import { CheckoutProductList } from './CheckoutProductList'
 import { CheckoutProductNames } from './CheckoutProductNames'
+import { CheckoutQuickRestock } from './CheckoutQuickRestock'
 import { CheckoutTotalAdjustment } from './CheckoutTotalAdjustment'
 import { CheckoutBuyingEstimate, CheckoutCostValue, sellingPriceLabel } from './CheckoutUnitPrices'
 
@@ -117,7 +118,7 @@ export function CheckoutClient({
   const [quantityInputs, setQuantityInputs] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [saleConfirmationOpen, setSaleConfirmationOpen] = useState(false)
-  const [adjustedSubtotal, setAdjustedSubtotal] = useState<string | null>(null)
+  const [adjustedTotal, setAdjustedTotal] = useState<string | null>(null)
   const [cashAccount, setCashAccount] = useState<CashAccount>('cash')
   const [bankPending, setBankPending] = useState(false)
   const [historicalSuccess, setHistoricalSuccess] = useState(false)
@@ -148,13 +149,14 @@ export function CheckoutClient({
   )
   const historical = saleMode === 'historical'
   const unadjustedLines = cart.map((item) => calculateLine(item))
-  const originalSubtotalMinor = unadjustedLines.reduce((sum, item) => sum + item.netMinor, 0)
-  const canAdjustTotal = !historical && originalSubtotalMinor > 0
-  const parsedSubtotal = canAdjustTotal && adjustedSubtotal !== null ? decimalToMinor(adjustedSubtotal, market) : null
-  const adjustedSubtotalMinor = parsedSubtotal !== null && parsedSubtotal <= maxAdjustedSubtotalMinor ? parsedSubtotal : null
-  const invalidAdjustedTotal = canAdjustTotal && adjustedSubtotal !== null && adjustedSubtotalMinor === null
-  const calculated = applyInvoiceSubtotal(unadjustedLines, adjustedSubtotalMinor ?? undefined)
-  const cartCosts = stockCosts ? estimateCartCosts(stockCosts, cart) : []
+  const originalTotalMinor = unadjustedLines.reduce((sum, item) => sum + item.totalMinor, 0)
+  const canAdjustTotal = originalTotalMinor > 0
+  const parsedTotal = canAdjustTotal && adjustedTotal !== null ? decimalToMinor(adjustedTotal, market) : null
+  const adjustedTotalMinor = parsedTotal !== null && parsedTotal <= maxAdjustedTotalMinor ? parsedTotal : null
+  const invalidAdjustedTotal = canAdjustTotal && adjustedTotal !== null && adjustedTotalMinor === null
+  const calculated = applyInvoiceTotal(unadjustedLines, adjustedTotalMinor ?? undefined)
+  const deductFromStock = !historical || deductHistoricalStock
+  const cartCosts = stockCosts ? estimateCartCosts(stockCosts, cart, deductFromStock) : []
   const totals = calculateInvoiceTotals(calculated)
   const showPaymentAccount = !historical && !settlement.enabled && totals.totalMinor > 0
   const cartQuantityMilliunits = cart.reduce((total, item) => total + item.quantityMilliunits * (item.piecesPerUnit ?? 1), 0)
@@ -162,7 +164,8 @@ export function CheckoutClient({
     maximumFractionDigits: 3,
   }).format(cartQuantityMilliunits / 1000)
   const uniqueProductCount = new Set(cart.map((item) => item.productId ?? item.key)).size
-  const shortages = !historical || deductHistoricalStock ? stockShortages(products, cart) : []
+  const shortages = deductFromStock ? stockShortages(products, cart) : []
+  const requestedStock = stockSalePiecesByProduct(cart)
   const moneyLocale = marketLocale(market, locale)
   const historicalDateLabel =
     historical && saleDate
@@ -333,7 +336,7 @@ export function CheckoutClient({
 
   function closeSaleConfirmation() {
     setSaleConfirmationOpen(false)
-    setAdjustedSubtotal(null)
+    setAdjustedTotal(null)
   }
 
   function finalize() {
@@ -360,6 +363,8 @@ export function CheckoutClient({
       }))
       const result = historical
         ? await recordHistoricalSaleAction({
+            adjustedTotalMinor: adjustedTotalMinor ?? undefined,
+            customerPersonId: settlement.personId || undefined,
             deductHistoricalStock,
             employeeId,
             externalReference,
@@ -369,7 +374,7 @@ export function CheckoutClient({
             settlement: parsedSettlement.settlement,
           })
         : await finalizeInvoiceAction({
-            adjustedSubtotalMinor: adjustedSubtotalMinor ?? undefined,
+            adjustedTotalMinor: adjustedTotalMinor ?? undefined,
             customerPersonId: settlement.personId || undefined,
             cashAccount: !parsedSettlement.settlement ? cashAccount : undefined,
             bankPending: !parsedSettlement.settlement && cashAccount === 'bank' && bankPending,
@@ -392,7 +397,7 @@ export function CheckoutClient({
         setIdempotencyKey(crypto.randomUUID())
         setSettlement(createSaleSettlementDraft(saleDate))
         setDeductHistoricalStock(false)
-        setSaleConfirmationOpen(false)
+        closeSaleConfirmation()
         setHistoricalSuccess(true)
         return
       }
@@ -541,6 +546,7 @@ export function CheckoutClient({
             const cost = cartCosts[index]
             const unitCost = cost && { ...cost, amountMinor: Math.round(cost.amountMinor * 1_000 / item.quantityMilliunits) }
             const tracked = Boolean(item.productId && item.stockUnitKey)
+            const restockProduct = tracked ? products.find(({ id }) => id === item.productId) : undefined
             const buyingEstimate = item.productId && item.stockUnitKey
               ? buyingEstimates?.[item.productId]?.[item.stockUnitKey]
               : undefined
@@ -566,15 +572,23 @@ export function CheckoutClient({
                       language={secondaryLanguage} className="text-sm" />
                     {item.stockUnitName && <p className="text-xs text-muted-foreground">{item.stockUnitName}</p>}
                   </div>
-                  <Button
-                    aria-label={dictionary.remove}
-                    size="icon-sm"
-                    variant="ghost"
-                    className="text-destructive hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20"
-                    onClick={() => removeItem(item.key)}
-                  >
-                    <Trash2 />
-                  </Button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {restockProduct?.trackStock && stockUnits(restockProduct).some(({ buy }) => buy) && (
+                      <CheckoutQuickRestock dictionary={dictionary} market={market} people={people} today={saleToday}
+                        productId={restockProduct.id} preferredUnitKey={item.stockUnitKey}
+                        returnPath={historical ? '/historical-sales' : '/checkout'}
+                        requestedPieces={requestedStock.get(restockProduct.id) ?? 0} disabled={!settingsReady || pending} />
+                    )}
+                    <Button
+                      aria-label={dictionary.remove}
+                      size="icon-sm"
+                      variant="ghost"
+                      className="text-destructive hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20"
+                      onClick={() => removeItem(item.key)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
                 </div>
                 {stockCosts && (
                   <div className="space-y-1 text-xs tabular-nums">
@@ -850,8 +864,8 @@ export function CheckoutClient({
             </DialogDescription>
           </DialogHeader>
           {canAdjustTotal && <CheckoutTotalAdjustment dictionary={dictionary} market={market} locale={moneyLocale}
-            originalMinor={originalSubtotalMinor} adjustedMinor={adjustedSubtotalMinor} totals={totals} value={adjustedSubtotal}
-            disabled={pending} onChange={setAdjustedSubtotal} />}
+            originalMinor={originalTotalMinor} adjustedMinor={adjustedTotalMinor} totals={totals} value={adjustedTotal}
+            disabled={pending} onChange={setAdjustedTotal} />}
           {showPaymentAccount && (
             <CashAccountSelector dictionary={dictionary} value={cashAccount} onChange={setCashAccount}
               bankPending={bankPending} onBankPending={setBankPending} />
@@ -870,7 +884,7 @@ export function CheckoutClient({
             market={market}
             paidAmountLabel={historical ? dictionary.paidOnSaleDateOptional : undefined}
             people={people}
-            showOptionalPerson={!historical}
+            showOptionalPerson
             today={saleToday}
             totals={totals}
             value={settlement}

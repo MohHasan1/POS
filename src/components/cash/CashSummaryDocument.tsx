@@ -39,10 +39,10 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
     profit, totalProfitExpenses, profitExpenses, profitNote } = cashSummaryFigures(cash, summary, filter.period, dictionary, market)
   const movementLabels = cashMovementLabels(copy)
   const { activity } = cash
-  const openingBalances = openingBalanceRows(cash, dictionary)
-  const drawer = cash.singleDay ? cashDrawerFigures(cash, copy) : null
+  const allocation = cashForTomorrowAllocation(cash, closing?.nextDayCashMinor, Boolean(closingReview))
+  const openingBalances = openingBalanceRows(cash, dictionary, allocation)
+  const drawer = cash.singleDay ? cashDrawerFigures(cash, copy, allocation) : null
   const excludesVat = market.taxMode === 'saudiVat'
-  const allocation = closing?.nextDayCashMinor != null && !closingReview ? cashForTomorrowAllocation(cash, closing.nextDayCashMinor) : null
 
   return (
     <ProfessionalReportLayout dictionary={dictionary} displayLocale={displayLocale} report={report}
@@ -96,7 +96,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
             </TableRow>
           </TableHeader>
           <TableBody>
-            {cashBalanceRows(cash, copy).map(({ label, amounts, total }) => (
+            {cashBalanceRows(cash, copy, allocation).map(({ label, amounts, total }) => (
               <TableRow key={label} className={`professional-report-row border-b border-black/20${total ? ' bg-black/5 font-semibold' : ''}`}>
                 <TableHead scope="row" className="h-auto p-1.5 text-left whitespace-normal font-medium">{label}</TableHead>
                 <TableCell className="p-1.5 text-right tabular-nums">{money(amounts.cashMinor)}</TableCell>

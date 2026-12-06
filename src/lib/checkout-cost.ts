@@ -54,11 +54,15 @@ export function estimateCartCosts(stock: CheckoutStockCosts, lines: readonly {
   piecesPerUnit?: number
   stockUnitKey?: string
   unitCostMinor?: number | null
-}[]) {
+}[], deductFromStock = true) {
   const positions = new Map<string, CostPosition>()
   return lines.map(({ productId, quantityMilliunits, piecesPerUnit, stockUnitKey, unitCostMinor }) => {
     const inventory = productId ? stock[productId] : undefined
     if (inventory && productId && piecesPerUnit) {
+      if (!deductFromStock) {
+        const fallback = stockUnitKey ? inventory.unitFallbacks[stockUnitKey] : undefined
+        return configuredCheckoutCost(fallback?.costMinor, quantityMilliunits)
+      }
       const position = positions.get(productId) ?? { index: 0 }
       positions.set(productId, position)
       return estimateStockCost(inventory, quantityMilliunits / 1_000 * piecesPerUnit, position, stockUnitKey)

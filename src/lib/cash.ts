@@ -164,3 +164,29 @@ export function cashAccountForPayment(method: string | null | undefined): CashAc
 export function cashDeltas(account: CashAccount, amount: number): CashBalances {
   return account === 'cash' ? { cashMinor: amount, bankMinor: 0 } : { cashMinor: 0, bankMinor: amount }
 }
+
+export function cashMovementDeltas(input: CashMovementInput, current?: CashBalances | null): CashBalances {
+  if (input.kind === 'transfer') {
+    const cashMinor = input.account === 'cash' ? -input.amountMinor : input.amountMinor
+    return { cashMinor, bankMinor: -cashMinor }
+  }
+
+  const { cashMinor, bankMinor } = 'account' in input ? {
+    cashMinor: input.account === 'cash' ? input.amountMinor : undefined,
+    bankMinor: input.account === 'bank' ? input.amountMinor : undefined,
+  } : input
+  if (input.kind === 'reconcile') {
+    if (!current) throw new Error('Enter your starting balances first.')
+    return {
+      cashMinor: cashMinor === undefined ? 0 : cashMinor - current.cashMinor,
+      bankMinor: bankMinor === undefined ? 0 : bankMinor - current.bankMinor,
+    }
+  }
+
+  const sign = input.kind === 'outflow' ? -1 : 1
+  return { cashMinor: cashMinor ? cashMinor * sign : 0, bankMinor: bankMinor ? bankMinor * sign : 0 }
+}
+
+export function cashMovementExceedsBalance(deltas: CashBalances, available: CashBalances) {
+  return -deltas.cashMinor > Math.max(0, available.cashMinor) || -deltas.bankMinor > Math.max(0, available.bankMinor)
+}

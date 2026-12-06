@@ -5,7 +5,7 @@ import { resolveBusinessReportPeriod } from '@/lib/business-report-periods'
 import { cashMovementCanChangeShift, cashMovementShift, cashShiftRange, cashShiftView, type CashShift, type CashShiftSummary, type CashWorkShift } from '@/lib/cash-shifts'
 import type { BusinessReportFilter, BusinessReportRange } from '@/lib/business-report-types'
 import { dateInputToISOString, todayDateInput, toMarketDateInput } from '@/lib/calendar'
-import { cashDeltas, type CashBalances, type CashMovementInput, type CashMovementShiftInput, type CashOpeningInput, type DailyCashOpeningInput } from '@/lib/cash'
+import { cashMovementDeltas, cashMovementExceedsBalance, type CashBalances, type CashMovementInput, type CashMovementShiftInput, type CashOpeningInput, type DailyCashOpeningInput } from '@/lib/cash'
 import { getMarketProfile, type MarketProfile } from '@/lib/market'
 import type { CashLedger } from '@/payload-types'
 
@@ -173,10 +173,12 @@ export async function recordCashMovement(input: CashMovementInput) {
       throw new Error('Use today for a count and today or an earlier date for other movements.')
     }
     const effectiveAt = date === today ? now.toISOString() : dateInputToISOString(date, profile)
-    const balances = await cashMovementDeltas(input, now, req)
+    const current = input.kind === 'reconcile' ? await getCurrentCashBalances(now, req) : null
+    const balances = cashMovementDeltas(input, current)
+    if (input.kind === 'reconcile' && !input.note.trim()) throw new Error('Enter a reason for the count correction.')
     if (input.kind === 'outflow' || input.kind === 'transfer') {
       const available = await getCashMovementBalances(profile, date, now, req)
-      if (available && (['cashMinor', 'bankMinor'] as const).some((account) => -balances[account] > Math.max(0, available[account]))) {
+      if (available && cashMovementExceedsBalance(balances, available)) {
         throw new Error('The amount exceeds the available balance.')
       }
     }
@@ -275,32 +277,6 @@ async function reportLedgerExcludingSalesVat(
   return recorded.size ? normalized.map((row) => recorded.get(row.id) ?? row) : normalized
 }
 
-async function cashMovementDeltas(input: CashMovementInput, now: Date, req: CashRequest): Promise<CashBalances> {
-  if (input.kind === 'transfer') {
-    const balances = cashDeltas(input.account, -input.amountMinor)
-    addBalances(balances, cashDeltas(input.account === 'cash' ? 'bank' : 'cash', input.amountMinor))
-    return balances
-  }
-
-  const amounts = 'account' in input ? {
-    cashMinor: input.account === 'cash' ? input.amountMinor : undefined,
-    bankMinor: input.account === 'bank' ? input.amountMinor : undefined,
-  } : input
-
-  if (input.kind === 'reconcile') {
-    const current = await getCurrentCashBalances(now, req)
-    if (!current) throw new Error('Enter your starting balances first.')
-    if (!input.note.trim()) throw new Error('Enter a reason for the count correction.')
-    return {
-      cashMinor: amounts.cashMinor === undefined ? 0 : amounts.cashMinor - current.cashMinor,
-      bankMinor: amounts.bankMinor === undefined ? 0 : amounts.bankMinor - current.bankMinor,
-    }
-  }
-
-  const sign = input.kind === 'outflow' ? -1 : 1
-  return { cashMinor: amounts.cashMinor ? amounts.cashMinor * sign : 0, bankMinor: amounts.bankMinor ? amounts.bankMinor * sign : 0 }
-}
-
 export async function getCashReport(
   filter: BusinessReportFilter, market: MarketProfile, requestedPage: number | 'all',
   now = new Date(), req?: CashRequest, requestedShift?: CashShift,
@@ -338,7 +314,7 @@ export async function getCashReport(
   const openings = docs.filter(({ kind }) => kind === 'opening')
     .map((row) => snapshot && row.updatedAt > snapshot.recordedThrough ? originalOpeningAmounts(row) : row)
   const usesVat = market.taxMode === 'saudiVat'
-  const paymentSources = await getPaymentSources(payload, usesVat ? storedRows : rowsInRange(storedRows, range, rangeTime), req)
+  const paymentSources = await getPaymentSources(payload, usesVat ? storedRows : rowsInRange(storedRows, selected, rangeTime), req)
   const through = usesVat
     ? await reportLedgerExcludingSalesVat(payload, storedRows, paymentSources, initial, openings, market, req)
     : storedRows
@@ -350,8 +326,8 @@ export async function getCashReport(
   const balancesFor = (period: BusinessReportRange) =>
     reportOpening && summarizeCash(reportOpening, through, period, now, paymentSources, rangeTime)
   const balances = balancesFor(balanceRange)
-  const dayBalances = balances && balanceRange.start !== dayStart
-    ? balancesFor({ ...balanceRange, start: dayStart })
+  const dayBalances = view.shift !== 'total' || (balances && balanceRange.start !== dayStart)
+    ? balancesFor({ ...selected, start: dayStart })
     : balances
   // Evening opens with the physical handover. Keep Morning's withdrawals available for the business view.
   const openingOwnerPickup = view.shift === 'evening' && dayBalances && balances ? {
@@ -359,12 +335,13 @@ export async function getCashReport(
     bankMinor: dayBalances.breakdown.ownerPickup.bankMinor - balances.breakdown.ownerPickup.bankMinor,
   } : emptyOpening
   function summarizeShift(shift: 'morning' | 'evening', priorPickup?: CashBalances) {
+    if (view.shift === shift) return shiftSummary(balances, activity, openingOwnerPickup)
     const period = cashShiftRange(shift, selected, handoverAt)
     const shiftBalances = balancesFor(period)
     const shiftActivity = shiftBalances ?? summarizeCashActivity(rowsInRange(through, period, rangeTime), paymentSources)
     return shiftSummary(shiftBalances, shiftActivity, shiftBalances ? priorPickup : undefined)
   }
-  const morning = view.shift === 'total' && view.available
+  const morning = view.day
     ? handoverAt ? summarizeShift('morning') : shiftSummary(balances, activity)
     : null
   const shiftSummaries = morning ? {
@@ -384,6 +361,7 @@ export async function getCashReport(
   return {
     view,
     shiftSummaries,
+    dayClosing: dayBalances?.closing ?? null,
     openingOwnerPickup,
     startedAt: initial?.effectiveAt ?? null,
     singleDay,

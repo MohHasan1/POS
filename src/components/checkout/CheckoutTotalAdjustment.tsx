@@ -15,24 +15,23 @@ export function CheckoutTotalAdjustment({ dictionary, market, locale, originalMi
   locale: string
   originalMinor: number
   adjustedMinor: number | null
-  totals: { vatMinor: number; totalMinor: number }
+  totals: { subtotalMinor: number; vatMinor: number }
   value: string | null
   disabled: boolean
   onChange: (value: string | null) => void
 }) {
   const id = useId()
   const usesVat = market.taxMode === 'saudiVat'
-  const label = usesVat ? dictionary.adjustFinalTotalBeforeVat : dictionary.adjustFinalTotal
   if (value === null) {
     return <Button type="button" variant="outline" className="justify-self-start" disabled={disabled}
-      onClick={() => onChange(minorToDecimal(originalMinor, market))}>{label}</Button>
+      onClick={() => onChange(minorToDecimal(originalMinor, market))}>{dictionary.adjustFinalTotal}</Button>
   }
 
   const difference = adjustedMinor === null ? null : adjustedMinor - originalMinor
   const money = (amount: number) => formatMoney(amount, market, locale)
   return (
     <div className="space-y-2 rounded-lg bg-muted/50 p-3">
-      <Label htmlFor={id}>{usesVat ? dictionary.subtotal : dictionary.total}</Label>
+      <Label htmlFor={id}>{usesVat ? dictionary.totalIncludingVat : dictionary.total}</Label>
       <div className="flex gap-2">
         <Input id={id} value={value} inputMode="decimal" className="min-w-0 bg-background" disabled={disabled}
           aria-invalid={adjustedMinor === null || undefined} aria-describedby={`${id}-difference`}
@@ -42,16 +41,16 @@ export function CheckoutTotalAdjustment({ dictionary, market, locale, originalMi
       <div id={`${id}-difference`} aria-live="polite" className="text-sm tabular-nums text-muted-foreground">
         {difference === null ? <p>{dictionary.finalTotalInvalid}</p> : (
           <dl className="space-y-1">
-            <div className="flex justify-between gap-2">
-              <dt>{dictionary.finalTotalAdjustment}</dt>
-              <dd>{difference > 0 ? '+' : ''}{money(difference)}</dd>
-            </div>
+            {difference !== 0 && (
+              <div className="flex justify-between gap-2 font-semibold text-foreground">
+                <dt>{difference < 0 ? dictionary.discount : dictionary.priceIncrease}</dt>
+                <dd>{difference > 0 ? '+' : ''}{money(difference)}</dd>
+              </div>
+            )}
             {usesVat && (
               <>
+                <div className="flex justify-between gap-2"><dt>{dictionary.subtotal}</dt><dd>{money(totals.subtotalMinor)}</dd></div>
                 <div className="flex justify-between gap-2"><dt>{dictionary.vat}</dt><dd>{money(totals.vatMinor)}</dd></div>
-                <div className="flex justify-between gap-2 font-semibold text-foreground">
-                  <dt>{dictionary.totalIncludingVat}</dt><dd>{money(totals.totalMinor)}</dd>
-                </div>
               </>
             )}
           </dl>

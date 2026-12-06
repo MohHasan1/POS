@@ -89,7 +89,8 @@ export function SalesInvoiceTemplate({ invoice }: { invoice: Invoice }) {
                   )}
                   {Boolean(adjustment) && (
                     <span className="mt-1 block text-[9px] text-neutral-600">
-                      Adjustment / সমন্বয় {adjustment > 0 ? '+' : ''}{money(adjustment)}
+                      {adjustment < 0 ? 'Discount / ছাড়' : 'Price increase / মূল্য বৃদ্ধি'}{' '}
+                      {adjustment > 0 ? '+' : ''}{money(adjustment)}
                     </span>
                   )}
                 </td>

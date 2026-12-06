@@ -1,20 +1,15 @@
 'use client'
 
-import { FileDown, Pencil } from 'lucide-react'
-import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useId, useState, useTransition, type FormEvent } from 'react'
+import { useState, useTransition } from 'react'
 
 import { ReportSalesPayments } from '@/components/reports/ReportSalesPayments'
-import { Button, buttonVariants } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Button } from '@/components/ui/button'
 import { SettingsSection } from '@/components/ui/settings-section'
-import type { BusinessReportFilter, BusinessReportPeriod, BusinessReportSummary, BusinessReportWarnings } from '@/lib/business-report-types'
+import type { BusinessReportFilter, BusinessReportSummary, BusinessReportWarnings } from '@/lib/business-report-types'
 import { dateInputToISOString, formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
 import { summarizeSalesPayments } from '@/lib/cash'
-import { cashBalanceSectionTotals, cashForTomorrowAllocation, cashReportParams, cashReportPeriodLabels, cashSummaryFigures, cashSummaryHref, cashSummaryPath, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
+import { cashBalanceSectionTotals, cashForTomorrowAllocation, cashSummaryFigures, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale, type MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
@@ -35,6 +30,7 @@ import { CashSaleReviewDialog } from './CashSaleReviewDialog'
 import { CashShiftNavigation } from './CashShiftNavigation'
 import { CashShiftSummaries } from './CashShiftSummaries'
 import { MetricCards, SubtractionCards } from './CashSummaryCards'
+import { CashSummaryFilters } from './CashSummaryFilters'
 
 export function CashSummaryClient({ cash, closing, dictionary, filter, locale, market, review, summary, today, warnings }: {
   cash: CashReport
@@ -50,87 +46,39 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
 }) {
   const copy = dictionary.cashSummary
   const router = useRouter()
-  const id = useId()
-  const [period, setPeriod] = useState(filter.period)
-  const [startDate, setStartDate] = useState(filter.startDate ?? today)
-  const [endDate, setEndDate] = useState(filter.endDate ?? today)
-  const [filterError, setFilterError] = useState('')
   const [dialog, setDialog] = useState<'opening' | 'movement' | null>(null)
   const [reviewMode, setReviewMode] = useState<keyof CashSaleReview | null>(null)
   const [refreshing, refresh] = useTransition()
   const moneyLocale = marketLocale(market, locale)
   const money = (value: number) => formatMoney(value, market, moneyLocale)
   const date = (value: string) => formatMarketDateTime(value, market, moneyLocale)
-  const periodLabels = cashReportPeriodLabels(dictionary)
-  const options = (Object.keys(periodLabels) as BusinessReportPeriod[])
-    .map((value) => ({ label: periodLabels[value], value }))
+  const dayLabel = (value: string) => formatMarketDate(dateInputToISOString(value, market), market, moneyLocale)
   const saudiVat = market.taxMode === 'saudiVat'
   const { balances, shiftSummaries, view } = cash
-  const { total: businessBalance, label: balanceLabel } = cashBalanceSectionTotals(cash)
   const isTotal = view.shift === 'total'
   const isEvening = view.shift === 'evening'
   const nextDayCash = closing?.closing?.nextDayCashMinor
-  const allocation = nextDayCash != null && !closing?.needsReview ? cashForTomorrowAllocation(cash, nextDayCash) : null
+  const allocation = cashForTomorrowAllocation(cash, nextDayCash, Boolean(closing?.needsReview))
+  const { total: businessBalance, label: balanceLabel } = cashBalanceSectionTotals(cash, allocation)
   const canRecordMovement = isTotal || (view.day === today && (view.shift === 'evening' || !view.handoverAt))
-  const openingBalances = isEvening ? [] : openingBalanceRows(cash, dictionary)
+  const openingBalances = isEvening ? [] : openingBalanceRows(cash, dictionary, allocation)
   const figures = summary && cashSummaryFigures(cash, summary, filter.period, dictionary, market)
-
-  function apply(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (period === 'custom' && (!startDate || !endDate || startDate > endDate)) {
-      setFilterError(copy.periodError)
-      return
-    }
-    setFilterError('')
-    router.push(cashSummaryHref({ period, startDate, endDate }))
-  }
 
   const unclassified = review?.legacy.reduce((sum, invoice) => sum + invoice.totalMinor, 0) ?? 0
   return (
     <div className="space-y-6">
-      <form onSubmit={apply} className="flex flex-wrap items-end gap-3">
-        <div className="space-y-1">
-          <Label htmlFor={id + 'period'}>{dictionary.reportingPeriod}</Label>
-          <Select items={options} value={period} onValueChange={(value) => { if (value) setPeriod(value) }}>
-            <SelectTrigger className="min-w-36" id={id + 'period'}><SelectValue /></SelectTrigger>
-            <SelectContent>{options.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-          </Select>
-        </div>
-        {period === 'custom' && (
-          <>
-            <div className="space-y-1">
-              <Label htmlFor={id + 'start'}>{dictionary.startDate}</Label>
-              <Input id={id + 'start'} type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} required />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor={id + 'end'}>{dictionary.endDate}</Label>
-              <Input id={id + 'end'} type="date" value={endDate} min={startDate} onChange={(event) => setEndDate(event.target.value)} required />
-            </div>
-          </>
-        )}
-        <Button type="submit">{copy.apply}</Button>
-        {isTotal && (<>
-          <Button type="button" variant="outline" onClick={() => setDialog('opening')}>
-            <Pencil aria-hidden="true" />
-            {copy.editOpeningBalances}
-          </Button>
-          <Link className={buttonVariants()} href={`${cashSummaryPath}/print?${cashReportParams(filter)}`} target="_blank" rel="noreferrer">
-            <FileDown aria-hidden="true" />
-            {dictionary.exportPDF}
-          </Link>
-        </>)}
-        {filterError && <p role="alert" className="w-full text-sm text-destructive">{filterError}</p>}
-      </form>
+      <CashSummaryFilters filter={filter} day={view.day} today={today} shift={view.shift} dictionary={dictionary}
+        dayLabel={view.day ? dayLabel(view.day) : ''} onEditOpening={() => setDialog('opening')} />
 
       <CashShiftNavigation view={view} filter={filter} dictionary={dictionary} formatDate={date} />
 
       {cash.singleDay
-        ? <CashDrawerSummary report={cash} dictionary={dictionary} money={money} excludeVat={saudiVat} />
+        ? <CashDrawerSummary report={cash} allocation={allocation} dictionary={dictionary} money={money} excludeVat={saudiVat} />
         : <ReportSalesPayments payments={summarizeSalesPayments(cash.activity.breakdown)} dictionary={dictionary}
             money={money} excludesVat={saudiVat} />}
 
-      {shiftSummaries && (
-        <CashShiftSummaries {...shiftSummaries} isToday={view.day === today} dictionary={dictionary} money={money} />
+      {isTotal && view.available && shiftSummaries && (
+        <CashShiftSummaries {...shiftSummaries} allocation={allocation} isToday={view.day === today} dictionary={dictionary} money={money} />
       )}
 
       {figures && (
@@ -166,7 +114,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
           <span>{copy[balanceLabel]}</span>
           <strong className="tabular-nums">{money(combinedAmount(businessBalance) ?? 0)}</strong>
         </p>
-        <CashBalanceEquations cash={cash} dictionary={dictionary} money={money} />
+        <CashBalanceEquations cash={cash} allocation={allocation} dictionary={dictionary} money={money} />
         {!cash.singleDay && <p className="text-sm text-muted-foreground">{copy.periodNetActivityHelp}</p>}
         {cash.singleDay && !isEvening && (
           <section className="space-y-2">
@@ -189,10 +137,10 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
             )}
           </div>
         )}
-        <CashBalanceBreakdown cash={cash} dictionary={dictionary} money={money} />
+        <CashBalanceBreakdown cash={cash} allocation={allocation} dictionary={dictionary} money={money} />
       </section>
 
-      {isEvening && <CashEveningCarryover cash={cash} dictionary={dictionary} money={money} />}
+      {isEvening && <CashEveningCarryover cash={cash} allocation={allocation} dictionary={dictionary} money={money} />}
       {isEvening && nextDayCash != null && (
         <CashForTomorrowCard amount={nextDayCash} allocation={allocation} needsReview={Boolean(closing?.needsReview)} dictionary={dictionary} money={money} />
       )}
@@ -201,7 +149,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
 
       {isTotal && closing && (
         <CashClosingPanel report={closing} allocation={allocation} dictionary={dictionary} market={market} money={money} date={date}
-          pastDayLabel={closing.businessDate < today ? formatMarketDate(dateInputToISOString(closing.businessDate, market), market, moneyLocale) : undefined}
+          pastDayLabel={closing.businessDate < today ? dayLabel(closing.businessDate) : undefined}
           balances={balances?.closing}
           onSaved={() => router.refresh()} />
       )}

@@ -14,7 +14,7 @@ import { minorToDecimal } from '@/lib/money'
 import { DEFAULT_INVOICE_ADDRESS, type FinalizeInvoiceInput } from '@/lib/pos-types'
 import { toSaudiISOString } from '@/lib/saudi-time'
 import { stockFallback } from '@/lib/stock'
-import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine } from '@/lib/vat'
+import { applyInvoiceTotal, calculateInvoiceTotals, calculateLine } from '@/lib/vat'
 import { encodeZatcaQr } from '@/lib/zatca-qr'
 import type { Invoice, Product } from '@/payload-types'
 
@@ -236,7 +236,7 @@ export async function finalizeInvoice(
       items.push(line)
     }
   }
-  const finalizedItems = applyInvoiceSubtotal(items, input.adjustedSubtotalMinor).map((item) => {
+  const finalizedItems = applyInvoiceTotal(items, input.adjustedTotalMinor).map((item) => {
     const rateBps = typeof item.product === 'string' ? commissionRates.get(item.product) : undefined
     if (rateBps === undefined) return item
     const basisMinor = item.netMinor

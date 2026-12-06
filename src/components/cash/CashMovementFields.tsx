@@ -1,8 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cashAmountSchema, type CashAccount, type CashBalances, type CashMovementInput } from '@/lib/cash'
@@ -11,8 +10,9 @@ import type { MarketProfile } from '@/lib/market'
 import { minorToDecimal } from '@/lib/money'
 
 type MovementAccount = { value: CashAccount; label: string; balanceKey: keyof CashBalances }
+export type MovementAmounts = Record<CashAccount | 'amount', string>
 
-function MovementAmountField({ id, name, label, market, fullAmountLabel, balance, required }: {
+function MovementAmountField({ id, name, label, market, fullAmountLabel, balance, required, amount, onChange }: {
   id: string
   name: string
   label: string
@@ -20,19 +20,20 @@ function MovementAmountField({ id, name, label, market, fullAmountLabel, balance
   fullAmountLabel?: string
   balance?: number | null
   required?: boolean
+  amount: string
+  onChange: (value: string) => void
 }) {
-  const [amount, setAmount] = useState('')
   const fullAmount = cashAmountSchema.positive().safeParse(balance)
 
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label} · {market.currencyCode}</Label>
       <Input id={id} name={name} inputMode="decimal" required={required} value={amount}
-        onChange={(event) => setAmount(event.target.value)} />
+        onChange={(event) => onChange(event.target.value)} />
       {fullAmountLabel && (
         <Button type="button" size="sm" variant="outline" disabled={!fullAmount.success}
           aria-label={`${fullAmountLabel} · ${label}`} onClick={() => {
-            if (fullAmount.success) setAmount(minorToDecimal(fullAmount.data, market))
+            if (fullAmount.success) onChange(minorToDecimal(fullAmount.data, market))
           }}>
           {fullAmountLabel}
         </Button>
@@ -41,7 +42,7 @@ function MovementAmountField({ id, name, label, market, fullAmountLabel, balance
   )
 }
 
-export function CashMovementFields({ accounts, balances, dictionary, id, kind, market, transferFrom, onTransferFromChange }: {
+export function CashMovementFields({ accounts, balances, dictionary, id, kind, market, transferFrom, onTransferFromChange, amounts, onAmountChange }: {
   accounts: readonly [MovementAccount, MovementAccount]
   balances: CashBalances | null | undefined
   dictionary: Dictionary
@@ -50,6 +51,8 @@ export function CashMovementFields({ accounts, balances, dictionary, id, kind, m
   market: MarketProfile
   transferFrom: CashAccount
   onTransferFromChange: (account: CashAccount) => void
+  amounts: MovementAmounts
+  onAmountChange: (field: keyof MovementAmounts, value: string) => void
 }) {
   const copy = dictionary.cashSummary
   if (kind === 'transfer') {
@@ -68,9 +71,10 @@ export function CashMovementFields({ accounts, balances, dictionary, id, kind, m
             ))}
           </div>
         </div>
-        <MovementAmountField key={transferFrom} id={id + 'amount'} name="amount" label={dictionary.amount}
+        <MovementAmountField id={id + 'amount'} name="amount" label={dictionary.amount}
           market={market} fullAmountLabel={copy.useFullAmount}
-          balance={balances?.[transferFrom === 'cash' ? 'cashMinor' : 'bankMinor']} required />
+          balance={balances?.[transferFrom === 'cash' ? 'cashMinor' : 'bankMinor']} required
+          amount={amounts.amount} onChange={(value) => onAmountChange('amount', value)} />
       </>
     )
   }
@@ -78,12 +82,35 @@ export function CashMovementFields({ accounts, balances, dictionary, id, kind, m
   return (
     <>
       {accounts.map(({ value, label, balanceKey }) => (
-        <MovementAmountField key={`${kind}:${value}`} id={id + value} name={value} label={label} market={market}
+        <MovementAmountField key={value} id={id + value} name={value} label={label} market={market}
+          amount={amounts[value]} onChange={(amount) => onAmountChange(value, amount)}
           fullAmountLabel={kind === 'outflow' ? copy.useFullAmount : undefined} balance={balances?.[balanceKey]} />
       ))}
       <p className="text-sm text-muted-foreground sm:col-span-2">
         {kind === 'reconcile' ? copy.reconcileHelp : copy.cashOrBankAmountHelp}
       </p>
     </>
+  )
+}
+
+export function CashMovementBalanceCard({ accounts, balances, changes, money }: {
+  accounts: readonly MovementAccount[]
+  balances: CashBalances
+  changes?: CashBalances
+  money: (minor: number) => string
+}) {
+  return (
+    <Card className="grid grid-cols-2 gap-3 p-3">
+      {accounts.map(({ value, label, balanceKey }) => {
+        const change = changes?.[balanceKey] ?? 0
+        return (
+          <dl key={value}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="mt-1 font-semibold tabular-nums">{money(balances[balanceKey])}</dd>
+            {change !== 0 && <dd className="text-xs tabular-nums text-muted-foreground">{change > 0 ? '+' : ''}{money(change)}</dd>}
+          </dl>
+        )
+      })}
+    </Card>
   )
 }
