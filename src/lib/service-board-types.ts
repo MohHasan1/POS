@@ -80,7 +80,7 @@ export type SalesDashboard = {
   moneyToReceiveMinor: number
   today: DashboardSalesPeriod
   todayReceipts: CashBalances
-  todayPayments: { expensesMinor: number; totalMinor: number }
+  todayPayments: { expensesMinor: number; totalMinor: number; byAccount: CashBalances }
   topServices: TopServiceMetric[]
   year: DashboardSalesPeriod
   market: MarketProfile

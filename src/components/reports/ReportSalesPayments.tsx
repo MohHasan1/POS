@@ -1,0 +1,51 @@
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import type { Dictionary } from '@/lib/localization'
+import type { SalesPaymentsByAccount } from '@/lib/cash'
+
+export function ReportSalesPayments({ payments, dictionary, money, excludesVat }: {
+  payments: SalesPaymentsByAccount
+  dictionary: Dictionary
+  money: (value: number) => string
+  excludesVat: boolean
+}) {
+  const copy = dictionary.cashSummary
+  const salesLabel = excludesVat ? dictionary.reportSalesReceivedExcludingVat : dictionary.cashSummary.salesReceived
+  const groups = [
+    { title: dictionary.total, totals: payments.total },
+    { title: dictionary.payrollCash, totals: payments.cash },
+    { title: dictionary.payrollBank, totals: payments.bank },
+  ]
+
+  return (
+    <section className="space-y-3 professional-report-section" aria-labelledby="report-sales-payments-heading">
+      <h2 id="report-sales-payments-heading" className="font-semibold">{dictionary.reportSalesPayments}</h2>
+      <div className="grid gap-3 sm:grid-cols-3 print:grid-cols-3">
+        {groups.map(({ title, totals }) => (
+          <Card key={title} className="report-avoid-break">
+            <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+            <CardContent>
+              <dl className="space-y-2 text-sm">
+                {([
+                  [salesLabel, totals.salesMinor],
+                  [copy.expensesPaid, totals.expensesMinor],
+                  [copy.moneyPaidToPeople, totals.peopleMinor],
+                  [dictionary.totalPaid, totals.paidMinor],
+                ] as const).map(([label, amount]) => (
+                  <div key={label} className="flex flex-wrap justify-between gap-x-2">
+                    <dt className="text-muted-foreground">{label}</dt>
+                    <dd className="tabular-nums">{money(amount)}</dd>
+                  </div>
+                ))}
+                <div className="flex flex-wrap justify-between gap-x-2 border-t pt-2 font-semibold">
+                  <dt>{dictionary.reportMoneyLeft}</dt>
+                  <dd className="tabular-nums">{money(totals.remainingMinor)}</dd>
+                </div>
+              </dl>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+      <p className="text-sm text-muted-foreground">{dictionary.reportSalesPaymentsHelp}</p>
+    </section>
+  )
+}

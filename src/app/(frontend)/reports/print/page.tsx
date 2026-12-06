@@ -11,6 +11,7 @@ import { requirePosAccess } from '@/lib/require-pos-access'
 import { marketLocale } from '@/lib/market'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getEmployees } from '@/services/employees'
+import { getReportSalesPayments } from '@/services/report-sales-payments'
 
 export const metadata: Metadata = { title: 'Report PDF' }
 
@@ -46,6 +47,7 @@ export default async function ReportPrintPage({
     startDate: params.start,
   }
   const report = await getBusinessReport(filter, locale, true)
+  const salesPayments = await getReportSalesPayments(report)
   const displayLocale = marketLocale(report.market, locale)
   const periodLabels: Record<BusinessReportPeriod, string> = {
     all: dictionary.allTime,
@@ -96,6 +98,7 @@ export default async function ReportPrintPage({
         periodLabel={periodLabels[period]}
         rangeLabel={rangeLabel}
         report={report}
+        salesPayments={salesPayments}
       />
     </div>
   )

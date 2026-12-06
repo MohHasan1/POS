@@ -81,6 +81,7 @@ export default async function HomePage() {
       >
         <DashboardTodayReceipts receipts={dashboard.todayReceipts} payments={dashboard.todayPayments}
           dictionary={dictionary} market={dashboard.market} locale={dateLocale} />
+        <DashboardQuickActions dictionary={dictionary} market={dashboard.market} />
         <DashboardSalesTotals dashboard={dashboard} dictionary={dictionary} locale={dateLocale} />
 
         <div className="space-y-2">
@@ -119,8 +120,6 @@ export default async function HomePage() {
           </div>
         </div>
       </SalesOverviewSection>
-
-      <DashboardQuickActions dictionary={dictionary} market={dashboard.market} />
 
       <section aria-labelledby="top-products-heading" className="rounded-lg border bg-background">
         <div className="border-b px-4 py-3">

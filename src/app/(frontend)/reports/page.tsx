@@ -7,6 +7,7 @@ import { requirePosAccess } from '@/lib/require-pos-access'
 import type { BusinessReportFilter, BusinessReportPeriod } from '@/lib/business-report-types'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getEmployees } from '@/services/employees'
+import { getReportSalesPayments } from '@/services/report-sales-payments'
 
 export const metadata: Metadata = { title: 'Reports' }
 
@@ -42,6 +43,7 @@ export default async function ReportsPage({
     startDate: params.start,
   }
   const report = await getBusinessReport(filter, locale)
+  const salesPayments = await getReportSalesPayments(report)
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
@@ -56,6 +58,7 @@ export default async function ReportsPage({
         employees={employees}
         locale={locale}
         report={report}
+        salesPayments={salesPayments}
       />
     </div>
   )

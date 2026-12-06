@@ -138,11 +138,19 @@ export function cashForTomorrowAllocation(cash: CashReport, tomorrowCash: number
 }
 
 export function cashBalanceSectionTotals(cash: CashReport) {
+  if (!cash.singleDay) {
+    const { net, breakdown } = cash.activity
+    return { opening: null, total: cashBeforeOwnerPickup(net, breakdown.ownerPickup), label: 'netActivity' as const }
+  }
   if (cash.view.shift === 'evening') {
     return { opening: null, total: cashShiftChange(cashReportShiftActivity(cash)), label: 'eveningTotal' as const }
   }
   const { opening, total } = cashReportBusinessBalances(cash)
   return { opening, total, label: cash.balances ? 'total' as const : 'netActivity' as const }
+}
+
+export function cashBalanceActivity({ singleDay, balances, activity }: CashReport) {
+  return singleDay ? balances ?? activity : activity
 }
 
 export function cashDrawerFigures(cash: CashReport, copy: CashLabels) {
@@ -210,7 +218,7 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels) {
 }
 
 export function ownerWithdrawalSections(cash: CashReport, copy: CashLabels) {
-  const { pickup } = cashReportBusinessBalances(cash)
+  const pickup = cash.singleDay ? cashReportBusinessBalances(cash).pickup : cash.activity.breakdown.ownerPickup
   const accounts = [
     { key: 'cashMinor', title: copy.cashTakenByOwner, amountLabel: copy.ownerPickup, leftLabel: copy.cashLeftInDrawer },
     { key: 'bankMinor', title: copy.bankWithdrawals, amountLabel: copy.bankWithdrawal, leftLabel: copy.bankBalanceLeft },
@@ -220,13 +228,14 @@ export function ownerWithdrawalSections(cash: CashReport, copy: CashLabels) {
     includesMorning: cash.openingOwnerPickup[key] !== 0,
     values: [
       { label: amountLabel, value: -pickup[key] },
-      { label: leftLabel, value: cash.balances?.closing[key] ?? null },
+      ...(cash.singleDay ? [{ label: leftLabel, value: cash.balances?.closing[key] ?? null }] : []),
       ...(cash.openingOwnerPickup[key] ? [{ label: copy.actualEveningOpening, value: cash.balances?.carried[key] ?? null }] : []),
     ],
   }))
 }
 
 export function openingBalanceRows(cash: CashReport, dictionary: Dictionary) {
+  if (!cash.singleDay) return []
   const { opening, closing: ending } = cashReportBusinessBalances(cash)
   if (!opening || !ending) return []
   const copy = dictionary.cashSummary
@@ -304,8 +313,7 @@ export function cashSummaryFigures(cash: CashReport, summary: BusinessReportSumm
 type BalanceRow = { label: string; amounts: Amounts; signed?: boolean; total?: boolean }
 
 export function cashBalanceRows(cash: CashReport, copy: CashLabels): BalanceRow[] {
-  const { balances, activity } = cash
-  const breakdown = balances?.breakdown ?? activity.breakdown
+  const { breakdown } = cashBalanceActivity(cash)
   const { opening, total, label } = cashBalanceSectionTotals(cash)
   return [
     ...(opening ? [{ label: copy.opening, amounts: opening }] : []),

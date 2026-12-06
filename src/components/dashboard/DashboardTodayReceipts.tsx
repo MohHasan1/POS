@@ -1,6 +1,4 @@
-import { Fragment } from 'react'
-
-import { Card } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { CashBalances } from '@/lib/cash'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
@@ -8,28 +6,6 @@ import { formatMoney } from '@/lib/money'
 import type { SalesDashboard } from '@/lib/service-board-types'
 
 import { SalesOverviewValue } from './SalesOverviewSection'
-
-function ReceiptFigure({ label, amount, detail, highlighted }: {
-  label: string
-  amount: string
-  detail?: { label: string; amount: string }
-  highlighted?: boolean
-}) {
-  return (
-    <Card className={highlighted ? 'bg-muted/50 p-4' : 'p-4'}>
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
-      <p className="mt-2 text-2xl font-semibold tabular-nums">
-        <SalesOverviewValue>{amount}</SalesOverviewValue>
-      </p>
-      {detail && (
-        <p className="mt-1 flex flex-wrap gap-x-2 text-xs text-muted-foreground">
-          <span>{detail.label}</span>
-          <span className="tabular-nums"><SalesOverviewValue>{detail.amount}</SalesOverviewValue></span>
-        </p>
-      )}
-    </Card>
-  )
-}
 
 export function DashboardTodayReceipts({ receipts, payments, dictionary, market, locale }: {
   receipts: CashBalances
@@ -40,41 +16,59 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
 }) {
   const copy = dictionary.cashSummary
   const withVat = market.taxMode === 'saudiVat'
-  const money = (value: number) => formatMoney(value, market, locale)
-  const accounts = [
-    { label: withVat ? copy.netCashReceived : copy.cashReceived, value: receipts.cashMinor },
-    { label: withVat ? copy.netBankReceived : copy.bankReceived, value: receipts.bankMinor },
-  ]
-  const moneyIn = receipts.cashMinor + receipts.bankMinor
-  const onlyExpenses = payments.totalMinor === payments.expensesMinor
-  const totals = [
-    { label: copy.salesReceived, amount: money(moneyIn) },
+  const amount = (value: number) => <SalesOverviewValue>{formatMoney(value, market, locale)}</SalesOverviewValue>
+  const groups = [
     {
-      label: onlyExpenses ? copy.expensesPaid : dictionary.totalPaid,
-      amount: money(payments.totalMinor),
-      detail: onlyExpenses ? undefined : { label: copy.expensesPaid, amount: money(payments.expensesMinor) },
-      operator: '−',
+      title: dictionary.total,
+      receivedLabel: withVat ? dictionary.reportSalesReceivedExcludingVat : copy.salesReceived,
+      received: receipts.cashMinor + receipts.bankMinor,
+      paid: payments.totalMinor,
+      expenses: payments.totalMinor === payments.expensesMinor ? undefined : payments.expensesMinor,
     },
     {
-      label: copy.salesAfterPayments, amount: money(moneyIn - payments.totalMinor),
-      operator: '=', highlighted: true,
+      title: dictionary.payrollCash,
+      receivedLabel: withVat ? copy.netCashReceived : copy.cashReceived,
+      received: receipts.cashMinor,
+      paid: payments.byAccount.cashMinor,
+    },
+    {
+      title: dictionary.payrollBank,
+      receivedLabel: withVat ? copy.netBankReceived : copy.bankReceived,
+      received: receipts.bankMinor,
+      paid: payments.byAccount.bankMinor,
     },
   ]
 
   return (
     <section aria-labelledby="today-receipts-heading" className="space-y-2">
       <h3 id="today-receipts-heading" className="text-sm font-medium">{dictionary.todaySalesReceipts}</h3>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {accounts.map(({ label, value }) => (
-          <ReceiptFigure key={label} label={label} amount={money(value)} />
-        ))}
-      </div>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1fr)]">
-        {totals.map(({ operator, ...figure }) => (
-          <Fragment key={figure.label}>
-            {operator && <span aria-hidden="true" className="hidden self-center px-1 text-muted-foreground sm:block">{operator}</span>}
-            <ReceiptFigure {...figure} />
-          </Fragment>
+      <div className="grid gap-3 md:grid-cols-3">
+        {groups.map(({ title, receivedLabel, received, paid, expenses }) => (
+          <Card key={title}>
+            <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
+            <CardContent>
+              <dl className="space-y-2 text-sm">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">{receivedLabel}</dt>
+                  <dd className="shrink-0 tabular-nums">{amount(received)}</dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-muted-foreground">{copy.outflow}</dt>
+                  <dd className="shrink-0 tabular-nums">{amount(paid)}</dd>
+                </div>
+                {expenses !== undefined && (
+                  <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+                    <dt>{copy.expensesPaid}</dt>
+                    <dd className="shrink-0 tabular-nums">{amount(expenses)}</dd>
+                  </div>
+                )}
+                <div className="flex justify-between gap-2 border-t pt-2 font-semibold">
+                  <dt>{dictionary.reportMoneyLeft}</dt>
+                  <dd className="shrink-0 tabular-nums">{amount(received - paid)}</dd>
+                </div>
+              </dl>
+            </CardContent>
+          </Card>
         ))}
       </div>
     </section>

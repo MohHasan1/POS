@@ -66,18 +66,48 @@ export type CashMovementShiftInput = z.infer<typeof cashMovementShiftSchema>
 
 export type CashBalances = { cashMinor: number; bankMinor: number }
 
-export function cashPaymentTotals({ expensesPaid, payrollPaid, moneyPaidToPeople, stockPurchasesPaid }: {
+type CashPaymentBreakdown = {
   expensesPaid: CashBalances
   payrollPaid: CashBalances
   moneyPaidToPeople: CashBalances
   stockPurchasesPaid: CashBalances
-}) {
-  const paid = ({ cashMinor, bankMinor }: CashBalances) => 0 - cashMinor - bankMinor
+}
+
+export function cashPaymentTotals({ expensesPaid, payrollPaid, moneyPaidToPeople, stockPurchasesPaid }: CashPaymentBreakdown,
+  account?: keyof CashBalances) {
+  const paid = (amount: CashBalances) => account ? 0 - amount[account] : 0 - amount.cashMinor - amount.bankMinor
   const expensesMinor = paid(expensesPaid)
   const payrollMinor = paid(payrollPaid)
   const peopleMinor = paid(moneyPaidToPeople)
   const stockMinor = paid(stockPurchasesPaid)
   return { expensesMinor, payrollMinor, peopleMinor, stockMinor, totalMinor: expensesMinor + payrollMinor + peopleMinor + stockMinor }
+}
+
+type SalesPaymentTotals = {
+  salesMinor: number
+  expensesMinor: number
+  peopleMinor: number
+  paidMinor: number
+  remainingMinor: number
+}
+
+export type SalesPaymentsByAccount = Record<'total' | 'cash' | 'bank', SalesPaymentTotals>
+
+export function summarizeSalesPayments(breakdown: CashPaymentBreakdown & { salesReceived: CashBalances }): SalesPaymentsByAccount {
+  function totals(account?: keyof CashBalances): SalesPaymentTotals {
+    const sales = breakdown.salesReceived
+    const salesMinor = account ? sales[account] : sales.cashMinor + sales.bankMinor
+    const { expensesMinor, payrollMinor, stockMinor, peopleMinor, totalMinor } = cashPaymentTotals(breakdown, account)
+    return {
+      salesMinor,
+      expensesMinor: expensesMinor + payrollMinor + stockMinor,
+      peopleMinor,
+      paidMinor: totalMinor,
+      remainingMinor: salesMinor - totalMinor,
+    }
+  }
+
+  return { total: totals(), cash: totals('cashMinor'), bank: totals('bankMinor') }
 }
 
 export type CashOpeningBasis = 'startOfDay' | 'countNow'

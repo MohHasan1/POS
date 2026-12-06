@@ -11,11 +11,12 @@ import type { FinalizeInvoiceInput } from '@/lib/pos-types'
 import type { SaleSettlementInput } from '@/lib/money-types'
 import { saleSettlementSchema } from '@/lib/sale-settlement-validation'
 import { stockUnitKeySchema } from '@/lib/stock'
+import { maxAdjustedSubtotalMinor } from '@/lib/vat'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 
 const optionalText = z.string().trim().max(500).optional()
 const checkoutSchema = z.object({
-  adjustedTotalMinor: z.number().int().nonnegative().optional(),
+  adjustedSubtotalMinor: z.number().int().min(0).max(maxAdjustedSubtotalMinor).optional(),
   bankPending: z.boolean().optional(),
   cashAccount: cashAccountSchema.optional(),
   customerPersonId: z.uuid().optional(),

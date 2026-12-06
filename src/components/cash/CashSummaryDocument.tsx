@@ -1,7 +1,9 @@
 import { ProfessionalReportLayout, ProfessionalReportMetrics } from '@/components/reports/ProfessionalReportLayout'
+import { ReportSalesPayments } from '@/components/reports/ReportSalesPayments'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { BusinessReport } from '@/lib/business-report-types'
 import { formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
+import { summarizeSalesPayments } from '@/lib/cash'
 import type { CashClosingReview } from '@/lib/cash-closing-review'
 import { bankClosingFigures, cashBalanceRows, cashClosingFigures, cashDrawerFigures, cashForTomorrowAllocation, cashMovementLabels, cashReportPeriodLabels, cashSummaryFigures, combinedAmount, openingBalanceRows, ownerWithdrawalSections } from '@/lib/cash-summary-view'
 import type { Dictionary, Locale } from '@/lib/localization'
@@ -38,7 +40,8 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
   const movementLabels = cashMovementLabels(copy)
   const { activity } = cash
   const openingBalances = openingBalanceRows(cash, dictionary)
-  const drawer = cashDrawerFigures(cash, copy)
+  const drawer = cash.singleDay ? cashDrawerFigures(cash, copy) : null
+  const excludesVat = market.taxMode === 'saudiVat'
   const allocation = closing?.nextDayCashMinor != null && !closingReview ? cashForTomorrowAllocation(cash, closing.nextDayCashMinor) : null
 
   return (
@@ -46,9 +49,16 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
       title={dictionary.cashSummaryTitle} periodLabel={cashReportPeriodLabels(dictionary)[filter.period]} rangeLabel={rangeLabel}>
       <section className="professional-report-section space-y-3">
         <h2 className="text-base font-bold">{dictionary.reportSummary}</h2>
-        <ProfessionalReportMetrics title={dictionary.payrollCash} items={metricValues(drawer.cash)} />
-        <ProfessionalReportMetrics title={dictionary.payrollBank} items={metricValues(drawer.bank)} />
-        {market.taxMode === 'saudiVat' && <p className="text-[8pt] text-muted-foreground">{copy.drawerVatHelp}</p>}
+        {drawer ? (
+          <>
+            <ProfessionalReportMetrics title={dictionary.payrollCash} items={metricValues(drawer.cash)} />
+            <ProfessionalReportMetrics title={dictionary.payrollBank} items={metricValues(drawer.bank)} />
+            {excludesVat && <p className="text-[8pt] text-muted-foreground">{copy.drawerVatHelp}</p>}
+          </>
+        ) : (
+          <ReportSalesPayments payments={summarizeSalesPayments(activity.breakdown)} dictionary={dictionary}
+            money={money} excludesVat={excludesVat} />
+        )}
         <ProfessionalReportMetrics title={copy.sales} items={metricValues([...invoiceSales, ...productCosts])} />
         <ProfessionalReportMetrics title={dictionary.expenses} items={metricValues([
           ...payments, { label: copy.salesAfterPayments, value: salesAfterPayments },
@@ -63,10 +73,10 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
       </section>
 
       <section className="professional-report-section">
-        <h2 className="mb-2 text-base font-bold">{copy.balances}</h2>
-        {cash.dailyBalanceDate && <p className="mb-2 text-xs text-muted-foreground">{copy.balancesForDay.replace('{date}', cash.dailyBalanceDate)}</p>}
-        {activity.includesBeforeOpening && <p className="mb-2 text-xs text-muted-foreground">{copy.balanceStartsAtCount}</p>}
-        <div className="mb-3 space-y-2">
+        <h2 className="mb-2 text-base font-bold">{cash.singleDay ? copy.balances : copy.periodActivity}</h2>
+        {!cash.singleDay && <p className="mb-2 text-xs text-muted-foreground">{copy.periodNetActivityHelp}</p>}
+        {cash.singleDay && activity.includesBeforeOpening && <p className="mb-2 text-xs text-muted-foreground">{copy.balanceStartsAtCount}</p>}
+        {cash.singleDay && <div className="mb-3 space-y-2">
           {openingBalances.length > 0
             ? openingBalances.map(({ key, title, values, formula }) => (
                 <div key={key} className="report-avoid-break">
@@ -75,7 +85,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
                 </div>
               ))
             : <p className="text-xs text-muted-foreground">{cash.startedAt ? copy.notTracked : copy.startPrompt}</p>}
-        </div>
+        </div>}
         <Table className="w-full border-collapse text-[8pt]" aria-label={copy.balanceBreakdown}>
           <TableHeader>
             <TableRow className="border-y border-black bg-black/5 text-left">

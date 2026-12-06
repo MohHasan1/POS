@@ -69,29 +69,31 @@ function roundRatio(numerator: bigint, denominator: bigint): bigint {
   return (numerator + denominator / 2n) / denominator
 }
 
-export function applyInvoiceTotal<T extends LineTotals>(lines: T[], targetTotalMinor?: number): T[] {
-  if (targetTotalMinor === undefined) return lines
-  if (!Number.isSafeInteger(targetTotalMinor) || targetTotalMinor < 0) {
-    throw new Error('Enter a valid final total.')
+export const maxAdjustedSubtotalMinor = 99_999_999_999
+
+export function applyInvoiceSubtotal<T extends LineTotals>(lines: T[], targetSubtotalMinor?: number): T[] {
+  if (targetSubtotalMinor === undefined) return lines
+  if (!Number.isSafeInteger(targetSubtotalMinor) || targetSubtotalMinor < 0 || targetSubtotalMinor > maxAdjustedSubtotalMinor) {
+    throw new Error('Enter a valid subtotal.')
   }
 
-  const original = lines.reduce((sum, line) => sum + BigInt(line.totalMinor), 0n)
-  const target = BigInt(targetTotalMinor)
+  const original = lines.reduce((sum, line) => sum + BigInt(line.netMinor), 0n)
+  const target = BigInt(targetSubtotalMinor)
   if (original === target) return lines
   if (original === 0n) throw new Error('Add a priced item before adjusting the total.')
 
   let originalThrough = 0n
   let adjustedThrough = 0n
   return lines.map((line) => {
-    originalThrough += BigInt(line.totalMinor)
-    // Round cumulative shares so the lines add up to the exact requested total.
+    originalThrough += BigInt(line.netMinor)
+    // Round cumulative shares so the lines add up to the exact requested subtotal.
     const next = roundRatio(originalThrough * target, original)
-    const gross = next - adjustedThrough
+    const net = next - adjustedThrough
     adjustedThrough = next
-    const totalMinor = Number(gross)
-    if (totalMinor === line.totalMinor) return line
-    const netMinor = Number(roundRatio(gross * 10_000n, 10_000n + BigInt(line.vatRateBps)))
-    return { ...line, totalMinor, netMinor, vatMinor: totalMinor - netMinor }
+    const netMinor = Number(net)
+    if (netMinor === line.netMinor) return line
+    const vatMinor = Number(roundRatio(net * BigInt(line.vatRateBps), 10_000n))
+    return { ...line, netMinor, vatMinor, totalMinor: netMinor + vatMinor }
   })
 }
 

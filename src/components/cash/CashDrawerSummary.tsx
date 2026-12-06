@@ -30,12 +30,7 @@ export function CashDrawerSummary({ report, dictionary, money, excludeVat }: {
           <MetricCards money={money} values={values} cardClassName="bg-muted/50 [&_p]:text-2xl" columns={columns} />
         </div>
       ))}
-      {(excludeVat || report.dailyBalanceDate) && (
-        <p className="text-xs text-muted-foreground">
-          {[report.dailyBalanceDate && copy.balancesForDay.replace('{date}', report.dailyBalanceDate),
-            excludeVat && copy.drawerVatHelp].filter(Boolean).join(' ')}
-        </p>
-      )}
+      {excludeVat && <p className="text-xs text-muted-foreground">{copy.drawerVatHelp}</p>}
     </section>
   )
 }

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useId, useState, useTransition, type FormEvent } from 'react'
 
+import { ReportSalesPayments } from '@/components/reports/ReportSalesPayments'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -12,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { SettingsSection } from '@/components/ui/settings-section'
 import type { BusinessReportFilter, BusinessReportPeriod, BusinessReportSummary, BusinessReportWarnings } from '@/lib/business-report-types'
 import { dateInputToISOString, formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
+import { summarizeSalesPayments } from '@/lib/cash'
 import { cashBalanceSectionTotals, cashForTomorrowAllocation, cashReportParams, cashReportPeriodLabels, cashSummaryFigures, cashSummaryHref, cashSummaryPath, combinedAmount, openingBalanceRows } from '@/lib/cash-summary-view'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale, type MarketProfile } from '@/lib/market'
@@ -122,7 +124,10 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
 
       <CashShiftNavigation view={view} filter={filter} dictionary={dictionary} formatDate={date} />
 
-      <CashDrawerSummary report={cash} dictionary={dictionary} money={money} excludeVat={saudiVat} />
+      {cash.singleDay
+        ? <CashDrawerSummary report={cash} dictionary={dictionary} money={money} excludeVat={saudiVat} />
+        : <ReportSalesPayments payments={summarizeSalesPayments(cash.activity.breakdown)} dictionary={dictionary}
+            money={money} excludesVat={saudiVat} />}
 
       {shiftSummaries && (
         <CashShiftSummaries {...shiftSummaries} isToday={view.day === today} dictionary={dictionary} money={money} />
@@ -150,7 +155,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-semibold">{copy.balances}</h2>
+            <h2 className="font-semibold">{cash.singleDay ? copy.balances : copy.periodActivity}</h2>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={refreshing} onClick={() => refresh(() => router.refresh())}>{copy.refresh}</Button>
@@ -162,7 +167,8 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
           <strong className="tabular-nums">{money(combinedAmount(businessBalance) ?? 0)}</strong>
         </p>
         <CashBalanceEquations cash={cash} dictionary={dictionary} money={money} />
-        {!isEvening && (
+        {!cash.singleDay && <p className="text-sm text-muted-foreground">{copy.periodNetActivityHelp}</p>}
+        {cash.singleDay && !isEvening && (
           <section className="space-y-2">
             <h3 className="text-sm font-semibold">{copy.openingBalances}</h3>
             {openingBalances.length > 0

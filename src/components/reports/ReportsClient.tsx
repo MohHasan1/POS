@@ -14,6 +14,7 @@ import { type FormEvent, useState } from 'react'
 
 import { BusinessTrendChart } from '@/components/reports/BusinessTrendChart'
 import { ReportFigureHelp, ReportFiguresGuide } from '@/components/reports/ReportFiguresGuide'
+import { ReportSalesPayments } from '@/components/reports/ReportSalesPayments'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -44,6 +45,7 @@ import { localizedName, marketLocale, normalizedTranslations } from '@/lib/marke
 import { formatMoney, formatQuantity } from '@/lib/money'
 import { cn } from '@/lib/utils'
 import type { Employee } from '@/payload-types'
+import type { SalesPaymentsByAccount } from '@/lib/cash'
 
 const ALL_EMPLOYEES = '__all_employees__'
 
@@ -87,11 +89,13 @@ export function ReportsClient({
   employees,
   locale,
   report,
+  salesPayments,
 }: {
   dictionary: Dictionary
   employees: Employee[]
   locale: Locale
   report: BusinessReport
+  salesPayments: SalesPaymentsByAccount
 }) {
   const router = useRouter()
   const moneyLocale = marketLocale(report.market, locale)
@@ -567,6 +571,9 @@ export function ReportsClient({
           />
         </CardContent>
       </Card>
+
+      <ReportSalesPayments dictionary={dictionary} payments={salesPayments} money={money}
+        excludesVat={report.market.taxMode === 'saudiVat'} />
 
       <Card>
         <CardHeader>

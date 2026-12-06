@@ -2,7 +2,7 @@ import { Fragment, type CSSProperties } from 'react'
 
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { cashBalanceRows, cashBalanceSectionTotals, cashBusinessMoneyOut, combinedAmount } from '@/lib/cash-summary-view'
+import { cashBalanceActivity, cashBalanceRows, cashBalanceSectionTotals, cashBusinessMoneyOut, combinedAmount } from '@/lib/cash-summary-view'
 import type { Dictionary } from '@/lib/localization'
 import type { CashReport } from '@/services/cash-report'
 
@@ -12,11 +12,10 @@ export function CashBalanceEquations({ cash, dictionary, money }: {
   money: (value: number) => string
 }) {
   const copy = dictionary.cashSummary
-  const { balances, activity } = cash
-  const { moneyIn, moneyOut, breakdown } = balances ?? activity
+  const { moneyIn, moneyOut, breakdown } = cashBalanceActivity(cash)
   const businessMoneyOut = cashBusinessMoneyOut({ moneyOut, ownerPickup: breakdown.ownerPickup })
   const { opening, total, label: totalLabel } = cashBalanceSectionTotals(cash)
-  const closingLabel = totalLabel === 'total' ? (balances?.current ? copy.current : copy.closing) : copy[totalLabel]
+  const closingLabel = totalLabel === 'total' ? (cash.balances?.current ? copy.current : copy.closing) : copy[totalLabel]
 
   return (
     <div className="space-y-2">
@@ -68,7 +67,7 @@ export function CashBalanceBreakdown({ cash, dictionary, money }: {
   return (
     <div className="space-y-2">
       <h3 className="text-sm font-semibold">{copy.balanceBreakdown}</h3>
-      {cash.activity.includesBeforeOpening && <p className="text-sm text-muted-foreground">{copy.balanceStartsAtCount}</p>}
+      {cash.singleDay && cash.activity.includesBeforeOpening && <p className="text-sm text-muted-foreground">{copy.balanceStartsAtCount}</p>}
       <Card>
         <Table aria-label={copy.balanceBreakdown}>
           <TableHeader>

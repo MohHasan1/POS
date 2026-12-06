@@ -47,7 +47,7 @@ export function buildSalesDashboard(
   cashMetrics = {
     moneyPaidMinor: 0, moneyReceivedMinor: 0, moneyToPayMinor: 0, moneyToReceiveMinor: 0,
     todayReceipts: { cashMinor: 0, bankMinor: 0 },
-    todayPayments: { expensesMinor: 0, totalMinor: 0 },
+    todayPayments: { expensesMinor: 0, totalMinor: 0, byAccount: { cashMinor: 0, bankMinor: 0 } },
   },
 ): SalesDashboard {
   const bounds = getPeriodBounds(market, now)
@@ -153,7 +153,14 @@ export async function getSalesDashboard(now = new Date()): Promise<SalesDashboar
     moneyPaidMinor: moneyToPay.paidMinor,
     moneyToPayMinor: moneyToPay.remainingMinor,
     todayReceipts: todayActivity.salesReceived,
-    todayPayments: { expensesMinor, totalMinor },
+    todayPayments: {
+      expensesMinor,
+      totalMinor,
+      byAccount: {
+        cashMinor: cashPaymentTotals(todayActivity, 'cashMinor').totalMinor,
+        bankMinor: cashPaymentTotals(todayActivity, 'bankMinor').totalMinor,
+      },
+    },
   }
   const db = sqliteReportsDb(payload)
   if (db) {

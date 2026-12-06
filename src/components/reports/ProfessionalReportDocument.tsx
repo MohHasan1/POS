@@ -3,8 +3,10 @@ import { formatMarketDateTime } from '@/lib/calendar'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { localizedName, marketLocale, normalizedTranslations } from '@/lib/market'
 import { formatMoney, formatQuantity } from '@/lib/money'
+import type { SalesPaymentsByAccount } from '@/lib/cash'
 
 import { ProfessionalReportLayout, ProfessionalReportMetrics } from './ProfessionalReportLayout'
+import { ReportSalesPayments } from './ReportSalesPayments'
 
 export function ProfessionalReportDocument({
   dictionary,
@@ -13,6 +15,7 @@ export function ProfessionalReportDocument({
   periodLabel,
   rangeLabel,
   report,
+  salesPayments,
 }: {
   dictionary: Dictionary
   employeeName?: string
@@ -20,6 +23,7 @@ export function ProfessionalReportDocument({
   periodLabel: string
   rangeLabel: string
   report: BusinessReport
+  salesPayments: SalesPaymentsByAccount
 }) {
   const displayLocale = marketLocale(report.market, locale)
   const money = (value: number) => formatMoney(value, report.market, displayLocale)
@@ -148,6 +152,9 @@ export function ProfessionalReportDocument({
           </div>
         )}
       </section>
+
+      <ReportSalesPayments dictionary={dictionary} payments={salesPayments} money={money}
+        excludesVat={report.market.taxMode === 'saudiVat'} />
 
       <section className="professional-report-section">
         <div className="mb-2 flex items-end justify-between gap-4">

@@ -386,7 +386,7 @@ export async function getCashReport(
     shiftSummaries,
     openingOwnerPickup,
     startedAt: initial?.effectiveAt ?? null,
-    dailyBalanceDate: daily && !singleDay ? date : null,
+    singleDay,
     openingEditor: { date, balances: dayBalances?.carried ?? emptyOpening },
     balances: balances ? { carried: balances.carried, closing: balances.closing,
       moneyIn: balances.moneyIn, moneyOut: balances.moneyOut, breakdown: balances.breakdown,
