@@ -5,12 +5,13 @@ import { type SubmitEvent, useMemo, useState, useTransition } from 'react'
 
 import { createMoneyPersonAction } from '@/actions/money'
 import { Button } from '@/components/ui/button'
-import { Combobox, ComboboxContent, ComboboxInput, ComboboxInputGroup, ComboboxItem, ComboboxTrigger } from '@/components/ui/combobox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Dictionary } from '@/lib/localization'
 import type { MoneyPerson } from '@/payload-types'
+
+import { MoneyPersonCombobox } from './MoneyPersonCombobox'
 
 export function MoneyPersonSelector({
   dictionary,
@@ -40,7 +41,6 @@ export function MoneyPersonSelector({
     for (const person of createdPeople) byId.set(person.id, person)
     return [...byId.values()].filter(({ active }) => active).sort((a, b) => a.name.localeCompare(b.name))
   }, [createdPeople, people])
-  const selected = availablePeople.find(({ id }) => id === value) || null
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -75,30 +75,8 @@ export function MoneyPersonSelector({
     <div className="space-y-1.5 sm:col-span-2">
       <Label htmlFor={`${idPrefix}-person`}>{label ?? dictionary.person}{!optional && <span className="text-destructive">*</span>}</Label>
       <div className="flex gap-2">
-        <Combobox
-          items={availablePeople}
-          value={selected}
-          itemToStringLabel={(person: MoneyPerson) => person.name}
-          filter={(person: MoneyPerson, query) => {
-            const normalized = query.trim().toLocaleLowerCase()
-            return !normalized || [person.name, person.phone]
-              .filter(Boolean)
-              .some((item) => item!.toLocaleLowerCase().includes(normalized))
-          }}
-          onValueChange={(person: MoneyPerson | null) => person ? onValueChange(person) : onClear?.()}
-        >
-          <ComboboxInputGroup className="min-w-0 flex-1 bg-background">
-            <ComboboxInput id={`${idPrefix}-person`} placeholder={dictionary.selectPerson} />
-            <ComboboxTrigger aria-label={dictionary.selectPerson} />
-          </ComboboxInputGroup>
-          <ComboboxContent emptyText={dictionary.noPeopleBalances}>
-            {(person: MoneyPerson) => (
-              <ComboboxItem key={person.id} value={person}>
-                <span className="min-w-0"><span className="block truncate font-medium">{person.name}</span>{person.phone && <span className="block truncate text-xs text-muted-foreground">{person.phone}</span>}</span>
-              </ComboboxItem>
-            )}
-          </ComboboxContent>
-        </Combobox>
+        <MoneyPersonCombobox dictionary={dictionary} id={`${idPrefix}-person`} people={availablePeople} value={value}
+          onChange={(person) => person ? onValueChange(person) : onClear?.()} />
         <Button type="button" variant="outline" onClick={() => setDialogOpen(true)}>
           <Plus /> <span className="hidden sm:inline">{dictionary.create}</span>
         </Button>

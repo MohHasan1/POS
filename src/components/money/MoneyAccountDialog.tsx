@@ -6,6 +6,7 @@ import { type FormEvent, useState, useTransition } from 'react'
 
 import { createMoneyAccountAction, createMoneyPersonAction, updateMoneyAccountAction } from '@/actions/money'
 import { InvoiceVatCollectionField } from '@/components/money/InvoiceVatCollectionField'
+import { MoneyPersonCombobox } from '@/components/money/MoneyPersonCombobox'
 import { MoneyProductFields, readMoneyProductRow, type MoneyProductRow } from '@/components/money/MoneyProductFields'
 import { MoneySupplierInvoicePicker } from '@/components/money/MoneySupplierInvoicePicker'
 import { Button } from '@/components/ui/button'
@@ -83,7 +84,6 @@ export function MoneyAccountDialog({
   )?.account
   const previousPerson = people.find(({ id, active }) => active && id === moneyRelationId(voidedAccount?.person))
   const selectedPersonId = personId || previousPerson?.id || ''
-  const selectedPerson = people.find(({ id }) => id === selectedPersonId)
   const invoiceLocked = Boolean(existing?.invoice)
   const linkedInvoice = typeof existing?.invoice === 'object' ? existing.invoice : selectedInvoice
   const canChooseInvoiceVat = Boolean(linkedInvoice && linkedInvoice.vatMinor > 0)
@@ -192,10 +192,9 @@ export function MoneyAccountDialog({
           <div className="space-y-1.5">
             <Label htmlFor="money-person">{dictionary.person} *</Label>
             <div className="flex gap-2">
-              <Select value={selectedPersonId} onValueChange={(value) => setPersonId(value || '')}>
-                <SelectTrigger id="money-person" className="min-w-0 flex-1"><SelectValue>{selectedPerson?.name || dictionary.selectPerson}</SelectValue></SelectTrigger>
-                <SelectContent>{people.filter(({ active, id }) => active || id === selectedPersonId).map((person) => <SelectItem key={person.id} value={person.id}>{person.name}{person.phone ? ` · ${person.phone}` : ''}</SelectItem>)}</SelectContent>
-              </Select>
+              <MoneyPersonCombobox dictionary={dictionary} id="money-person" placeholder={dictionary.searchPersonBalances}
+                people={people.filter(({ active, id }) => active || id === selectedPersonId)} value={selectedPersonId}
+                onChange={(person) => setPersonId(person?.id ?? '')} />
               <Button type="button" variant="outline" size="icon" title={dictionary.createPerson} onClick={() => setQuickPerson((value) => !value)}><UserPlus /></Button>
             </div>
           </div>

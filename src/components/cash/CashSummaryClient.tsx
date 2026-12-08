@@ -73,7 +73,8 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
       <CashShiftNavigation view={view} filter={filter} dictionary={dictionary} formatDate={date} />
 
       {cash.singleDay
-        ? <CashDrawerSummary report={cash} allocation={allocation} dictionary={dictionary} money={money} excludeVat={saudiVat} />
+        ? <CashDrawerSummary report={cash} allocation={allocation} nextDayCash={nextDayCash}
+            dictionary={dictionary} money={money} excludeVat={saudiVat} />
         : <ReportSalesPayments payments={summarizeSalesPayments(cash.activity.breakdown)} dictionary={dictionary}
             money={money} excludesVat={saudiVat} />}
 

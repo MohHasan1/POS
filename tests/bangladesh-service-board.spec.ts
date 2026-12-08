@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { CashSummaryDocument } from '@/components/cash/CashSummaryDocument'
 import { getPeriodBounds, todayDateInput, toMarketDateInput } from '@/lib/calendar'
 import { cashClosingReviewRevision } from '@/lib/cash-closing-review'
-import { cashDrawerFigures, ownerWithdrawalSections } from '@/lib/cash-summary-view'
+import { cashDrawerFigures, cashForTomorrowAllocation, ownerWithdrawalSections } from '@/lib/cash-summary-view'
 import { dictionaryForLocale } from '@/lib/localization'
 import { MARKET_PROFILES } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
@@ -215,7 +215,7 @@ describe('Bangladesh Service Board flow', () => {
     assert.equal(closing.actualCashMinor - closing.expectedCashMinor, 0)
     assert.equal(closing.actualCashMinor - closing.ownerPickupMinor, 0)
 
-    const report = await getCashReport({ period: 'yesterday' }, market, 1, nextDayStart)
+    const report = await getCashReport({ period: 'yesterday' }, market, 1, nextDayStart, undefined, 'total')
     assert.deepEqual(report.balances?.closing, { cashMinor: 0, bankMinor: 16_000 })
     assert.deepEqual(report.activity.breakdown.expensesPaid, { cashMinor: -33_000, bankMinor: 0 })
     assert.equal((await getBusinessReport({ period: 'today' })).summary.grossSalesMinor, 183_000)
@@ -223,15 +223,19 @@ describe('Bangladesh Service Board flow', () => {
     assert.deepEqual(report.activity.breakdown.ownerPickup, { cashMinor: -112_500, bankMinor: -10_000 })
     const dictionary = dictionaryForLocale('en')
     const copy = dictionary.cashSummary
-    const drawer = cashDrawerFigures(report, copy)
+    const drawer = cashDrawerFigures(report, copy, cashForTomorrowAllocation(report, closing.nextDayCashMinor))
     assert.deepEqual(drawer.bank, [
-      { label: copy.bankBalance, value: 26_000 },
-      { label: copy.bankSalesReceived, value: 26_000 },
+      { label: copy.startingBankBalance, value: 0 },
+      { label: copy.bankIn, value: 26_000 },
+      { label: copy.bankOut, value: 0 },
+      { label: copy.totalBankExcludingOpening, value: 26_000 },
     ])
     assert.deepEqual(ownerWithdrawalSections(report, copy).map(({ title, values }) => [title, ...values.map(({ value }) => value)]),
       [[copy.cashTakenByOwner, 112_500, 0], [copy.bankWithdrawals, 10_000, 16_000]])
     const business = await getBusinessReport({ period: 'yesterday' }, 'en', false, nextDayStart)
     const html = renderToStaticMarkup(createElement(CashSummaryDocument, { cash: report, closing, dictionary, locale: 'en', report: business }))
+    assert.match(html, /Starting cash[\s\S]*৳35\.00[\s\S]*Cash in[\s\S]*৳1,455\.00[\s\S]*Cash out[\s\S]*৳330\.00[\s\S]*Total cash \(excl\. starting\)[\s\S]*৳1,125\.00/)
+    assert.match(html, /Starting bank balance[\s\S]*Bank in[\s\S]*৳260\.00[\s\S]*Bank out[\s\S]*Total bank \(excl\. starting\)[\s\S]*৳260\.00/)
     assert.match(html, /Cash taken by owner[\s\S]*Bank withdrawals[\s\S]*Bank balance left[\s\S]*৳160\.00/)
     const nextDay = await getCashReport({ period: 'today' }, market, 1, nextDayStart)
     assert.deepEqual(nextDay.balances?.carried, { cashMinor: 0, bankMinor: 0 })

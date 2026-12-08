@@ -95,17 +95,15 @@ export function CashSummaryFilters({ filter, day, today, shift, dayLabel, dictio
         </div>
       )}
       {shift === 'total' && (
-        <>
-          <Button type="button" variant="outline" onClick={onEditOpening}>
-            <Pencil aria-hidden="true" />
-            {copy.editOpeningBalances}
-          </Button>
-          <Link className={buttonVariants()} href={`${cashSummaryPath}/print?${cashReportParams(filter)}`} target="_blank" rel="noreferrer">
-            <FileDown aria-hidden="true" />
-            {dictionary.exportPDF}
-          </Link>
-        </>
+        <Button type="button" variant="outline" onClick={onEditOpening}>
+          <Pencil aria-hidden="true" />
+          {copy.editOpeningBalances}
+        </Button>
       )}
+      <Link className={buttonVariants()} href={`${cashSummaryPath}/print?${cashReportParams(filter, shift)}`} target="_blank" rel="noreferrer">
+        <FileDown aria-hidden="true" />
+        {dictionary.exportPDF}
+      </Link>
       {error && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
     </form>
   )

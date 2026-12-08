@@ -177,26 +177,41 @@ describe('cash tracking with real source records', () => {
       }
       const dictionary = dictionaryForLocale('en')
       const labels = dictionary.cashSummary
-      const shiftFigures = (cash: typeof total) => {
-        const figures = cashDrawerFigures(cash, labels)
-        const byLabel = (row: typeof figures.cash) => Object.fromEntries(row.map(({ label, value }) => [label, value]))
-        return { cash: byLabel(figures.cash), bank: byLabel(figures.bank) }
-      }
-      assert.deepEqual(shiftFigures(morning), {
-        cash: {
-          [labels.cashBalance]: 1200, [labels.dayStartingCash]: 1000, [labels.outflow]: 300,
-          [labels.shiftCashAfterPayments]: 200, [labels.cashSalesReceived]: 0,
-        },
-        bank: { [labels.bankBalance]: 1000, [labels.outflow]: 100, [labels.shiftBankChange]: 200, [labels.bankSalesReceived]: 0 },
+      assert.deepEqual(cashDrawerFigures(morning, labels), {
+        cash: [
+          { label: labels.startingCash, value: 1000 },
+          { label: labels.cashSalesReceived, value: 0 },
+          { label: labels.shiftTotalCash, value: 1200 },
+          { label: labels.outflow, value: 300 },
+          { label: labels.cashRemainingExcludingOpening, value: 200 },
+        ],
+        bank: [
+          { label: labels.startingBankBalance, value: 800 },
+          { label: labels.bankSalesReceived, value: 0 },
+          { label: labels.shiftTotalBank, value: 1000 },
+          { label: labels.outflow, value: 100 },
+          { label: labels.bankRemainingExcludingOpening, value: 200 },
+        ],
       })
-      assert.deepEqual(shiftFigures(evening), {
-        cash: {
-          [labels.morningCashWithStarting]: 1200, [labels.dayStartingCash]: 1000, [labels.cashSalesReceived]: 0,
-          [labels.outflow]: 800, [labels.setAsideForTomorrow]: null,
-        },
-        bank: {
-          [labels.bankSalesReceived]: 0, [labels.outflow]: 25, [labels.eveningBankOnly]: 225,
-        },
+      assert.deepEqual(cashDrawerFigures(evening, labels), {
+        cashOpening: [
+          { label: labels.cashCarriedExcludingStarting, value: 200 },
+          { label: labels.startingCashForTomorrow, value: null },
+        ],
+        cash: [
+          { label: labels.startingCash, value: 1000 },
+          { label: labels.cashSalesReceived, value: 0 },
+          { label: labels.shiftTotalCash, value: 200 },
+          { label: labels.outflow, value: 750 },
+          { label: labels.cashRemainingExcludingOpening, value: -800 },
+        ],
+        bank: [
+          { label: labels.startingBankBalance, value: 800 },
+          { label: labels.bankSalesReceived, value: 0 },
+          { label: labels.shiftTotalBank, value: 1025 },
+          { label: labels.outflow, value: 25 },
+          { label: labels.bankRemainingExcludingOpening, value: 225 },
+        ],
       })
       assert.deepEqual(eveningCashTotals(evening), {
         evening: { cashMinor: -800, bankMinor: 225 }, moneyOut: { cashMinor: 800, bankMinor: 25 },
@@ -215,7 +230,7 @@ describe('cash tracking with real source records', () => {
         label: labels.eveningTotal, amounts: { cashMinor: -800, bankMinor: 225 }, total: true,
       })
       const carryover = renderToStaticMarkup(createElement(CashEveningCarryover, { cash: evening, allocation: null, dictionary, money: String }))
-      assert.match(carryover, /Bank carried from Morning<\/dt>[\s\S]*?>1000<\/dd>/)
+      assert.match(carryover, /Cash with Morning, excluding starting cash<\/dt>[\s\S]*?>-600<\/dd>/)
 
       const closingTime = new Date(handoverTime.getTime() - 1)
       const withdrawal = {
@@ -238,7 +253,7 @@ describe('cash tracking with real source records', () => {
       assert.deepEqual(after.balances?.carried, { cashMinor: 1000, bankMinor: 700 })
       assert.deepEqual(after.balances?.closing, { cashMinor: 200, bankMinor: 925 })
       assert.deepEqual(cashReportBusinessBalances(after).closing, evening.balances?.closing)
-      assert.deepEqual(shiftFigures(after), shiftFigures(evening))
+      assert.deepEqual(cashDrawerFigures(after, labels), cashDrawerFigures(evening, labels))
       assert.deepEqual(cashBalanceRows(after, labels), eveningBalance)
       const totalAfter = await report('total')
       assert(totalAfter.shiftSummaries?.evening)
@@ -319,10 +334,13 @@ describe('cash tracking with real source records', () => {
     assert.equal(closing.needsReview, null)
     const allocation = cashForTomorrowAllocation(evening, closing.closing.nextDayCashMinor)
     assert.deepEqual(results(allocation), [34_500, 30_500, 44_500])
+    assert.deepEqual(cashDrawerFigures(total, copy, allocation).cash.map(({ value }) => value), [4_000, 43_500, 3_000, 40_500])
     const drawer = renderToStaticMarkup(createElement(CashDrawerSummary, {
-      report: evening, allocation, dictionary, money: String, excludeVat: true,
+      report: evening, allocation, nextDayCash: closing.closing.nextDayCashMinor, dictionary, money: String, excludeVat: true,
     }))
-    assert.match(drawer, /Money out[\s\S]*Set aside for tomorrow[\s\S]*Evening cash \+ starting cash[\s\S]*Evening cash only[\s\S]*Total cash including Morning[\s\S]*44500/)
+    assert.match(drawer, /Cash carried \(excl\. starting\)[\s\S]*10000[\s\S]*Starting cash for tomorrow[\s\S]*6000/)
+    assert.match(drawer, /Starting cash<\/h3>[\s\S]*Cash sales received[\s\S]*Total cash[\s\S]*Money out[\s\S]*Cash remaining \(minus starting\)/)
+    assert.match(drawer, /Evening cash \+ starting cash[\s\S]*Evening cash only[\s\S]*Total cash including Morning[\s\S]*44500/)
 
     const edit = { ...input, requestId: randomUUID(), revision: input.requestId, nextDayCashMinor: 38_000 }
     assert.deepEqual(await closeCashDay(edit, at(17)), { status: 'saved' })
@@ -346,7 +364,21 @@ describe('cash tracking with real source records', () => {
     const html = renderToStaticMarkup(createElement(CashSummaryDocument, {
       cash: total, closing: edited.closing, dictionary, locale: 'en', report: business,
     }))
+    assert.match(html, /Starting cash[\s\S]*40\.00[\s\S]*Cash in[\s\S]*435\.00[\s\S]*Cash out[\s\S]*350\.00[\s\S]*Total cash \(excl\. starting\)[\s\S]*85\.00/)
+    assert.match(html, /Starting bank balance[\s\S]*20\.00[\s\S]*Bank in[\s\S]*Bank out[\s\S]*Total bank \(excl\. starting\)/)
     assert.match(html, /How the balance is calculated[\s\S]*Set aside for tomorrow[\s\S]*340\.00[\s\S]*Cash and bank total[\s\S]*125\.00/)
+    const printShift = (cash: typeof total) => renderToStaticMarkup(createElement(CashSummaryDocument, {
+      cash, closing: edited.closing, dictionary, locale: 'en', report: business,
+    }))
+    const morningPrint = printShift(morning)
+    assert.match(morningPrint, /Starting cash[\s\S]*Cash sales received[\s\S]*Total cash[\s\S]*Money out[\s\S]*Cash remaining \(minus starting\)/)
+    assert.doesNotMatch(morningPrint, /Cash carryover|Cash for the next day|Gross sales|Daily cash closing/)
+    const eveningPrint = printShift(evening)
+    assert.match(eveningPrint, /Cash carryover[\s\S]*Cash carried \(excl\. starting\)[\s\S]*85\.00[\s\S]*Starting cash for tomorrow[\s\S]*380\.00/)
+    assert.match(eveningPrint, /Evening cash \+ starting cash[\s\S]*Evening cash only[\s\S]*Total cash including Morning[\s\S]*125\.00/)
+    assert.match(eveningPrint, /Starting bank balance[\s\S]*Bank sales received[\s\S]*Total bank[\s\S]*Money out[\s\S]*Bank remaining \(minus starting\)/)
+    assert.doesNotMatch(eveningPrint, /Gross sales|Daily cash closing/)
+    assert.equal(cashReportParams(filter, 'evening').get('shift'), 'evening')
     const nextDay = await getCashReport({ period: 'today' }, market, 1, at(24), undefined, 'evening')
     assert.equal(nextDay.view.shift, 'total')
     assert.deepEqual(nextDay.openingEditor.balances, { cashMinor: 38_000, bankMinor: 0 })
@@ -976,8 +1008,8 @@ describe('cash tracking with real source records', () => {
     assert.deepEqual(openingBalanceRows(closingDay, dictionary).map(({ values }) => values.map(({ value }) => value)),
       [[10_300, 500, 9_800], [10_000, 10_000, 0]])
     const drawerFigures = cashDrawerFigures(closingDay, copy)
-    assert.deepEqual(drawerFigures.cash.map(({ value }) => value), [10_300, 10_000, 9_800])
-    assert.deepEqual(drawerFigures.bank.map(({ value }) => value), [10_000, 0])
+    assert.deepEqual(drawerFigures.cash.map(({ value }) => value), [500, 10_000, 200, 9_800])
+    assert.deepEqual(drawerFigures.bank.map(({ value }) => value), [10_000, 0, 0, 0])
     assert.equal(cashBalanceRows(closingDay, copy).at(-1)?.amounts.cashMinor, 10_300)
     assert.deepEqual(ownerWithdrawalSections(closingDay, copy).map(({ title, values }) => [title, ...values.map(({ value }) => value)]),
       [[copy.cashTakenByOwner, 8_000, 2_300]])

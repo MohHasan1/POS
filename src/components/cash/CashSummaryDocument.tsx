@@ -5,7 +5,7 @@ import type { BusinessReport } from '@/lib/business-report-types'
 import { formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
 import { summarizeSalesPayments } from '@/lib/cash'
 import type { CashClosingReview } from '@/lib/cash-closing-review'
-import { bankClosingFigures, cashBalanceRows, cashClosingFigures, cashDrawerFigures, cashForTomorrowAllocation, cashMovementLabels, cashReportPeriodLabels, cashSummaryFigures, combinedAmount, openingBalanceRows, ownerWithdrawalSections } from '@/lib/cash-summary-view'
+import { bankClosingFigures, cashBalanceRows, cashClosingFigures, cashDrawerFigures, cashForTomorrowAllocation, cashMovementLabels, cashReportPeriodLabels, cashShiftLabel, cashSummaryFigures, combinedAmount, eveningCashCarryoverFigures, eveningCashResultFigures, openingBalanceRows, ownerWithdrawalSections } from '@/lib/cash-summary-view'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
@@ -38,45 +38,56 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
   const { invoiceSales, productCosts, payments, salesAfterPayments, profitAfterProductCosts,
     profit, totalProfitExpenses, profitExpenses, profitNote } = cashSummaryFigures(cash, summary, filter.period, dictionary, market)
   const movementLabels = cashMovementLabels(copy)
-  const { activity } = cash
+  const { activity, view } = cash
+  const isTotal = view.shift === 'total'
+  const isEvening = view.shift === 'evening'
   const allocation = cashForTomorrowAllocation(cash, closing?.nextDayCashMinor, Boolean(closingReview))
-  const openingBalances = openingBalanceRows(cash, dictionary, allocation)
-  const drawer = cash.singleDay ? cashDrawerFigures(cash, copy, allocation) : null
+  const openingBalances = isEvening ? [] : openingBalanceRows(cash, dictionary, allocation)
+  const drawer = cash.singleDay ? cashDrawerFigures(cash, copy, allocation, closing?.nextDayCashMinor) : null
+  const eveningResults = isEvening ? eveningCashResultFigures(cash, copy, allocation) : null
+  const eveningCarryover = isEvening ? eveningCashCarryoverFigures(cash, copy, allocation) : []
   const excludesVat = market.taxMode === 'saudiVat'
 
   return (
     <ProfessionalReportLayout dictionary={dictionary} displayLocale={displayLocale} report={report}
-      title={dictionary.cashSummaryTitle} periodLabel={cashReportPeriodLabels(dictionary)[filter.period]} rangeLabel={rangeLabel}>
+      title={dictionary.cashSummaryTitle} periodLabel={cashReportPeriodLabels(dictionary)[filter.period]} rangeLabel={rangeLabel}
+      headerDetail={view.available ? cashShiftLabel(view.shift, dictionary) : undefined}>
       <section className="professional-report-section space-y-3">
         <h2 className="text-base font-bold">{dictionary.reportSummary}</h2>
         {drawer ? (
           <>
-            <ProfessionalReportMetrics title={dictionary.payrollCash} items={metricValues(drawer.cash)} />
-            <ProfessionalReportMetrics title={dictionary.payrollBank} items={metricValues(drawer.bank)} />
+            {drawer.cashOpening && <ProfessionalReportMetrics title={copy.cashCarryover} columns={2} items={metricValues(drawer.cashOpening)} />}
+            <ProfessionalReportMetrics title={dictionary.payrollCash} columns={drawer.cash.length} items={metricValues(drawer.cash)} />
+            {eveningResults && <ProfessionalReportMetrics title={copy.eveningTotal} columns={3} items={metricValues(eveningResults)} />}
+            <ProfessionalReportMetrics title={dictionary.payrollBank} columns={drawer.bank.length} items={metricValues(drawer.bank)} />
             {excludesVat && <p className="text-[8pt] text-muted-foreground">{copy.drawerVatHelp}</p>}
           </>
         ) : (
           <ReportSalesPayments payments={summarizeSalesPayments(activity.breakdown)} dictionary={dictionary}
             money={money} excludesVat={excludesVat} />
         )}
-        <ProfessionalReportMetrics title={copy.sales} items={metricValues([...invoiceSales, ...productCosts])} />
-        <ProfessionalReportMetrics title={dictionary.expenses} items={metricValues([
-          ...payments, { label: copy.salesAfterPayments, value: salesAfterPayments },
-        ])} />
-        <ProfessionalReportMetrics title={copy.profit} items={metricValues([...profitAfterProductCosts, ...profit.slice(1)])} />
-        <p className="text-[8pt] text-muted-foreground">
-          <strong>{dictionary.totalExpenses} {money(totalProfitExpenses)}</strong>
-          {profitExpenses.map(({ label, value }) => ` · ${label} ${money(value)}`)}
-        </p>
-        {profitNote && <p className="text-[8pt] text-muted-foreground">{profitNote}</p>}
-        {report.warnings.missingCostLines > 0 && <p className="text-[8pt] text-muted-foreground">{copy.costWarning}</p>}
+        {isTotal && (
+          <>
+            <ProfessionalReportMetrics title={copy.sales} items={metricValues([...invoiceSales, ...productCosts])} />
+            <ProfessionalReportMetrics title={dictionary.expenses} items={metricValues([
+              ...payments, { label: copy.salesAfterPayments, value: salesAfterPayments },
+            ])} />
+            <ProfessionalReportMetrics title={copy.profit} items={metricValues([...profitAfterProductCosts, ...profit.slice(1)])} />
+            <p className="text-[8pt] text-muted-foreground">
+              <strong>{dictionary.totalExpenses} {money(totalProfitExpenses)}</strong>
+              {profitExpenses.map(({ label, value }) => ` · ${label} ${money(value)}`)}
+            </p>
+            {profitNote && <p className="text-[8pt] text-muted-foreground">{profitNote}</p>}
+            {report.warnings.missingCostLines > 0 && <p className="text-[8pt] text-muted-foreground">{copy.costWarning}</p>}
+          </>
+        )}
       </section>
 
       <section className="professional-report-section">
         <h2 className="mb-2 text-base font-bold">{cash.singleDay ? copy.balances : copy.periodActivity}</h2>
         {!cash.singleDay && <p className="mb-2 text-xs text-muted-foreground">{copy.periodNetActivityHelp}</p>}
         {cash.singleDay && activity.includesBeforeOpening && <p className="mb-2 text-xs text-muted-foreground">{copy.balanceStartsAtCount}</p>}
-        {cash.singleDay && <div className="mb-3 space-y-2">
+        {cash.singleDay && !isEvening && <div className="mb-3 space-y-2">
           {openingBalances.length > 0
             ? openingBalances.map(({ key, title, values, formula }) => (
                 <div key={key} className="report-avoid-break">
@@ -108,6 +119,12 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
         </Table>
       </section>
 
+      {eveningCarryover.length > 0 && (
+        <section className="professional-report-section">
+          <ProfessionalReportMetrics title={copy.morningAndEvening} columns={3} items={metricValues(eveningCarryover)} />
+        </section>
+      )}
+
       {ownerWithdrawalSections(cash, copy).map(({ title, includesMorning, values }) => (
         <section key={title} className="professional-report-section report-avoid-break">
           <ProfessionalReportMetrics title={title} items={metricValues(values)} />
@@ -115,7 +132,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
         </section>
       ))}
 
-      {closing && (
+      {closing && isTotal && (
         <section className="professional-report-section report-avoid-break">
           <h2 className="mb-2 text-base font-bold">{copy.dailyClosing}</h2>
           {closingReview || closing.review?.confirmedAt ? (
@@ -134,7 +151,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
         </section>
       )}
 
-      {closing?.nextDayCashMinor != null && (
+      {closing?.nextDayCashMinor != null && view.shift !== 'morning' && (
         <section className="professional-report-section report-avoid-break">
           <ProfessionalReportMetrics title={copy.cashForTomorrow} items={[[copy.openingCash, money(closing.nextDayCashMinor)]]} />
           {closingReview && <p className="mt-1 text-xs text-muted-foreground">{copy.reviewCarryHelp}</p>}

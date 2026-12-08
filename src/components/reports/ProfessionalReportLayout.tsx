@@ -47,14 +47,16 @@ export function ProfessionalReportLayout({
   )
 }
 
-export function ProfessionalReportMetrics({ items, title }: {
+export function ProfessionalReportMetrics({ columns, items, title }: {
+  columns?: number
   items: ReadonlyArray<readonly [label: string, value: string]>
   title: string
 }) {
   return (
     <div className="report-avoid-break">
       <h3 className="mb-1 text-[9pt] font-semibold">{title}</h3>
-      <div className="professional-summary-grid grid grid-cols-5 border-l border-t border-black/30">
+      <div className="professional-summary-grid grid grid-cols-5 border-l border-t border-black/30"
+        style={columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}>
         {items.map(([label, value]) => (
           <div key={label} className="border-b border-r border-black/30 p-2">
             <p className="text-[8pt] text-muted-foreground">{label}</p>
