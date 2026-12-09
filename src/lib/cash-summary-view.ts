@@ -185,6 +185,8 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels, allocation
   const setAside = cashSetAsideForShift(allocation, view.shift)
   const cashSales = { label: copy.cashSalesReceived, value: activity.breakdown.salesReceived.cashMinor }
   const bankSales = { label: copy.bankSalesReceived, value: activity.breakdown.salesReceived.bankMinor }
+  const cashAdded = { label: copy.cashAdded, value: activity.moneyAdded.cashMinor }
+  const bankAdded = { label: copy.bankAdded, value: activity.moneyAdded.bankMinor }
   const { opening, closing } = cashReportBusinessBalances(cash)
   const movements = cashReportShiftActivity(cash)
   if (view.shift === 'total') {
@@ -198,12 +200,14 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels, allocation
       cash: [
         { label: copy.startingCash, value: opening?.cashMinor ?? null },
         { label: copy.cashIn, value: cashIn },
+        cashAdded,
         { label: copy.cashOut, value: cashOut },
         { label: copy.totalCashExcludingOpening, value: cashIn - cashOut },
       ],
       bank: [
         { label: copy.startingBankBalance, value: opening?.bankMinor ?? null },
         { label: copy.bankIn, value: bankIn },
+        bankAdded,
         { label: copy.bankOut, value: bankOut },
         { label: copy.totalBankExcludingOpening, value: bankIn - bankOut },
       ],
@@ -228,15 +232,17 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels, allocation
     cash: [
       { label: copy.startingCash, value: starting?.cashMinor ?? null },
       cashSales,
-      { label: copy.shiftTotalCash, value: evening ? evening.withStartingCash : closing && closing.cashMinor - setAside },
+      cashAdded,
       { label: copy.outflow, value: paid('cashMinor') },
+      { label: copy.shiftTotalCash, value: evening ? evening.withStartingCash : closing && closing.cashMinor - setAside },
       { label: copy.cashRemainingExcludingOpening, value: change.cashMinor },
     ],
     bank: [
       { label: copy.startingBankBalance, value: starting?.bankMinor ?? null },
       bankSales,
-      { label: copy.shiftTotalBank, value: evening ? starting && starting.bankMinor + change.bankMinor : closing?.bankMinor ?? null },
+      bankAdded,
       { label: copy.outflow, value: paid('bankMinor') },
+      { label: copy.shiftTotalBank, value: evening ? starting && starting.bankMinor + change.bankMinor : closing?.bankMinor ?? null },
       { label: copy.bankRemainingExcludingOpening, value: change.bankMinor },
     ],
   }

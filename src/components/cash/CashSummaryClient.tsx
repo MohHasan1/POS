@@ -60,7 +60,8 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
   const nextDayCash = closing?.closing?.nextDayCashMinor
   const allocation = cashForTomorrowAllocation(cash, nextDayCash, Boolean(closing?.needsReview))
   const { total: businessBalance, label: balanceLabel } = cashBalanceSectionTotals(cash, allocation)
-  const canRecordMovement = isTotal || (view.day === today && (view.shift === 'evening' || !view.handoverAt))
+  const movementDate = view.day ?? today
+  const canReconcile = Boolean(cash.startedAt) && movementDate === today && (view.shift !== 'morning' || !view.handoverAt)
   const openingBalances = isEvening ? [] : openingBalanceRows(cash, dictionary, allocation)
   const figures = summary && cashSummaryFigures(cash, summary, filter.period, dictionary, market)
 
@@ -76,7 +77,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
         ? <CashDrawerSummary report={cash} allocation={allocation} nextDayCash={nextDayCash}
             dictionary={dictionary} money={money} excludeVat={saudiVat} />
         : <ReportSalesPayments payments={summarizeSalesPayments(cash.activity.breakdown)} dictionary={dictionary}
-            money={money} excludesVat={saudiVat} />}
+            money={money} excludesVat={saudiVat} moneyAdded={cash.activity.moneyAdded} />}
 
       {isTotal && view.available && shiftSummaries && (
         <CashShiftSummaries {...shiftSummaries} allocation={allocation} isToday={view.day === today} dictionary={dictionary} money={money} />
@@ -108,7 +109,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={refreshing} onClick={() => refresh(() => router.refresh())}>{copy.refresh}</Button>
-            {canRecordMovement && <Button variant={cash.startedAt ? 'success' : 'outline'} onClick={() => setDialog('movement')}>{copy.movement}</Button>}
+            <Button variant={cash.startedAt ? 'success' : 'outline'} onClick={() => setDialog('movement')}>{copy.movement}</Button>
           </div>
         </div>
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">
@@ -186,7 +187,8 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
 
       {dialog === 'opening' && <CashOpeningDialog date={cash.openingEditor.date} today={today} balances={cash.openingEditor.balances} dictionary={dictionary} market={market}
         onClose={() => setDialog(null)} onSaved={() => { setDialog(null); router.refresh() }} />}
-      {dialog === 'movement' && <CashMovementDialog canReconcile={Boolean(cash.startedAt)} dictionary={dictionary} market={market} money={money} today={today}
+      {dialog === 'movement' && <CashMovementDialog canReconcile={canReconcile} dictionary={dictionary} market={market} money={money} today={today}
+        defaultDate={movementDate} shift={view.shift === 'total' ? undefined : view.shift}
         onClose={() => setDialog(null)} onSaved={() => { setDialog(null); router.refresh() }} />}
       {review && reviewMode && <CashSaleReviewDialog dictionary={dictionary} locale={locale} market={market} today={today}
         mode={reviewMode} sales={review[reviewMode]} onClose={() => setReviewMode(null)} onSave={() => router.refresh()} />}

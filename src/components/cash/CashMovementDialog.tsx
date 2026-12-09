@@ -2,14 +2,16 @@
 
 import { useEffect, useId, useState, useTransition, type FormEvent } from 'react'
 
-import { getCashMovementBalancesAction, recordCashMovementAction } from '@/actions/cash'
+import { getCashMovementPreviewAction, recordCashMovementAction } from '@/actions/cash'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
-import { cashMovementDeltas, cashMovementExceedsBalance, cashMovementSchema, type CashAccount, type CashBalances, type CashMovementInput } from '@/lib/cash'
+import { cashMovementDeltas, cashMovementExceedsBalance, cashMovementSchema, projectCashMovement, type CashAccount, type CashMovementInput, type CashMovementPreview } from '@/lib/cash'
+import type { CashWorkShift } from '@/lib/cash-shifts'
+import { cashShiftLabel } from '@/lib/cash-summary-view'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { signedDecimalToMinor } from '@/lib/money'
@@ -19,12 +21,14 @@ import { CashMovementBalanceCard, CashMovementFields, type MovementAmounts } fro
 type MovementKind = CashMovementInput['kind']
 const emptyAmounts: MovementAmounts = { cash: '', bank: '', amount: '' }
 
-export function CashMovementDialog({ canReconcile, dictionary, market, money, today, onClose, onSaved }: {
+export function CashMovementDialog({ canReconcile, dictionary, market, money, today, defaultDate, shift, onClose, onSaved }: {
   canReconcile: boolean
   dictionary: Dictionary
   market: MarketProfile
   money: (minor: number) => string
   today: string
+  defaultDate: string
+  shift?: CashWorkShift
   onClose: () => void
   onSaved: () => void
 }) {
@@ -33,14 +37,15 @@ export function CashMovementDialog({ canReconcile, dictionary, market, money, to
   const [requestId] = useState(() => crypto.randomUUID())
   const [kind, setKind] = useState<MovementKind>('income')
   const [transferFrom, setTransferFrom] = useState<CashAccount>('cash')
-  const [date, setDate] = useState(today)
+  const [date, setDate] = useState(defaultDate)
   const [amounts, setAmounts] = useState(emptyAmounts)
-  const [loadedBalance, setLoadedBalance] = useState<{ date: string; balances: CashBalances | null }>()
+  const [loaded, setLoaded] = useState<{ date: string; shift?: CashWorkShift; preview: CashMovementPreview | null }>()
   const [error, setError] = useState('')
   const [loading, startTransition] = useTransition()
   const reconciles = kind === 'reconcile'
   const balanceDate = reconciles ? today : date
-  const balances = loadedBalance?.date === balanceDate ? loadedBalance.balances : undefined
+  const preview = loaded?.date === balanceDate && loaded.shift === shift ? loaded.preview : undefined
+  const balances = preview === undefined ? undefined : preview?.available ?? null
   const options: { value: MovementKind; label: string }[] = (['income', 'outflow', 'transfer', 'reconcile'] as const)
     .filter((value) => value !== 'reconcile' || canReconcile)
     .map((value) => ({ value, label: copy[value] }))
@@ -51,12 +56,12 @@ export function CashMovementDialog({ canReconcile, dictionary, market, money, to
 
   useEffect(() => {
     let active = true
-    void getCashMovementBalancesAction(balanceDate).then(
-      (result) => { if (active) setLoadedBalance({ date: balanceDate, balances: result.ok ? result.data ?? null : null }) },
-      () => { if (active) setLoadedBalance({ date: balanceDate, balances: null }) },
+    void getCashMovementPreviewAction(balanceDate, shift).then(
+      (result) => { if (active) setLoaded({ date: balanceDate, shift, preview: result.ok ? result.data ?? null : null }) },
+      () => { if (active) setLoaded({ date: balanceDate, shift, preview: null }) },
     )
     return () => { active = false }
-  }, [balanceDate])
+  }, [balanceDate, shift])
 
   function parseMovement(note = '') {
     const amount = (name: keyof MovementAmounts) => {
@@ -66,11 +71,12 @@ export function CashMovementDialog({ canReconcile, dictionary, market, money, to
     const entered = kind === 'transfer'
       ? { account: transferFrom, amountMinor: amount('amount') }
       : { cashMinor: amount('cash'), bankMinor: amount('bank') }
-    return cashMovementSchema.safeParse({ id: requestId, kind, ...entered, date: balanceDate, note })
+    return cashMovementSchema.safeParse({ id: requestId, kind, ...entered, date: balanceDate, note, shift })
   }
 
   const draft = parseMovement()
-  const changes = balances && draft.success ? cashMovementDeltas(draft.data, balances) : null
+  const changes = draft.success && (!reconciles || balances) ? cashMovementDeltas(draft.data, balances) : null
+  const projected = preview && changes ? projectCashMovement(preview, changes) : null
   const overBalance = balances && changes && (kind === 'outflow' || kind === 'transfer') && cashMovementExceedsBalance(changes, balances)
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -91,7 +97,7 @@ export function CashMovementDialog({ canReconcile, dictionary, market, money, to
       <DialogContent showCloseButton={false} className="max-h-[92dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{copy.movement}</DialogTitle>
-          <DialogDescription>{copy.movementDescription}</DialogDescription>
+          <DialogDescription>{shift ? copy.movementShiftDescription.replace('{shift}', cashShiftLabel(shift, dictionary)) : copy.movementDescription}</DialogDescription>
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" aria-busy={loading}>
           <div className="space-y-2" aria-live="polite">
@@ -121,7 +127,7 @@ export function CashMovementDialog({ canReconcile, dictionary, market, money, to
             {!reconciles && (
               <div className="space-y-1.5">
                 <Label htmlFor={id + 'date'}>{dictionary.date}</Label>
-                <Input id={id + 'date'} name="date" type="date" value={date} max={today} required
+                <Input id={id + 'date'} name="date" type="date" value={date} max={today} required readOnly={Boolean(shift)}
                   onChange={(event) => setDate(event.target.value)} />
               </div>
             )}
@@ -131,13 +137,20 @@ export function CashMovementDialog({ canReconcile, dictionary, market, money, to
             </div>
           </fieldset>
           <div aria-live="polite">
-            {balances && changes && (
+            {projected && changes && (
               <div className="space-y-2">
-                <p className="text-sm font-medium">{copy.movementAfterSaving}</p>
-                <CashMovementBalanceCard accounts={accounts} money={money} changes={changes} balances={{
-                  cashMinor: balances.cashMinor + changes.cashMinor,
-                  bankMinor: balances.bankMinor + changes.bankMinor,
-                }} />
+                {projected.balances && (
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium">{copy.movementAfterSaving}</p>
+                    <CashMovementBalanceCard accounts={accounts} money={money} changes={changes} balances={projected.balances} />
+                  </div>
+                )}
+                {projected.evening && (
+                  <div className="space-y-2">
+                    <p className="text-sm font-medium">{copy.movementEveningOnlyAfterSaving}</p>
+                    <CashMovementBalanceCard accounts={accounts} money={money} balances={projected.evening} />
+                  </div>
+                )}
                 {overBalance && <p className="text-sm text-destructive">{copy.movementExceedsBalance}</p>}
               </div>
             )}

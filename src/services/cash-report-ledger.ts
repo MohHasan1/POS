@@ -157,12 +157,13 @@ export function addBalances(target: CashBalances, amounts: CashBalances) {
 }
 
 type ActivityKind = 'salesReceived' | 'expensesPaid' | 'payrollPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' | 'otherIn' | 'otherOut' | 'ownerPickup' | 'transfers' | 'adjustments'
-type PeriodCash = { history: CashLedger[]; net: CashBalances; moneyIn: CashBalances; moneyOut: CashBalances }
+type PeriodCash = { history: CashLedger[]; net: CashBalances; moneyIn: CashBalances; moneyOut: CashBalances; moneyAdded: CashBalances }
 
 export function summarizeCashActivity(rows: CashLedger[], paymentSources = new Map<string, PaymentSource>()) {
   const activity: PeriodCash = {
     history: rows, net: { cashMinor: 0, bankMinor: 0 },
     moneyIn: { cashMinor: 0, bankMinor: 0 }, moneyOut: { cashMinor: 0, bankMinor: 0 },
+    moneyAdded: { cashMinor: 0, bankMinor: 0 },
   }
   const breakdown: Record<ActivityKind, CashBalances> = {
     salesReceived: { cashMinor: 0, bankMinor: 0 }, expensesPaid: { cashMinor: 0, bankMinor: 0 },
@@ -181,6 +182,7 @@ export function summarizeCashActivity(rows: CashLedger[], paymentSources = new M
     activity.moneyOut.cashMinor += Math.max(0, -cashMinor)
     activity.moneyOut.bankMinor += Math.max(0, -bankMinor)
     const kind = row.source?.split(':', 1)[0] ?? row.kind
+    if (kind === 'income') addBalances(activity.moneyAdded, amounts)
     const subject = kind === 'payment' ? paymentSources.get(row.source ?? '')?.kind : undefined
     switch (subject ?? kind) {
       case 'sale':

@@ -2,7 +2,7 @@ import { ProfessionalReportLayout, ProfessionalReportMetrics } from '@/component
 import { ReportSalesPayments } from '@/components/reports/ReportSalesPayments'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { BusinessReport } from '@/lib/business-report-types'
-import { formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
+import { formatMarketDate, formatMarketDateTime, todayDateInput } from '@/lib/calendar'
 import { summarizeSalesPayments } from '@/lib/cash'
 import type { CashClosingReview } from '@/lib/cash-closing-review'
 import { bankClosingFigures, cashBalanceRows, cashClosingFigures, cashDrawerFigures, cashForTomorrowAllocation, cashMovementLabels, cashReportPeriodLabels, cashShiftLabel, cashSummaryFigures, combinedAmount, eveningCashCarryoverFigures, eveningCashResultFigures, openingBalanceRows, ownerWithdrawalSections } from '@/lib/cash-summary-view'
@@ -14,6 +14,7 @@ import type { CashReport } from '@/services/cash-report'
 
 import { CashClosingReviewDetails } from './CashClosingReviewDetails'
 import { CashForTomorrowBreakdown } from './CashForTomorrowCard'
+import { CashShiftSummaries } from './CashShiftSummaries'
 
 export function CashSummaryDocument({ cash, closing, closingReview = null, dictionary, locale, report }: {
   cash: CashReport
@@ -38,7 +39,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
   const { invoiceSales, productCosts, payments, salesAfterPayments, profitAfterProductCosts,
     profit, totalProfitExpenses, profitExpenses, profitNote } = cashSummaryFigures(cash, summary, filter.period, dictionary, market)
   const movementLabels = cashMovementLabels(copy)
-  const { activity, view } = cash
+  const { activity, shiftSummaries, view } = cash
   const isTotal = view.shift === 'total'
   const isEvening = view.shift === 'evening'
   const allocation = cashForTomorrowAllocation(cash, closing?.nextDayCashMinor, Boolean(closingReview))
@@ -64,7 +65,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
           </>
         ) : (
           <ReportSalesPayments payments={summarizeSalesPayments(activity.breakdown)} dictionary={dictionary}
-            money={money} excludesVat={excludesVat} />
+            money={money} excludesVat={excludesVat} moneyAdded={activity.moneyAdded} />
         )}
         {isTotal && (
           <>
@@ -82,6 +83,14 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
           </>
         )}
       </section>
+
+      {isTotal && view.available && shiftSummaries && (
+        <section className="professional-report-section space-y-3">
+          <h2 className="text-base font-bold">{copy.shiftSummary}</h2>
+          <CashShiftSummaries {...shiftSummaries} allocation={allocation} dictionary={dictionary}
+            isToday={view.day === todayDateInput(market, new Date(report.generatedAt))} money={money} />
+        </section>
+      )}
 
       <section className="professional-report-section">
         <h2 className="mb-2 text-base font-bold">{cash.singleDay ? copy.balances : copy.periodActivity}</h2>

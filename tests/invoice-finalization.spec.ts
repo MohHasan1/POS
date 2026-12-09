@@ -6,7 +6,7 @@ import { getPayload } from 'payload'
 
 import { minorToDecimal } from '@/lib/money'
 import { DEFAULT_INVOICE_ADDRESS } from '@/lib/pos-types'
-import { applyInvoiceTotal, calculateInvoiceTotals, calculateLine, invoiceLineAdjustmentMinor } from '@/lib/vat'
+import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine, invoiceLineAdjustmentMinor } from '@/lib/vat'
 import { decodeZatcaQr } from '@/lib/zatca-qr'
 import { finalizeInvoice } from '@/services/invoices'
 
@@ -102,21 +102,22 @@ describe('invoice finalization', () => {
       calculateLine({ unitPriceMinor: 7_500, quantityMilliunits: 1_000, vatCategory: 'exempt', priceIncludesVat: false }),
       calculateLine({ unitPriceMinor: 0, quantityMilliunits: 1_000, vatCategory: 'zero', priceIncludesVat: false }),
     ]
-    const adjusted = applyInvoiceTotal(lines, 18_990)
+    const adjusted = applyInvoiceSubtotal(lines, 17_491)
+    assert.deepEqual(adjusted.map(({ netMinor }) => netMinor), [9_995, 7_496, 0])
     assert.deepEqual(adjusted.map(({ totalMinor }) => totalMinor), [11_494, 7_496, 0])
     assert.deepEqual(adjusted.map(invoiceLineAdjustmentMinor), [-6, -4, 0])
     assert.deepEqual(calculateInvoiceTotals(adjusted), { subtotalMinor: 17_491, vatMinor: 1_499, totalMinor: 18_990 })
-    assert.equal(calculateInvoiceTotals(applyInvoiceTotal([lines[1]], 7_501)).vatMinor, 0)
-    assert.throws(() => applyInvoiceTotal([lines[2]], 100), /Add a priced item/)
-    assert.throws(() => applyInvoiceTotal(lines, -1), /valid final total/)
+    assert.equal(calculateInvoiceTotals(applyInvoiceSubtotal([lines[1]], 7_501)).vatMinor, 0)
+    assert.throws(() => applyInvoiceSubtotal([lines[2]], 100), /Add a priced item/)
+    assert.throws(() => applyInvoiceSubtotal(lines, -1), /valid subtotal/)
 
     const inclusive = [calculateLine({ unitPriceMinor: 433, quantityMilliunits: 3_000,
       vatCategory: 'standard', priceIncludesVat: true })]
-    assert.equal(applyInvoiceTotal(inclusive, 1_299), inclusive)
-    const increased = applyInvoiceTotal(inclusive, 1_300)
-    assert.equal(invoiceLineAdjustmentMinor(increased[0]), 1)
+    assert.equal(applyInvoiceSubtotal(inclusive, 1_130), inclusive)
+    const increased = applyInvoiceSubtotal(inclusive, 1_131)
+    assert.equal(invoiceLineAdjustmentMinor(increased[0]), 2)
     assert.deepEqual(calculateInvoiceTotals(increased), {
-      subtotalMinor: 1_130, vatMinor: 170, totalMinor: 1_300,
+      subtotalMinor: 1_131, vatMinor: 170, totalMinor: 1_301,
     })
   })
 

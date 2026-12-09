@@ -330,7 +330,7 @@ describe('retail stock and supplier purchases', () => {
     assert.equal((await getStockProduct(product.id))?.stockOnHand, 8)
     const older = { entrySource: 'paperBackfill' as const, issuedAt: new Date(dateInputToISOString('2026-10-01', market)) }
     const historical = await finalizeInvoiceWithSettlement({
-      ...input, items: [items[1]], adjustedTotalMinor: 23_000, idempotencyKey: randomUUID(),
+      ...input, items: [items[1]], adjustedSubtotalMinor: 23_000, idempotencyKey: randomUUID(),
     }, older).then(({ invoice }) => invoice)
     assert.equal(historical.issuedAt, older.issuedAt.toISOString())
     assert.equal(historical.customerSnapshotName, customer.name)

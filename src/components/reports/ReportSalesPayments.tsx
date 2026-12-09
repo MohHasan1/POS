@@ -1,32 +1,34 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Dictionary } from '@/lib/localization'
-import type { SalesPaymentsByAccount } from '@/lib/cash'
+import type { CashBalances, SalesPaymentsByAccount } from '@/lib/cash'
 
-export function ReportSalesPayments({ payments, dictionary, money, excludesVat }: {
+export function ReportSalesPayments({ payments, dictionary, money, excludesVat, moneyAdded }: {
   payments: SalesPaymentsByAccount
   dictionary: Dictionary
   money: (value: number) => string
   excludesVat: boolean
+  moneyAdded?: CashBalances
 }) {
   const copy = dictionary.cashSummary
   const salesLabel = excludesVat ? dictionary.reportSalesReceivedExcludingVat : dictionary.cashSummary.salesReceived
   const groups = [
-    { title: dictionary.total, totals: payments.total },
-    { title: dictionary.payrollCash, totals: payments.cash },
-    { title: dictionary.payrollBank, totals: payments.bank },
+    { title: dictionary.total, totals: payments.total, added: moneyAdded && moneyAdded.cashMinor + moneyAdded.bankMinor },
+    { title: dictionary.payrollCash, totals: payments.cash, added: moneyAdded?.cashMinor },
+    { title: dictionary.payrollBank, totals: payments.bank, added: moneyAdded?.bankMinor },
   ]
 
   return (
     <section className="space-y-3 professional-report-section" aria-labelledby="report-sales-payments-heading">
       <h2 id="report-sales-payments-heading" className="font-semibold">{dictionary.reportSalesPayments}</h2>
       <div className="grid gap-3 sm:grid-cols-3 print:grid-cols-3">
-        {groups.map(({ title, totals }) => (
+        {groups.map(({ title, totals, added }) => (
           <Card key={title} className="report-avoid-break">
             <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
             <CardContent>
               <dl className="space-y-2 text-sm">
                 {([
                   [salesLabel, totals.salesMinor],
+                  ...(added === undefined ? [] : [[copy.moneyAdded, added] as const]),
                   [copy.expensesPaid, totals.expensesMinor],
                   [copy.moneyPaidToPeople, totals.peopleMinor],
                   [dictionary.totalPaid, totals.paidMinor],

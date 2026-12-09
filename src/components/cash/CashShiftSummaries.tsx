@@ -16,7 +16,7 @@ function CashShiftBalanceTable({ title, summary, current, openingLabel, shift, a
   money: (value: number) => string
 }) {
   const copy = dictionary.cashSummary
-  const { moneyIn } = summary
+  const { moneyIn, moneyAdded } = summary
   const showEveningOnly = shift === 'evening'
   const balances = cashBusinessBalances(summary)
   const setAside = cashSetAsideForShift(allocation, shift)
@@ -37,6 +37,7 @@ function CashShiftBalanceTable({ title, summary, current, openingLabel, shift, a
           <TableHead>{copy.account}</TableHead>
           <TableHead className="whitespace-normal text-right">{openingLabel}</TableHead>
           <TableHead className="text-right">{copy.income}</TableHead>
+          <TableHead className="whitespace-normal text-right">{copy.moneyAdded}</TableHead>
           <TableHead className="text-right">{copy.outflow}</TableHead>
           {setAside !== 0 && <TableHead className="whitespace-normal text-right">{cashSetAsideFigure(setAside, copy).label}</TableHead>}
           <TableHead className="whitespace-normal text-right">{showEveningOnly ? copy.morningAndEvening : closingLabel}</TableHead>
@@ -49,6 +50,7 @@ function CashShiftBalanceTable({ title, summary, current, openingLabel, shift, a
             <TableHead scope="row" className="h-auto py-2">{name}</TableHead>
             <TableCell className="text-right tabular-nums">{opening ? money(opening[key]) : '—'}</TableCell>
             <TableCell className="text-right tabular-nums">{money(moneyIn[key])}</TableCell>
+            <TableCell className="text-right tabular-nums">{money(moneyAdded[key])}</TableCell>
             <TableCell className="text-right tabular-nums">{money(businessMoneyOut[key])}</TableCell>
             {setAside !== 0 && <TableCell className="text-right tabular-nums">{key === 'cashMinor' ? money(Math.abs(setAside)) : '—'}</TableCell>}
             <TableCell className="text-right tabular-nums">
@@ -80,9 +82,9 @@ export function CashShiftSummaries({ morning, evening, allocation, isToday, dict
   ] as const
 
   return (
-    <section aria-label={copy.shiftViews} className="grid gap-3 xl:grid-cols-2">
+    <section aria-label={copy.shiftViews} className="grid gap-3 xl:grid-cols-2 print:grid-cols-1">
       {shifts.map(({ shift, title, summary, current, openingLabel }) => (
-        <Card key={title} className="min-w-0">
+        <Card key={title} className="min-w-0 report-avoid-break print:rounded-none print:shadow-none">
           <CardHeader className="pb-2"><CardTitle>{title}</CardTitle></CardHeader>
           <CardContent>
             {summary ? (

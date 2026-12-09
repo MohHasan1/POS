@@ -4,11 +4,14 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import type { ActionResult } from '@/actions/products'
-import { cashAccountSchema, cashAmountSchema, cashClosingReviewSchema, cashClosingSchema, cashMovementSchema, cashMovementShiftSchema, dailyCashOpeningSchema, salePaymentCorrectionSchema, type CashClosingReviewInput, type CashClosingInput, type CashOpeningInput, type CashMovementInput, type CashMovementShiftInput, type CashBalances, type DailyCashOpeningInput, type SalePaymentCorrectionInput } from '@/lib/cash'
+import { cashAccountSchema, cashAmountSchema, cashClosingReviewSchema, cashClosingSchema, cashMovementSchema, cashMovementShiftSchema, cashWorkShiftSchema, dailyCashOpeningSchema, salePaymentCorrectionSchema, type CashClosingReviewInput, type CashClosingInput, type CashOpeningInput, type CashMovementInput, type CashMovementShiftInput, type CashMovementPreview, type DailyCashOpeningInput, type SalePaymentCorrectionInput } from '@/lib/cash'
+import { cashClosingConfirmedBalances } from '@/lib/cash-closing-review'
+import type { CashWorkShift } from '@/lib/cash-shifts'
+import { cashBalanceSectionTotals } from '@/lib/cash-summary-view'
 import { todayDateInput } from '@/lib/calendar'
 import { requirePosAccess } from '@/lib/require-pos-access'
-import { closeCashDay, confirmCashClosingReview, getPreviousClosingCash } from '@/services/cash-closing'
-import { changeCashMovementShift, getCashMovementBalances, recordCashMovement, saveDailyCashOpening, startCashTracking, startEveningShift } from '@/services/cash-report'
+import { closeCashDay, confirmCashClosingReview, getCashClosingForReport, getPreviousClosingCash } from '@/services/cash-closing'
+import { changeCashMovementShift, getCashMovementContext, recordCashMovement, saveDailyCashOpening, startCashTracking, startEveningShift } from '@/services/cash-report'
 import { classifyCashSales, confirmBankReceipt, correctSalePaymentMethod } from '@/services/cash-sale-review'
 import { getMarketContext } from '@/services/settings'
 
@@ -63,15 +66,24 @@ export async function saveDailyCashOpeningAction(input: DailyCashOpeningInput): 
   }
 }
 
-export async function getCashMovementBalancesAction(date: string): Promise<ActionResult<CashBalances | null>> {
+export async function getCashMovementPreviewAction(date: string, shift?: CashWorkShift): Promise<ActionResult<CashMovementPreview>> {
   await requirePosAccess('/reports/cash')
+  if (shift !== undefined && !cashWorkShiftSchema.safeParse(shift).success) return { ok: false, error: 'Choose a valid shift.' }
   try {
     const { profile } = await getMarketContext()
     const now = new Date()
     if (!z.iso.date().safeParse(date).success || date > todayDateInput(profile, now)) {
       return { ok: false, error: 'Choose today or an earlier date.' }
     }
-    return { ok: true, data: await getCashMovementBalances(profile, date, now) }
+    const { report, available } = await getCashMovementContext(profile, date, now, undefined, shift)
+    if (shift !== 'evening') return { ok: true, data: { available } }
+
+    const filter = { period: 'custom', startDate: date, endDate: date } as const
+    const closing = (await getCashClosingForReport(filter, profile, now, report.dayClosing))?.closing
+    const closingReserve = closing?.nextDayCashMinor != null && report.shiftSummaries?.morning.closing
+      ? { change: closing.nextDayCashMinor - report.openingEditor.balances.cashMinor, confirmed: cashClosingConfirmedBalances(closing) }
+      : undefined
+    return { ok: true, data: { available, eveningOnly: cashBalanceSectionTotals(report).total, closingReserve } }
   } catch (error) {
     return errorMessage(error)
   }

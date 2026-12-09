@@ -227,6 +227,7 @@ describe('Bangladesh Service Board flow', () => {
     assert.deepEqual(drawer.bank, [
       { label: copy.startingBankBalance, value: 0 },
       { label: copy.bankIn, value: 26_000 },
+      { label: copy.bankAdded, value: 0 },
       { label: copy.bankOut, value: 0 },
       { label: copy.totalBankExcludingOpening, value: 26_000 },
     ])

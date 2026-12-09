@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { cashSetAsideFromEvening } from './cash-for-tomorrow'
 import { cashWorkShifts } from './cash-shifts'
 
 export const cashAccountSchema = z.enum(['cash', 'bank'])
@@ -19,10 +20,12 @@ export const cashKinds = [
 ] as const
 
 export const cashAmountSchema = z.number().int().min(-99_999_999_999).max(99_999_999_999)
+export const cashWorkShiftSchema = z.enum(cashWorkShifts)
 const movementDetails = {
   id: z.uuid(),
   date: z.iso.date(),
   note: z.string().trim().max(500),
+  shift: cashWorkShiftSchema.optional(),
 }
 
 const singleAccountMovementSchema = z.discriminatedUnion('kind', [
@@ -60,11 +63,35 @@ export type CashMovementInput = z.infer<typeof cashMovementSchema>
 
 export const cashMovementShiftSchema = z.object({
   movementId: z.string().min(1).max(160),
-  shift: z.enum(cashWorkShifts),
+  shift: cashWorkShiftSchema,
 })
 export type CashMovementShiftInput = z.infer<typeof cashMovementShiftSchema>
 
 export type CashBalances = { cashMinor: number; bankMinor: number }
+
+export type CashMovementPreview = {
+  available: CashBalances | null
+  eveningOnly?: CashBalances
+  closingReserve?: { change: number; confirmed: CashBalances }
+}
+
+export function projectCashMovement(preview: CashMovementPreview, changes: CashBalances) {
+  const { available, eveningOnly, closingReserve } = preview
+  const balances = available && {
+    cashMinor: available.cashMinor + changes.cashMinor,
+    bankMinor: available.bankMinor + changes.bankMinor,
+  }
+  const evening = eveningOnly && {
+    cashMinor: eveningOnly.cashMinor + changes.cashMinor,
+    bankMinor: eveningOnly.bankMinor + changes.bankMinor,
+  }
+  // A movement that changes the closing balance makes the saved count pending review.
+  if (evening && balances && closingReserve && balances.cashMinor === closingReserve.confirmed.cashMinor &&
+      balances.bankMinor === closingReserve.confirmed.bankMinor) {
+    evening.cashMinor -= cashSetAsideFromEvening(closingReserve.change, evening.cashMinor)
+  }
+  return { balances, evening }
+}
 
 type CashPaymentBreakdown = {
   expensesPaid: CashBalances

@@ -47,7 +47,7 @@ import {
   type ProductSummary,
 } from '@/lib/pos-types'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
-import { applyInvoiceTotal, calculateInvoiceTotals, calculateLine, maxAdjustedTotalMinor } from '@/lib/vat'
+import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine, maxAdjustedSubtotalMinor } from '@/lib/vat'
 import { findScan, stockSalePiecesByProduct, stockShortages, stockUnits } from '@/lib/stock'
 import type { MoneyPerson } from '@/payload-types'
 
@@ -118,7 +118,7 @@ export function CheckoutClient({
   const [quantityInputs, setQuantityInputs] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [saleConfirmationOpen, setSaleConfirmationOpen] = useState(false)
-  const [adjustedTotal, setAdjustedTotal] = useState<string | null>(null)
+  const [adjustedSubtotal, setAdjustedSubtotal] = useState<string | null>(null)
   const [cashAccount, setCashAccount] = useState<CashAccount>('cash')
   const [bankPending, setBankPending] = useState(false)
   const [historicalSuccess, setHistoricalSuccess] = useState(false)
@@ -149,12 +149,12 @@ export function CheckoutClient({
   )
   const historical = saleMode === 'historical'
   const unadjustedLines = cart.map((item) => calculateLine(item))
-  const originalTotalMinor = unadjustedLines.reduce((sum, item) => sum + item.totalMinor, 0)
-  const canAdjustTotal = originalTotalMinor > 0
-  const parsedTotal = canAdjustTotal && adjustedTotal !== null ? decimalToMinor(adjustedTotal, market) : null
-  const adjustedTotalMinor = parsedTotal !== null && parsedTotal <= maxAdjustedTotalMinor ? parsedTotal : null
-  const invalidAdjustedTotal = canAdjustTotal && adjustedTotal !== null && adjustedTotalMinor === null
-  const calculated = applyInvoiceTotal(unadjustedLines, adjustedTotalMinor ?? undefined)
+  const originalSubtotalMinor = unadjustedLines.reduce((sum, item) => sum + item.netMinor, 0)
+  const canAdjustTotal = originalSubtotalMinor > 0
+  const parsedSubtotal = canAdjustTotal && adjustedSubtotal !== null ? decimalToMinor(adjustedSubtotal, market) : null
+  const adjustedSubtotalMinor = parsedSubtotal !== null && parsedSubtotal <= maxAdjustedSubtotalMinor ? parsedSubtotal : null
+  const invalidAdjustedTotal = canAdjustTotal && adjustedSubtotal !== null && adjustedSubtotalMinor === null
+  const calculated = applyInvoiceSubtotal(unadjustedLines, adjustedSubtotalMinor ?? undefined)
   const deductFromStock = !historical || deductHistoricalStock
   const cartCosts = stockCosts ? estimateCartCosts(stockCosts, cart, deductFromStock) : []
   const totals = calculateInvoiceTotals(calculated)
@@ -336,7 +336,7 @@ export function CheckoutClient({
 
   function closeSaleConfirmation() {
     setSaleConfirmationOpen(false)
-    setAdjustedTotal(null)
+    setAdjustedSubtotal(null)
   }
 
   function finalize() {
@@ -363,7 +363,7 @@ export function CheckoutClient({
       }))
       const result = historical
         ? await recordHistoricalSaleAction({
-            adjustedTotalMinor: adjustedTotalMinor ?? undefined,
+            adjustedTotalMinor: adjustedSubtotalMinor ?? undefined,
             customerPersonId: settlement.personId || undefined,
             deductHistoricalStock,
             employeeId,
@@ -374,7 +374,7 @@ export function CheckoutClient({
             settlement: parsedSettlement.settlement,
           })
         : await finalizeInvoiceAction({
-            adjustedTotalMinor: adjustedTotalMinor ?? undefined,
+            adjustedSubtotalMinor: adjustedSubtotalMinor ?? undefined,
             customerPersonId: settlement.personId || undefined,
             cashAccount: !parsedSettlement.settlement ? cashAccount : undefined,
             bankPending: !parsedSettlement.settlement && cashAccount === 'bank' && bankPending,
@@ -864,8 +864,8 @@ export function CheckoutClient({
             </DialogDescription>
           </DialogHeader>
           {canAdjustTotal && <CheckoutTotalAdjustment dictionary={dictionary} market={market} locale={moneyLocale}
-            originalMinor={originalTotalMinor} adjustedMinor={adjustedTotalMinor} totals={totals} value={adjustedTotal}
-            disabled={pending} onChange={setAdjustedTotal} />}
+            originalMinor={originalSubtotalMinor} adjustedMinor={adjustedSubtotalMinor} totals={totals} value={adjustedSubtotal}
+            disabled={pending} onChange={setAdjustedSubtotal} />}
           {showPaymentAccount && (
             <CashAccountSelector dictionary={dictionary} value={cashAccount} onChange={setCashAccount}
               bankPending={bankPending} onBankPending={setBankPending} />

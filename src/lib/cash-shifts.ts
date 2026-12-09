@@ -22,6 +22,7 @@ export type CashShiftSummary = {
   openingOwnerPickup: CashBalances
   moneyIn: CashBalances
   moneyOut: CashBalances
+  moneyAdded: CashBalances
   ownerPickup: CashBalances
   closing: CashBalances | null
 }

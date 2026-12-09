@@ -45,21 +45,21 @@ export function summarizeCash(
     if (range.start && rangeTime(row) < range.start) addBalances(carried, row)
     else history.push(row)
   }
-  const { net, moneyIn, moneyOut, breakdown } = summarizeCashActivity(history, paymentSources)
+  const { net, moneyIn, moneyOut, moneyAdded, breakdown } = summarizeCashActivity(history, paymentSources)
   const closing = { ...carried }
   addBalances(closing, net)
-  return { carried, history, moneyIn, moneyOut, closing, breakdown }
+  return { carried, history, moneyIn, moneyOut, moneyAdded, closing, breakdown }
 }
 
 function shiftSummary(
   balances: ReturnType<typeof summarizeCash>,
-  activity: Pick<ReturnType<typeof summarizeCashActivity>, 'moneyIn' | 'moneyOut' | 'breakdown'>,
+  activity: Pick<ReturnType<typeof summarizeCashActivity>, 'moneyIn' | 'moneyOut' | 'moneyAdded' | 'breakdown'>,
   openingOwnerPickup = emptyOpening,
 ): CashShiftSummary {
-  const { moneyIn, moneyOut, breakdown } = balances ?? activity
+  const { moneyIn, moneyOut, moneyAdded, breakdown } = balances ?? activity
   return {
     opening: balances?.carried ?? null, closing: balances?.closing ?? null,
-    openingOwnerPickup, moneyIn, moneyOut, ownerPickup: breakdown.ownerPickup,
+    openingOwnerPickup, moneyIn, moneyOut, moneyAdded, ownerPickup: breakdown.ownerPickup,
   }
 }
 
@@ -156,7 +156,7 @@ export async function saveDailyCashOpening({ date, ...amounts }: DailyCashOpenin
   })
 }
 
-export async function recordCashMovement(input: CashMovementInput) {
+export async function recordCashMovement(input: CashMovementInput, nowOverride?: Date) {
   return cashTransaction(async (req) => {
     const existing = await req.payload.findByID({
       collection: 'cash-ledger', req, id: input.id, depth: 0, disableErrors: true,
@@ -166,18 +166,31 @@ export async function recordCashMovement(input: CashMovementInput) {
     const settings = await req.payload.findGlobal({ slug: 'shop-settings', req, depth: 0 })
     if (!areShopSettingsComplete(settings)) throw new Error('Complete Business Information first.')
     const { profile } = marketContextFromSettings(settings)
-    const now = new Date()
+    const now = nowOverride ?? new Date()
     const today = todayDateInput(profile, now)
-    const date = input.date
+    const { date, shift } = input
     if (date > today || (input.kind === 'reconcile' && date !== today)) {
       throw new Error('Use today for a count and today or an earlier date for other movements.')
     }
-    const effectiveAt = date === today ? now.toISOString() : dateInputToISOString(date, profile)
+    const dayStart = dateInputToISOString(date, profile)
+    const handover = shift ? await req.payload.findByID({
+      collection: 'cash-handovers', id: handoverId(profile, date), req, depth: 0, disableErrors: true,
+    }) : null
+    const handoverAt = handover && handover.startedAt <= now.toISOString() ? handover.startedAt : null
+    if (shift && !handoverAt && (shift === 'evening' || date !== today)) {
+      throw new Error('This date has no saved Morning and Evening split.')
+    }
+    if (shift === 'morning' && handoverAt && handoverAt <= dayStart) {
+      throw new Error('Morning has no time before Evening started.')
+    }
+    const effectiveAt = date === today ? now.toISOString() : shift === 'evening' && handoverAt ? handoverAt : dayStart
+    const shiftOverride = shift && handoverAt && cashMovementShift({ effectiveAt }, handoverAt) !== shift ? shift : undefined
+    if (input.kind === 'reconcile' && shiftOverride) throw new Error('Record the count in the active shift.')
     const current = input.kind === 'reconcile' ? await getCurrentCashBalances(now, req) : null
     const balances = cashMovementDeltas(input, current)
     if (input.kind === 'reconcile' && !input.note.trim()) throw new Error('Enter a reason for the count correction.')
     if (input.kind === 'outflow' || input.kind === 'transfer') {
-      const available = await getCashMovementBalances(profile, date, now, req)
+      const available = await getCashMovementBalances(profile, date, now, req, shift)
       if (available && cashMovementExceedsBalance(balances, available)) {
         throw new Error('The amount exceeds the available balance.')
       }
@@ -185,7 +198,7 @@ export async function recordCashMovement(input: CashMovementInput) {
     return req.payload.create({
       collection: 'cash-ledger', req, depth: 0,
       data: {
-        ...balances, id: input.id, kind: input.kind, note: input.note, effectiveAt,
+        ...balances, id: input.id, kind: input.kind, note: input.note, effectiveAt, shiftOverride,
         source: `${input.kind}:net:${input.id}`,
         countryCode: profile.countryCode, currencyCode: profile.currencyCode,
       },
@@ -216,10 +229,28 @@ export async function changeCashMovementShift({ movementId, shift }: CashMovemen
 }
 
 export async function getCashMovementBalances(
-  market: MarketProfile, date: string, now = new Date(), req?: CashRequest,
+  market: MarketProfile, date: string, now = new Date(), req?: CashRequest, shift?: CashWorkShift,
 ): Promise<CashBalances | null> {
-  const report = await getCashReport({ period: 'custom', startDate: date, endDate: date }, market, 1, now, req)
-  return report.balances?.closing ?? null
+  return (await getCashMovementContext(market, date, now, req, shift)).available
+}
+
+export async function getCashMovementContext(
+  market: MarketProfile, date: string, now: Date, req?: CashRequest, shift?: CashWorkShift,
+) {
+  const report = await getCashReport({ period: 'custom', startDate: date, endDate: date }, market, 1, now, req, shift)
+  if (shift && report.view.shift !== shift) throw new Error('This date has no saved Morning and Evening split.')
+  const closing = report.balances?.closing ?? null
+  const dayClosing = report.dayClosing
+  if (!shift || !closing || !dayClosing) return { report, available: closing }
+
+  // An outflow from an earlier shift also has to fit the balance after later activity.
+  return {
+    report,
+    available: {
+      cashMinor: Math.min(closing.cashMinor, dayClosing.cashMinor),
+      bankMinor: Math.min(closing.bankMinor, dayClosing.bankMinor),
+    },
+  }
 }
 
 function legacyOpeningLookup(initial: CashLedger | null, openings: CashLedger[], rows: CashLedger[], market: MarketProfile) {
