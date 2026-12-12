@@ -163,6 +163,7 @@ export async function classifyCashSalesAction(input: { invoiceIds: string[]; acc
   if (!parsed.success) return { ok: false, error: 'Select the sales and choose Cash or Bank.' }
   try {
     await classifyCashSales(parsed.data.invoiceIds, parsed.data.account)
+    revalidatePath('/invoices')
     revalidatePath('/reports/cash')
     return { ok: true }
   } catch (error) {
@@ -170,13 +171,13 @@ export async function classifyCashSalesAction(input: { invoiceIds: string[]; acc
   }
 }
 
-export async function confirmBankReceiptAction(input: { invoiceId: string; date: string; amountMinor: number }): Promise<ActionResult> {
+export async function confirmBankReceiptAction(input: { invoiceId: string; date: string; amountMinor: number; requestId?: string }): Promise<ActionResult> {
   await requirePosAccess('/reports/cash')
-  const parsed = z.object({ invoiceId: z.uuid(), date: z.iso.date(), amountMinor: cashAmountSchema.positive() }).safeParse(input)
+  const parsed = z.object({ invoiceId: z.uuid(), date: z.iso.date(), amountMinor: cashAmountSchema.positive(), requestId: z.uuid().optional() }).safeParse(input)
   if (!parsed.success) return { ok: false, error: 'Enter a valid receipt date and amount.' }
   try {
-    const { invoiceId, date, amountMinor } = parsed.data
-    await confirmBankReceipt(invoiceId, date, amountMinor)
+    const { invoiceId, date, amountMinor, requestId } = parsed.data
+    await confirmBankReceipt(invoiceId, date, amountMinor, requestId)
     revalidatePath('/reports/cash')
     revalidatePath('/invoices')
     revalidatePath(`/invoices/${invoiceId}`)
@@ -193,6 +194,7 @@ export async function correctSalePaymentMethodAction(input: SalePaymentCorrectio
   if (!parsed.success) return { ok: false, error: 'Select Cash or Bank for this invoice.' }
   try {
     await correctSalePaymentMethod(parsed.data)
+    revalidatePath('/invoices')
     revalidatePath(`/invoices/${parsed.data.invoiceId}`)
     revalidatePath('/reports/cash')
     revalidatePath('/reports/cash/print')

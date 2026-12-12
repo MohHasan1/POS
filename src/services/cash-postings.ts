@@ -8,6 +8,7 @@ import { getDocumentMarket, type MarketProfile } from '@/lib/market'
 import type { CashLedger, EmployeePayrollEntry, Expense, Invoice, MoneyAccount, MoneyPayment, StockPurchase } from '@/payload-types'
 
 import { findCreditsForInvoices } from './invoice-credit-balances'
+import { invoiceReceiptSource } from './invoice-receipt-postings'
 import { getCreditTender } from './invoice-credit-tenders'
 
 export type CashRequest = Pick<PayloadRequest, 'payload' | 'transactionID'>
@@ -44,7 +45,7 @@ function requireTransaction(req: CashRequest) {
   }
 }
 
-async function replaceCashPosting(req: CashRequest, source: string, previous: CashLedger | undefined, next?: Posting) {
+async function replaceCashPosting(req: CashRequest, source: string, previous: CashLedger | undefined, next?: Posting, activeSource = source) {
   if (!previous && !next) return
   if (
     previous && next && previous.effectiveAt === next.effectiveAt &&
@@ -76,7 +77,7 @@ async function replaceCashPosting(req: CashRequest, source: string, previous: Ca
   }
   if (next) {
     const shiftOverride = previous?.effectiveAt === next.effectiveAt ? previous.shiftOverride : undefined
-    await req.payload.create({ collection: 'cash-ledger', data: { ...next, source, activeSource: source, shiftOverride }, req, depth: 0 })
+    await req.payload.create({ collection: 'cash-ledger', data: { ...next, source, activeSource, shiftOverride }, req, depth: 0 })
   }
 }
 
@@ -120,6 +121,36 @@ export function postInvoiceReceipt(
     account, amount, date: effectiveAt, exactTime: true, vatMinor,
     market: getDocumentMarket(invoice), note: invoice.invoiceNumber,
   })
+}
+
+export async function postBankDeposit(req: CashRequest, invoice: Invoice, id: string, effectiveAt: string, amountMinor: number, vatMinor: number) {
+  requireTransaction(req)
+  await req.payload.create({
+    collection: 'cash-ledger', req, depth: 0,
+    data: {
+      id, source: invoiceReceiptSource(invoice.id), activeSource: id, kind: 'sale',
+      ...cashDeltas('bank', amountMinor), cashVatMinor: 0, bankVatMinor: vatMinor,
+      ...cashInvoicePostingDetails(invoice, effectiveAt),
+    },
+  })
+}
+
+function cashInvoicePostingDetails(invoice: Invoice, effectiveAt: string) {
+  const { countryCode, currencyCode } = getDocumentMarket(invoice)
+  return { effectiveAt, countryCode, currencyCode, note: invoice.invoiceNumber }
+}
+
+export function moveInvoiceReceipt(req: CashRequest, posting: CashLedger, account: CashAccount) {
+  if (!posting.source || !posting.activeSource) throw new Error('This receipt is no longer active.')
+  const vat = posting.cashVatMinor == null && posting.bankVatMinor == null
+    ? undefined : (posting.cashVatMinor ?? 0) + (posting.bankVatMinor ?? 0)
+  return replaceCashPosting(req, posting.source, posting, {
+    kind: 'sale', effectiveAt: posting.effectiveAt, note: posting.note,
+    countryCode: posting.countryCode, currencyCode: posting.currencyCode,
+    ...cashDeltas(account, posting.cashMinor + posting.bankMinor),
+    cashVatMinor: vat == null ? undefined : account === 'cash' ? vat : 0,
+    bankVatMinor: vat == null ? undefined : account === 'bank' ? vat : 0,
+  }, posting.activeSource)
 }
 
 export function postDirectStockPayment(req: CashRequest, purchase: StockPurchase, account: CashAccount) {

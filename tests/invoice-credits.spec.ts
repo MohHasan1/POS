@@ -7,8 +7,13 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
 import { CreditNoteDocument } from '@/components/invoices/CreditNoteDocument'
+import { CashSummaryDocument } from '@/components/cash/CashSummaryDocument'
+import { ReportSalesPayments } from '@/components/reports/ReportSalesPayments'
 import { dateInputToISOString, shiftCalendarDate, todayDateInput } from '@/lib/calendar'
+import { salesReceivedAfterRefunds } from '@/lib/cash'
+import { cashDrawerFigures, cashSummaryFigures } from '@/lib/cash-summary-view'
 import { calculateCreditItems } from '@/lib/invoice-credit'
+import { dictionaryForLocale } from '@/lib/localization'
 import { MARKET_PROFILES } from '@/lib/market'
 import { moneyRelationId } from '@/lib/money-accounts'
 import { decodeZatcaQr } from '@/lib/zatca-qr'
@@ -23,6 +28,7 @@ import { finalizeInvoice } from '@/services/invoices'
 import { createMoneyPayment, createMoneyPerson, getInvoiceMoneyAccount, getInvoicePaymentSummaries, getMoneyLedgerSummary, updateReceivedMoneyPaymentAmount } from '@/services/money'
 import { getPayrollDashboard, saveCompensationPlan } from '@/services/payroll'
 import { createProduct } from '@/services/products'
+import { getReportSalesPayments } from '@/services/report-sales-payments'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { getSalesDashboard } from '@/services/sales-reporting'
 import { updateShopSettings } from '@/services/settings'
@@ -171,6 +177,82 @@ describe('Saudi invoice credits and refunds', () => {
     assert.deepEqual(report.activity.breakdown.refundsPaid, { cashMinor: 0, bankMinor: -10_000 })
     assert.ok(report.activity.history.some(({ source, cashMinor, bankMinor }) =>
       source?.startsWith('refundVat:') && cashMinor === 1_500 && bankMinor === -1_500))
+    const payments = await getReportSalesPayments({ filter: { period: 'custom', startDate: today, endDate: today },
+      market, generatedAt: new Date(paidAt.getTime() + 1).toISOString() })
+    assert.equal(payments.cash.salesPaymentAdjustmentMinor, 1_500)
+    assert.equal(payments.bank.salesPaymentAdjustmentMinor, -1_500)
+    assert.equal(payments.cash.remainingMinor, report.activity.net.cashMinor)
+    assert.equal(payments.bank.remainingMinor, report.activity.net.bankMinor)
+    const dashboard = await getSalesDashboard(new Date(paidAt.getTime() + 1))
+    assert.deepEqual(dashboard.todayPayments.salesPaymentAdjustments, { cashMinor: 1_500, bankMinor: -1_500 })
+    assert.equal(dashboard.todayReceipts.cashMinor - dashboard.todayPayments.byAccount.cashMinor +
+      dashboard.todayPayments.salesPaymentAdjustments.cashMinor, payments.cash.remainingMinor)
+    assert.equal(dashboard.todayReceipts.bankMinor - dashboard.todayPayments.byAccount.bankMinor +
+      dashboard.todayPayments.salesPaymentAdjustments.bankMinor, payments.bank.remainingMinor)
+  })
+
+  it('rounds split-tender refund VAT once per cumulative refund', async () => {
+    await configure()
+    const person = await createMoneyPerson({ name: 'Split refund customer' })
+    ids.person.push(person.id)
+    const date = todayDateInput(market)
+    const { invoice, account } = await finalizeInvoiceWithSettlement(sale([item(13)]), {}, {
+      personId: person.id, accountIdempotencyKey: randomUUID(), initialPayment: {
+        amountMinor: 7, idempotencyKey: randomUUID(), paymentMethod: 'cash',
+      },
+    })
+    ids.invoice.push(invoice.id)
+    assert.equal(invoice.vatMinor, 2)
+    await createMoneyPayment({
+      accountId: account!.id, amountMinor: 8, idempotencyKey: randomUUID(), paymentDate: date,
+      paymentMethod: 'bank_transfer', bankName: 'Bank', transactionReference: 'Split refund', transferDate: date,
+    })
+    const at = new Date(Date.now() + 100)
+    const note = await credit(invoice, at)
+    assert.equal(note.refundVatMinor, 2)
+    const first = await recordInvoiceRefund({ noteId: note.id, amountMinor: 8, account: 'cash', requestId: randomUUID() }, at)
+    const last = await recordInvoiceRefund({ noteId: note.id, amountMinor: 7, account: 'bank', requestId: randomUUID() },
+      new Date(at.getTime() + 1))
+    assert.deepEqual([first.vatMinor, last.vatMinor], [1, 1])
+    const cash = await getCashReport({ period: 'today' }, market, 'all', new Date(at.getTime() + 2))
+    assert.deepEqual(cash.activity.breakdown.refundsPaid, { cashMinor: -7, bankMinor: -6 })
+    assert.equal(cash.activity.net.cashMinor + cash.activity.net.bankMinor, 0)
+  })
+
+  it('shows receipts after a same-day refund and reduces profit only by the credit on the invoice', async () => {
+    await configure()
+    const salesAt = new Date(Date.now() - 1000)
+    const invoice = await paid(sale([item(15_000)]), salesAt)
+    const date = todayDateInput(market, salesAt)
+    const filter = { period: 'custom', startDate: date, endDate: date } as const
+    const before = await getBusinessReport(filter, 'en')
+    const note = await issueInvoiceCredit({ invoiceId: invoice.id, kind: 'discount', reason, requestId: randomUUID(),
+      items: [{ invoiceItemId: invoice.items[0].id!, netMinor: 3_500 }], refundAccount: 'cash',
+    })
+    ids.credit.push(note.id)
+    const now = new Date()
+    const business = await getBusinessReport(filter, 'en', true, now)
+    const cash = await getCashReport(filter, market, 'all', now, undefined, 'total')
+    const payments = await getReportSalesPayments(business)
+    const dictionary = dictionaryForLocale('en')
+    const copy = dictionary.cashSummary
+    assert.equal(business.summary.grossSalesMinor - before.summary.grossSalesMinor, -4_025)
+    assert.equal(business.summary.netSalesMinor - before.summary.netSalesMinor, -3_500)
+    assert.equal(business.summary.vatMinor - before.summary.vatMinor, -525)
+    assert.equal(business.summary.operatingProfitMinor - before.summary.operatingProfitMinor, -3_500)
+    assert.equal(payments.cash.refundsMinor, 3_500)
+    assert.equal(salesReceivedAfterRefunds(payments.cash), 11_500)
+    assert.equal(payments.cash.remainingMinor, 11_500)
+    assert.equal(cashDrawerFigures(cash, copy).cash.find(({ label }) => label === copy.cashAfterRefunds)?.value, 11_500)
+    const figures = cashSummaryFigures(cash, business.summary, 'custom', dictionary, market)
+    assert.equal(figures.sales.find(({ label }) => label === copy.netCashAfterRefunds)?.value, 11_500)
+    assert.equal(figures.salesAfterPayments, 11_500)
+    const pdf = renderToStaticMarkup(createElement(CashSummaryDocument, { cash, closing: null, dictionary, locale: 'en', report: business }))
+    const report = renderToStaticMarkup(createElement(ReportSalesPayments, {
+      payments, dictionary, excludesVat: true, money: (value) => (value / 100).toFixed(2),
+    }))
+    assert.match(pdf, /Cash sales after refunds \(excl\. VAT\)/)
+    assert.match(report, /Sales receipts after refunds \(excl\. VAT\)<\/dt><dd[^>]*>115\.00/)
   })
 
   it('carries a paid receipt to a replacement without duplicating cash, then collects only a higher replacement difference', async () => {
@@ -187,6 +269,8 @@ describe('Saudi invoice credits and refunds', () => {
     assert.equal((await issueInvoiceCredit(input, draft)).id, first.id)
     assert.equal(first.carriedMinor, 9_200)
     assert.equal(first.refundDueMinor, 2_300)
+    const reportBeforeCredit = await getBusinessReport({ period: 'all' }, 'en', true, new Date(Date.parse(first.issuedAt) - 1))
+    assert.ok(reportBeforeCredit.sales.every(({ invoiceId }) => invoiceId !== replacementId))
     const payload = await getPayload({ config })
     const replacement = await payload.findByID({ collection: 'invoices', id: replacementId, depth: 0 })
     assert.equal((await getInvoiceCreditContext(replacement)).tender.remainingMinor, 0)

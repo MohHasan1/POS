@@ -289,6 +289,7 @@
   "paymentBankTransfer": "ব্যাংক ট্রান্সফার / تحويل بنكي",
   "paymentCheque": "চেক / شيك",
   "paymentOther": "অন্যান্য / أخرى",
+  "bankPaymentPending": "ব্যাংক (অপেক্ষমাণ)",
   "payment_cash": "নগদ",
   "payment_bank_transfer": "ব্যাংক ট্রান্সফার",
   "payment_cheque": "চেক",
@@ -995,6 +996,13 @@
     "printPurchase": "ক্রয় রেকর্ড প্রিন্ট করুন"
   },
   "cashSummary": {
+    "cashAfterRefunds": "ফেরত বাদে নগদ বিক্রি",
+    "bankAfterRefunds": "ফেরত বাদে ব্যাংকে বিক্রি",
+    "netCashAfterRefunds": "ফেরত বাদে নগদ বিক্রি (ভ্যাট ছাড়া)",
+    "netBankAfterRefunds": "ফেরত বাদে ব্যাংকে বিক্রি (ভ্যাট ছাড়া)",
+    "salesAfterRefunds": "ফেরত বাদে বিক্রির প্রাপ্তি",
+    "netSalesAfterRefunds": "ফেরত বাদে বিক্রির প্রাপ্তি (ভ্যাট ছাড়া)",
+    "salesPaymentAdjustments": "বিক্রির পেমেন্ট সমন্বয়",
     "refundsPaid": "গ্রাহকদের ফেরত পরিশোধ",
     "previousDay": "আগের দিন",
     "nextDay": "পরের দিন",

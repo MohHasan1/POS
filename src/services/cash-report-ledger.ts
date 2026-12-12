@@ -175,7 +175,7 @@ export function addBalances(target: CashBalances, amounts: CashBalances) {
   target.bankMinor += amounts.bankMinor
 }
 
-type ActivityKind = 'salesReceived' | 'expensesPaid' | 'payrollPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' | 'otherIn' | 'otherOut' | 'ownerPickup' | 'transfers' | 'adjustments' | 'refundsPaid'
+type ActivityKind = 'salesReceived' | 'expensesPaid' | 'payrollPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' | 'otherIn' | 'otherOut' | 'ownerPickup' | 'transfers' | 'adjustments' | 'refundsPaid' | 'salesPaymentAdjustments'
 type PeriodCash = { history: CashLedger[]; net: CashBalances; moneyIn: CashBalances; moneyOut: CashBalances; moneyAdded: CashBalances }
 
 export function summarizeCashActivity(rows: CashLedger[], paymentSources = new Map<string, PaymentSource>()) {
@@ -192,18 +192,11 @@ export function summarizeCashActivity(rows: CashLedger[], paymentSources = new M
     otherOut: { cashMinor: 0, bankMinor: 0 }, transfers: { cashMinor: 0, bankMinor: 0 },
     ownerPickup: { cashMinor: 0, bankMinor: 0 },
     adjustments: { cashMinor: 0, bankMinor: 0 },
+    salesPaymentAdjustments: { cashMinor: 0, bankMinor: 0 },
   }
   for (const { amounts, row } of groupCashMovements(rows)) {
     addBalances(activity.net, amounts)
     const { cashMinor, bankMinor } = amounts
-    if (row.source?.startsWith('creditVat:') || row.source?.startsWith('refundVat:')) {
-      addBalances(breakdown.adjustments, amounts)
-      activity.moneyIn.cashMinor += Math.max(0, cashMinor)
-      activity.moneyIn.bankMinor += Math.max(0, bankMinor)
-      activity.moneyOut.cashMinor += Math.max(0, -cashMinor)
-      activity.moneyOut.bankMinor += Math.max(0, -bankMinor)
-      continue
-    }
     activity.moneyIn.cashMinor += Math.max(0, cashMinor)
     activity.moneyIn.bankMinor += Math.max(0, bankMinor)
     activity.moneyOut.cashMinor += Math.max(0, -cashMinor)
@@ -212,6 +205,8 @@ export function summarizeCashActivity(rows: CashLedger[], paymentSources = new M
     if (kind === 'income') addBalances(activity.moneyAdded, amounts)
     const subject = kind === 'payment' ? paymentSources.get(row.source ?? '')?.kind : undefined
     switch (subject ?? kind) {
+      case 'creditVat':
+      case 'refundVat': addBalances(breakdown.salesPaymentAdjustments, amounts); break
       case 'refund': addBalances(breakdown.refundsPaid, amounts); break
       case 'sale':
       case 'salesReceived': addBalances(breakdown.salesReceived, amounts); break

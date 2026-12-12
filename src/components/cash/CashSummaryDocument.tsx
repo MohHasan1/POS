@@ -37,7 +37,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
   const rangeEnd = range.end && formatMarketDate(new Date(Date.parse(range.end) - 1), market, displayLocale)
   const rangeLabel = rangeStart && rangeEnd && rangeStart !== rangeEnd
     ? `${rangeStart} – ${rangeEnd}` : rangeStart || dictionary.allTime
-  const { invoiceSales, productCosts, payments, salesAfterPayments, profitAfterProductCosts,
+  const { sales, productCosts, payments, salesAfterPayments, profitAfterProductCosts,
     profit, totalProfitExpenses, profitExpenses, profitNote } = cashSummaryFigures(cash, summary, filter.period, dictionary, market)
   const movementLabels = cashMovementLabels(copy)
   const { activity, shiftSummaries, view } = cash
@@ -70,7 +70,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
         )}
         {isTotal && (
           <>
-            <ProfessionalReportMetrics title={copy.sales} items={metricValues([...invoiceSales, ...productCosts])} />
+            <ProfessionalReportMetrics title={copy.sales} items={metricValues([...sales, ...productCosts])} />
             <ProfessionalReportMetrics title={dictionary.expenses} items={metricValues([
               ...payments, { label: copy.salesAfterPayments, value: salesAfterPayments },
             ])} />

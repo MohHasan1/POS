@@ -34,7 +34,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
   const copy = dictionary.cashSummary
   const [page, setPage] = useState(1)
   const [selected, setSelected] = useState<string[]>([])
-  const [receipt, setReceipt] = useState<CashSaleReview['pending'][number] | null>(null)
+  const [receipt, setReceipt] = useState<(CashSaleReview['pending'][number] & { requestId: string }) | null>(null)
   const [error, setError] = useState('')
   const [saving, startTransition] = useTransition()
   const dateLocale = marketLocale(market, locale)
@@ -70,7 +70,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
     setError('')
     startTransition(async () => {
       const result = await confirmBankReceiptAction({
-        invoiceId: receipt.id, date: String(values.get('date') ?? ''), amountMinor,
+        invoiceId: receipt.id, requestId: receipt.requestId, date: String(values.get('date') ?? ''), amountMinor,
       })
       if (!result.ok) setError(result.error)
       else {
@@ -132,7 +132,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
                       <TableCell><CashInvoiceLink invoiceId={sale.id}>{sale.invoiceNumber}</CashInvoiceLink></TableCell>
                       <TableCell>{formatMarketDateTime(sale.issuedAt, market, dateLocale)}</TableCell>
                       <TableCell className="text-right tabular-nums">{money(sale.totalMinor)}</TableCell>
-                      {!legacy && <TableCell><Button size="sm" variant="outline" onClick={() => { setReceipt(sale); setError('') }}>{copy.confirmReceipt}</Button></TableCell>}
+                      {!legacy && <TableCell><Button size="sm" variant="outline" onClick={() => { setReceipt({ ...sale, requestId: crypto.randomUUID() }); setError('') }}>{copy.confirmReceipt}</Button></TableCell>}
                     </TableRow>
                   ))}
                 </TableBody>

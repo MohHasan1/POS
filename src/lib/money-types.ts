@@ -29,6 +29,8 @@ export type SaleSettlementInput = {
 }
 
 export type InvoicePaymentSummary = {
+  methods?: MoneyPaymentMethod[]
+  bankPaymentPending?: boolean
   creditedMinor?: number
   fullyCredited?: boolean
   paidMinor: number

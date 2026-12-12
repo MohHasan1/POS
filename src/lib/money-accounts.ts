@@ -14,7 +14,7 @@ export function summarizeInvoicePayment(
   invoice: Pick<Invoice, 'totalMinor' | 'bankPending'>,
   account?: Pick<MoneyAccount, 'status' | 'originalAmountMinor' | 'personSnapshot'> | null,
   accountPaidMinor = 0,
-  hasSaleReceipt = false,
+  receiptMinor?: number,
 ): InvoicePaymentSummary {
   if (account?.status === 'confirmed') {
     const paidMinor = Math.min(account.originalAmountMinor, accountPaidMinor)
@@ -26,8 +26,13 @@ export function summarizeInvoicePayment(
       status: remainingMinor === 0 ? 'paid' : paidMinor > 0 ? 'partial' : 'unpaid',
     }
   }
+  if (receiptMinor != null) {
+    const paidMinor = Math.min(invoice.totalMinor, receiptMinor)
+    const remainingMinor = invoice.totalMinor - paidMinor
+    return { paidMinor, remainingMinor, status: remainingMinor === 0 ? 'paid' : paidMinor > 0 ? 'partial' : 'unpaid' }
+  }
   // A void can restore a receipt posted before the invoice was linked to Money.
-  if (!hasSaleReceipt && (account || invoice.bankPending)) {
+  if (account || invoice.bankPending) {
     return { paidMinor: 0, remainingMinor: account?.originalAmountMinor ?? invoice.totalMinor, status: 'unpaid' }
   }
   return { paidMinor: invoice.totalMinor, remainingMinor: 0, status: 'paid' }

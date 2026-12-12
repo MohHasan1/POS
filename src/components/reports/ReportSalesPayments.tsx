@@ -1,6 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Dictionary } from '@/lib/localization'
-import type { CashBalances, SalesPaymentsByAccount } from '@/lib/cash'
+import { salesReceivedAfterRefunds, type CashBalances, type SalesPaymentsByAccount } from '@/lib/cash'
 
 export function ReportSalesPayments({ payments, dictionary, money, excludesVat, moneyAdded }: {
   payments: SalesPaymentsByAccount
@@ -11,6 +11,7 @@ export function ReportSalesPayments({ payments, dictionary, money, excludesVat, 
 }) {
   const copy = dictionary.cashSummary
   const salesLabel = excludesVat ? dictionary.reportSalesReceivedExcludingVat : dictionary.cashSummary.salesReceived
+  const afterRefundsLabel = excludesVat ? copy.netSalesAfterRefunds : copy.salesAfterRefunds
   const groups = [
     { title: dictionary.total, totals: payments.total, added: moneyAdded && moneyAdded.cashMinor + moneyAdded.bankMinor },
     { title: dictionary.payrollCash, totals: payments.cash, added: moneyAdded?.cashMinor },
@@ -28,15 +29,20 @@ export function ReportSalesPayments({ payments, dictionary, money, excludesVat, 
               <dl className="space-y-2 text-sm">
                 {([
                   [salesLabel, totals.salesMinor],
+                  ...(payments.total.refundsMinor ? [
+                    [copy.refundsPaid, totals.refundsMinor ?? 0] as const,
+                    [afterRefundsLabel, salesReceivedAfterRefunds(totals)] as const,
+                  ] : []),
+                  ...(totals.salesPaymentAdjustmentMinor
+                    ? [[copy.salesPaymentAdjustments, totals.salesPaymentAdjustmentMinor] as const] : []),
                   ...(added === undefined ? [] : [[copy.moneyAdded, added] as const]),
                   [copy.expensesPaid, totals.expensesMinor],
                   [copy.moneyPaidToPeople, totals.peopleMinor],
-                  ...(payments.total.refundsMinor ? [[copy.refundsPaid, totals.refundsMinor ?? 0] as const] : []),
                   [dictionary.totalPaid, totals.paidMinor],
                 ] as const).map(([label, amount]) => (
                   <div key={label} className="flex flex-wrap justify-between gap-x-2">
                     <dt className="text-muted-foreground">{label}</dt>
-                    <dd className="tabular-nums">{money(amount)}</dd>
+                    <dd className={label === afterRefundsLabel ? 'font-semibold tabular-nums' : 'tabular-nums'}>{money(amount)}</dd>
                   </div>
                 ))}
                 <div className="flex flex-wrap justify-between gap-x-2 border-t pt-2 font-semibold">

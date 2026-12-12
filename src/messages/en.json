@@ -289,6 +289,7 @@
   "paymentBankTransfer": "Bank Transfer / تحويل بنكي",
   "paymentCheque": "Cheque / شيك",
   "paymentOther": "Other / أخرى",
+  "bankPaymentPending": "Bank (pending)",
   "payment_cash": "Cash",
   "payment_bank_transfer": "Bank transfer",
   "payment_cheque": "Cheque",
@@ -995,6 +996,13 @@
     "printPurchase": "Print purchase record"
   },
   "cashSummary": {
+    "cashAfterRefunds": "Cash sales after refunds",
+    "bankAfterRefunds": "Bank sales after refunds",
+    "netCashAfterRefunds": "Cash sales after refunds (excl. VAT)",
+    "netBankAfterRefunds": "Bank sales after refunds (excl. VAT)",
+    "salesAfterRefunds": "Sales receipts after refunds",
+    "netSalesAfterRefunds": "Sales receipts after refunds (excl. VAT)",
+    "salesPaymentAdjustments": "Sales payment adjustments",
     "refundsPaid": "Customer refunds paid",
     "previousDay": "Previous day",
     "nextDay": "Next day",

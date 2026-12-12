@@ -13,14 +13,15 @@ export async function findInvoiceCredits(payload: Payload, where?: Where, req?: 
 
 export async function findCreditsForInvoices(payload: Payload, invoiceIds: string[], req?: Partial<PayloadRequest>) {
   const ids = [...new Set(invoiceIds)]
-  const notes: InvoiceCreditNote[] = []
+  const notes = new Map<string, InvoiceCreditNote>()
   for (let offset = 0; offset < ids.length; offset += 150) {
     const batch = ids.slice(offset, offset + 150)
-    notes.push(...await findInvoiceCredits(payload, {
+    const batchNotes = await findInvoiceCredits(payload, {
       or: [{ invoice: { in: batch } }, { replacement: { in: batch } }],
-    }, req))
+    }, req)
+    for (const note of batchNotes) notes.set(note.id, note)
   }
-  return notes
+  return [...notes.values()]
 }
 
 export function creditBalances(notes: InvoiceCreditNote[]) {

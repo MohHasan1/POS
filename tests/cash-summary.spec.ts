@@ -608,7 +608,7 @@ describe('cash tracking with real source records', () => {
     await confirmBankReceipt(pendingSale.id, today, 11_200)
     await confirmBankReceipt(pendingSale.id, today, 11_200)
     await balance(20_139, 38_900)
-    assert(!(await getCashSaleReview(profile)).pending.some(({ id }) => id === pendingSale.id))
+    assert.equal((await getCashSaleReview(profile)).pending.find(({ id }) => id === pendingSale.id)?.totalMinor, 300)
     const { activity, balances } = await getCashReport({ period: 'today' }, profile, 1)
     assert.deepEqual(activity.breakdown.salesReceived, { cashMinor: 21_739, bankMinor: 18_000 })
     assert.deepEqual(balances?.breakdown.salesReceived, activity.breakdown.salesReceived)
@@ -745,6 +745,8 @@ describe('cash tracking with real source records', () => {
     const issuedInvoice = await db.findByID({ collection: 'invoices', id: invoice.id, depth: 0 })
 
     assert.equal(await getInvoiceSaleReceipt(invoice.id), null)
+    const summary = async () => (await getInvoicePaymentSummaries([invoice], { includeMethods: true })).get(invoice.id)!
+    assert.equal((await summary()).bankPaymentPending, true)
     assert.equal((await getInvoicePaymentSummaries([invoice])).get(invoice.id)?.status, 'unpaid')
     await assert.rejects(correctSalePaymentMethod({
       invoiceId: invoice.id, receiptId: randomUUID(), account: 'cash',
@@ -753,8 +755,11 @@ describe('cash tracking with real source records', () => {
     const original = await getInvoiceSaleReceipt(invoice.id)
     assert(original)
     assert.equal(original.account, 'bank')
+    assert.deepEqual((await summary()).methods, ['bank_transfer'])
+    assert.equal((await summary()).bankPaymentPending, true)
     assert.equal(original.amountMinor, 4)
-    assert.equal((await getInvoicePaymentSummaries([invoice])).get(invoice.id)?.status, 'paid')
+    assert.equal((await summary()).status, 'partial')
+    assert.equal((await summary()).remainingMinor, 11_496)
 
     assert.deepEqual(await closeCashDay({
       requestId: randomUUID(), businessDate: today, expectedCashMinor: 300, actualCashMinor: 303, ownerPickupMinor: 0,
@@ -771,6 +776,7 @@ describe('cash tracking with real source records', () => {
     const corrected = await getInvoiceSaleReceipt(invoice.id)
     assert(corrected)
     assert.deepEqual(corrected, { ...original, id: corrected.id, account: 'cash' })
+    assert.deepEqual((await summary()).methods, ['cash'])
     assert.notEqual(corrected.id, original.id)
     await assert.rejects(correctSalePaymentMethod({ ...input, account: 'bank' }), /payment has changed/)
 
@@ -789,6 +795,50 @@ describe('cash tracking with real source records', () => {
     assert.equal(closing?.actualCashMinor, 303)
     assert.equal(closing?.expectedBankMinor, 200)
     assert.equal(closing?.actualBankMinor, 200)
+  })
+
+  it('keeps pending bank sales open across dated deposits and records sales and VAT only once', async () => {
+    const today = todayDateInput(market)
+    const yesterday = shiftCalendarDate(today, -1)
+    const product = keep('products', await createProduct({
+      nameEnglish: 'Bank deposit fixture', priceMinor: 11_500, priceIncludesVat: true, vatCategory: 'standard',
+    }))
+    const { invoice } = await finalizeInvoiceWithSettlement({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, quantityMilliunits: 1_000, unitPriceMinor: 11_500 }],
+    }, { cashAccount: 'bank', bankPending: true, issuedAt: new Date(dateInputToISOString(yesterday, market)) })
+    keep('invoices', invoice)
+    const pending = async () => (await getCashSaleReview(market)).pending.find(({ id }) => id === invoice.id)
+    const summary = async () => (await getInvoicePaymentSummaries([invoice], { includeMethods: true })).get(invoice.id)!
+    const first = randomUUID()
+    await confirmBankReceipt(invoice.id, yesterday, 4_000, first)
+    await confirmBankReceipt(invoice.id, yesterday, 4_000, first)
+    assert.equal((await pending())?.totalMinor, 7_500)
+    assert.deepEqual(await summary(), {
+      paidMinor: 4_000, remainingMinor: 7_500, status: 'partial', bankPaymentPending: true, methods: ['bank_transfer'],
+    })
+    await assert.rejects(confirmBankReceipt(invoice.id, today, 7_501, randomUUID()), /remaining balance/)
+    await assert.rejects(confirmBankReceipt(invoice.id, today, 4_000, first), /already been recorded/)
+
+    const second = randomUUID()
+    await confirmBankReceipt(invoice.id, yesterday, 4_000, second)
+    await confirmBankReceipt(invoice.id, today, 3_500, randomUUID())
+    await confirmBankReceipt(invoice.id, yesterday, 4_000, second)
+    assert.equal(await pending(), undefined)
+    assert.deepEqual(await summary(), {
+      paidMinor: 11_500, remainingMinor: 0, status: 'paid', bankPaymentPending: false, methods: ['bank_transfer'],
+    })
+    const [priorCash, currentCash, priorReport, currentReport] = await Promise.all([
+      getCashReport({ period: 'yesterday' }, market, 'all'),
+      getCashReport({ period: 'today' }, market, 'all'),
+      getBusinessReport({ period: 'yesterday' }, 'en'),
+      getBusinessReport({ period: 'today' }, 'en'),
+    ])
+    assert.equal(priorCash.activity.breakdown.salesReceived.bankMinor, 6_957)
+    assert.equal(currentCash.activity.breakdown.salesReceived.bankMinor, 3_043)
+    assert.equal(priorReport.summary.grossSalesMinor, 11_500)
+    assert.equal(priorReport.summary.vatMinor, 1_500)
+    assert.equal(currentReport.summary.grossSalesMinor, 0)
   })
 
   it('allocates invoice VAT across cash and bank payments on different days', async () => {

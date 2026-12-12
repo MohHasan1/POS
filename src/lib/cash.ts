@@ -118,23 +118,35 @@ type SalesPaymentTotals = {
   peopleMinor: number
   paidMinor: number
   refundsMinor?: number
+  salesPaymentAdjustmentMinor?: number
   remainingMinor: number
 }
 
 export type SalesPaymentsByAccount = Record<'total' | 'cash' | 'bank', SalesPaymentTotals>
 
-export function summarizeSalesPayments(breakdown: CashPaymentBreakdown & { salesReceived: CashBalances }): SalesPaymentsByAccount {
+export function salesReceivedAfterRefunds({ salesMinor, refundsMinor = 0 }: Pick<SalesPaymentTotals, 'salesMinor' | 'refundsMinor'>) {
+  return salesMinor - refundsMinor
+}
+
+export function summarizeSalesPayments(breakdown: CashPaymentBreakdown & {
+  salesReceived: CashBalances
+  salesPaymentAdjustments?: CashBalances
+}): SalesPaymentsByAccount {
+  function accountAmount(balances: CashBalances, account?: keyof CashBalances) {
+    return account ? balances[account] : balances.cashMinor + balances.bankMinor
+  }
   function totals(account?: keyof CashBalances): SalesPaymentTotals {
-    const sales = breakdown.salesReceived
-    const salesMinor = account ? sales[account] : sales.cashMinor + sales.bankMinor
+    const salesMinor = accountAmount(breakdown.salesReceived, account)
     const { expensesMinor, payrollMinor, stockMinor, peopleMinor, refundsMinor, totalMinor } = cashPaymentTotals(breakdown, account)
+    const adjustment = breakdown.salesPaymentAdjustments ? accountAmount(breakdown.salesPaymentAdjustments, account) : 0
     return {
       salesMinor,
       expensesMinor: expensesMinor + payrollMinor + stockMinor,
       peopleMinor,
       paidMinor: totalMinor,
       ...(refundsMinor !== 0 && { refundsMinor }),
-      remainingMinor: salesMinor - totalMinor,
+      ...(adjustment !== 0 && { salesPaymentAdjustmentMinor: adjustment }),
+      remainingMinor: salesMinor - totalMinor + adjustment,
     }
   }
 

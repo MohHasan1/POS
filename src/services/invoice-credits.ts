@@ -12,7 +12,7 @@ import type { SaleSettlementInput } from '@/lib/money-types'
 import type { FinalizeInvoiceInput } from '@/lib/pos-types'
 import { toSaudiISOString } from '@/lib/saudi-time'
 import { encodeZatcaQr } from '@/lib/zatca-qr'
-import type { Invoice, InvoiceCreditNote } from '@/payload-types'
+import type { Invoice, InvoiceCreditNote, InvoiceRefund } from '@/payload-types'
 
 import { postInvoiceReceipt } from './cash-postings'
 import { findCreditsForInvoices, getRefundsForNotes } from './invoice-credit-balances'
@@ -75,6 +75,32 @@ async function valuation(invoice: Invoice, req: StockRequest) {
   return { costs, commissions: new Map(commission.map(({ invoiceItemId, correctedAmountMinor }) => [invoiceItemId, correctedAmountMinor])) }
 }
 
+async function refundVatByAccount(
+  req: StockRequest, note: InvoiceCreditNote, payments: InvoiceRefund[], cumulativeAmount: number,
+): Promise<CashBalances> {
+  const balance = readCreditFunding(note).refundVat
+  const totalVat = balance.cashMinor + balance.bankMinor
+  const allocatedVat = payments.reduce((sum, payment) => sum + payment.vatMinor, 0)
+  const cumulativeVat = proratedMinor(totalVat, cumulativeAmount, note.refundDueMinor)
+  const vat = Math.max(0, cumulativeVat - allocatedVat)
+  if (vat === 0 || balance.cashMinor === 0) return { cashMinor: 0, bankMinor: vat }
+  if (balance.bankMinor === 0) return { cashMinor: vat, bankMinor: 0 }
+
+  let cashAllocated = payments.reduce((sum, payment) => sum + (payment.account === 'cash' ? payment.vatMinor : 0), 0)
+  for (let offset = 0; offset < payments.length; offset += 150) {
+    const { docs } = await req.payload.find({
+      collection: 'cash-ledger', req, depth: 0, pagination: false, select: { cashVatMinor: true },
+      where: { source: { in: payments.slice(offset, offset + 150).map(({ id }) => `refundVat:${id}`) } },
+    })
+    // Reconstruct the original account allocation from the saved cross-account VAT movements.
+    for (const movement of docs) cashAllocated -= movement.cashVatMinor ?? 0
+  }
+  const bankAvailable = balance.bankMinor - (allocatedVat - cashAllocated)
+  const cashTarget = proratedMinor(balance.cashMinor, cumulativeVat, totalVat) - cashAllocated
+  const cashMinor = Math.min(vat, balance.cashMinor - cashAllocated, Math.max(vat - bankAvailable, 0, cashTarget))
+  return { cashMinor, bankMinor: vat - cashMinor }
+}
+
 async function writeRefund(req: StockRequest, note: InvoiceCreditNote, input: Omit<InvoiceRefundInput, 'noteId'>, now: Date) {
   const { payload } = req
   const { docs: [duplicate] } = await payload.find({
@@ -87,11 +113,7 @@ async function writeRefund(req: StockRequest, note: InvoiceCreditNote, input: Om
   const payments = await getRefundsForNotes(payload, [note.id], req)
   const paidMinor = payments.reduce((sum, payment) => sum + payment.amountMinor, 0)
   if (input.amountMinor > note.refundDueMinor - paidMinor) throw new Error('The refund is greater than the amount still due.')
-  const vat = readCreditFunding(note).refundVat
-  const portion = (value: number) => proratedMinor(value, paidMinor + input.amountMinor, note.refundDueMinor) -
-    proratedMinor(value, paidMinor, note.refundDueMinor)
-  const cashVat = portion(vat.cashMinor)
-  const bankVat = portion(vat.bankMinor)
+  const { cashMinor: cashVat, bankMinor: bankVat } = await refundVatByAccount(req, note, payments, paidMinor + input.amountMinor)
   const vatMinor = cashVat + bankVat
   const paidAt = now.toISOString()
   const refund = await payload.create({ collection: 'invoice-refunds', req, depth: 0,

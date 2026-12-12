@@ -96,7 +96,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
             <MetricCards money={money} columns="sm:grid-cols-2 lg:grid-cols-4" values={figures.payments} />
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
               <span>{copy.salesAfterPayments}</span>
-              <strong className="tabular-nums">{figures.salesAfterPayments === null ? '—' : money(figures.salesAfterPayments)}</strong>
+              <strong className="tabular-nums">{money(figures.salesAfterPayments)}</strong>
             </div>
           </section>
         </>

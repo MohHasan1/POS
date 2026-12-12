@@ -8,14 +8,16 @@ import { CashAccountSelector } from '@/components/cash/CashAccountSelector'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { formatMarketDate } from '@/lib/calendar'
+import { invoicePaymentMethodLabel } from '@/lib/invoice-payment-methods'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import type { InvoiceSaleReceipt } from '@/services/cash-sale-review'
 
-export function InvoicePaymentMethod({ invoiceId, receipt, dictionary, market, locale }: {
+export function InvoicePaymentMethod({ invoiceId, receipt, dictionary, market, locale, bankPaymentPending }: {
   invoiceId: string
   receipt: InvoiceSaleReceipt
+  bankPaymentPending?: boolean
   dictionary: Dictionary
   market: MarketProfile
   locale: string
@@ -53,7 +55,7 @@ export function InvoicePaymentMethod({ invoiceId, receipt, dictionary, market, l
     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm">
       <p>
         <span className="text-muted-foreground">{dictionary.paymentMethod}</span>
-        <span className="ml-2 font-medium">{receipt.account === 'cash' ? dictionary.payment_cash : dictionary.payrollBank}</span>
+        <span className="ml-2 font-medium">{invoicePaymentMethodLabel(dictionary, [receipt.account === 'cash' ? 'cash' : 'bank_transfer'], bankPaymentPending)}</span>
       </p>
       <Dialog open={open} onOpenChange={changeOpen}>
         <DialogTrigger render={<Button type="button" variant="outline" size="sm" />}>

@@ -5,6 +5,7 @@ import { invoiceCollectionAmount, moneyRelationId } from '@/lib/money-accounts'
 
 import { creditBalances, invoiceCreditBalance } from './invoice-credit-balances'
 import { cashLedgerExcludingSalesVat, type PaymentSource } from './cash-report-ledger'
+import { findInvoiceReceiptPostings, totalInvoiceReceipts } from './invoice-receipt-postings'
 import type { StockRequest } from './stock-ledger'
 
 const zero: CashBalances = { cashMinor: 0, bankMinor: 0 }
@@ -16,16 +17,15 @@ function splitAmount(amount: number, balances: CashBalances, total: number): Cas
 }
 
 export async function getCreditTender(invoice: Invoice, notes: InvoiceCreditNote[], req: Pick<StockRequest, 'payload'> & Partial<StockRequest>) {
-  const [{ docs: [account] }, { docs: [receipt] }] = await Promise.all([
+  const [{ docs: [account] }, receiptsByInvoice] = await Promise.all([
     req.payload.find({
       collection: 'money-accounts', req, depth: 0, limit: 1,
       where: { invoice: { equals: invoice.id }, status: { equals: 'confirmed' } },
     }),
-    req.payload.find({
-      collection: 'cash-ledger', req, depth: 0, limit: 1,
-      where: { activeSource: { equals: `sale:${invoice.id}` } },
-    }),
+    findInvoiceReceiptPostings(req.payload, [invoice.id], req),
   ])
+  const receipts = receiptsByInvoice.get(invoice.id) ?? []
+  const deposited = totalInvoiceReceipts(receipts)
   const payments = account ? (await req.payload.find({
     collection: 'money-payments', req, depth: 0, pagination: false, sort: ['paymentDate', 'id'],
     where: { account: { equals: account.id }, status: { equals: 'confirmed' } },
@@ -37,16 +37,16 @@ export async function getCreditTender(invoice: Invoice, notes: InvoiceCreditNote
     account ? account.originalAmountMinor === invoiceCollectionAmount(invoice, true) : carried?.replacementExcludedVatMinor
   ))
   const base = account?.originalAmountMinor ?? invoiceCollectionAmount(invoice, vatExcluded)
-  const paid = (receipt ? receipt.cashMinor + receipt.bankMinor : 0) +
+  const paid = deposited.cashMinor + deposited.bankMinor +
     payments.reduce((sum, payment) => sum + payment.amountMinor, 0) + balance.carriedMinor
   const collectible = Math.max(0, base - balance.reductionMinor)
   const paidAvailable = Math.max(0, Math.min(collectible, paid - balance.setAsideMinor))
   const originalNotes = notes.filter((note) => moneyRelationId(note.invoice) === invoice.id)
   const vat = vatExcluded ? 0 : invoice.vatMinor - originalNotes.reduce((sum, note) => sum + note.vatMinor, 0)
-  const verified = Boolean(account || receipt || invoice.bankPending || replacement || !invoice.totalMinor)
+  const verified = Boolean(account || receipts.length || invoice.bankPending || replacement || !invoice.totalMinor)
 
-  const funding = { cashMinor: (receipt?.cashMinor ?? 0) + (carried?.carried.cashMinor ?? 0),
-    bankMinor: (receipt?.bankMinor ?? 0) + (carried?.carried.bankMinor ?? 0) }
+  const funding = { cashMinor: deposited.cashMinor + (carried?.carried.cashMinor ?? 0),
+    bankMinor: deposited.bankMinor + (carried?.carried.bankMinor ?? 0) }
   const sources = new Map<string, PaymentSource>()
   for (const payment of payments) {
     const method = cashAccountForPayment(payment.paymentMethod)
@@ -55,9 +55,9 @@ export async function getCreditTender(invoice: Invoice, notes: InvoiceCreditNote
     sources.set(`payment:${payment.id}`, { kind: 'salesReceived', invoiceId: invoice.id, collectionAmountMinor: base })
   }
   const bookedVat: CashBalances = { ...carried?.carryVat ?? zero }
-  if (receipt || sources.size) {
+  if (receipts.length || sources.size) {
     const keys = [...sources.keys()]
-    const rows = receipt ? [receipt] : []
+    const rows = [...receipts]
     for (let offset = 0; offset < keys.length; offset += 150) {
       const { docs } = await req.payload.find({ collection: 'cash-ledger', req, depth: 0, pagination: false,
         where: { activeSource: { in: keys.slice(offset, offset + 150) } },

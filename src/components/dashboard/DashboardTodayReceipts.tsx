@@ -17,12 +17,14 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
   const copy = dictionary.cashSummary
   const withVat = market.taxMode === 'saudiVat'
   const amount = (value: number) => <SalesOverviewValue>{formatMoney(value, market, locale)}</SalesOverviewValue>
+  const adjustments = payments.salesPaymentAdjustments
   const groups = [
     {
       title: dictionary.total,
       receivedLabel: withVat ? dictionary.reportSalesReceivedExcludingVat : copy.salesReceived,
       received: receipts.cashMinor + receipts.bankMinor,
       paid: payments.totalMinor,
+      adjustment: adjustments ? adjustments.cashMinor + adjustments.bankMinor : 0,
       refund: payments.refunds && payments.refunds.cashMinor + payments.refunds.bankMinor,
       expenses: payments.totalMinor === payments.expensesMinor ? undefined : payments.expensesMinor,
     },
@@ -31,6 +33,7 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
       receivedLabel: withVat ? copy.netCashReceived : copy.cashReceived,
       received: receipts.cashMinor,
       paid: payments.byAccount.cashMinor,
+      adjustment: adjustments?.cashMinor ?? 0,
       refund: payments.refunds?.cashMinor,
     },
     {
@@ -38,6 +41,7 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
       receivedLabel: withVat ? copy.netBankReceived : copy.bankReceived,
       received: receipts.bankMinor,
       paid: payments.byAccount.bankMinor,
+      adjustment: adjustments?.bankMinor ?? 0,
       refund: payments.refunds?.bankMinor,
     },
   ]
@@ -46,7 +50,7 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
     <section aria-labelledby="today-receipts-heading" className="space-y-2">
       <h3 id="today-receipts-heading" className="text-sm font-medium">{dictionary.todaySalesReceipts}</h3>
       <div className="grid gap-3 md:grid-cols-3">
-        {groups.map(({ title, receivedLabel, received, paid, expenses, refund }) => (
+        {groups.map(({ title, receivedLabel, received, paid, adjustment, expenses, refund }) => (
           <Card key={title}>
             <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
             <CardContent>
@@ -71,9 +75,15 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
                     <dd className="shrink-0 tabular-nums">{amount(expenses)}</dd>
                   </div>
                 )}
+                {adjustment !== 0 && (
+                  <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+                    <dt>{copy.salesPaymentAdjustments}</dt>
+                    <dd className="shrink-0 tabular-nums">{amount(adjustment)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between gap-2 border-t pt-2 font-semibold">
                   <dt>{dictionary.reportMoneyLeft}</dt>
-                  <dd className="shrink-0 tabular-nums">{amount(received - paid)}</dd>
+                  <dd className="shrink-0 tabular-nums">{amount(received - paid + adjustment)}</dd>
                 </div>
               </dl>
             </CardContent>

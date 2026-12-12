@@ -607,11 +607,11 @@ export function buildBusinessReport(
   }
 }
 
-async function allInvoices(): Promise<ReportInvoice[]> {
+async function allInvoices(now = new Date()): Promise<ReportInvoice[]> {
   const payload = await getPayload({ config })
   const values: ReportInvoice[] = []
   const limit = 500
-  const cutoff = new Date().toISOString()
+  const cutoff = now.toISOString()
   let afterId: string | undefined
   for (;;) {
     const { docs } = await payload.find({
@@ -646,6 +646,7 @@ export async function getBusinessReport(
   includeSales = false,
   asOf?: Date,
 ): Promise<BusinessReport> {
+  const now = asOf ?? new Date()
   const payload = await getPayload({ config })
   const [
     invoices,
@@ -660,7 +661,7 @@ export async function getBusinessReport(
     creditNotes,
     settings,
   ] = await Promise.all([
-    allInvoices(),
+    allInvoices(now),
     payload.find({ collection: 'employee-payroll-entries', depth: 0, pagination: false }),
     payload.find({ collection: 'employee-commission-overrides', depth: 0, pagination: false }),
     payload.find({ collection: 'invoice-cost-overrides', depth: 0, pagination: false }),
@@ -690,7 +691,7 @@ export async function getBusinessReport(
     filter,
     market.profile,
     market.secondaryLanguage,
-    asOf ?? new Date(),
+    now,
     marketLocale(market.profile, interfaceLocale),
     settings.sellerNameEnglish || 'QuickPOS',
     includeSales,

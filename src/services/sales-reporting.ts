@@ -152,6 +152,7 @@ export async function getSalesDashboard(now = new Date()): Promise<SalesDashboar
     getTodayCashActivity(payload, market.profile, now),
   ])
   const { expensesMinor, totalMinor } = cashPaymentTotals(todayActivity)
+  const { salesPaymentAdjustments } = todayActivity
   const cashMetrics = {
     moneyReceivedMinor: moneyToReceive.paidMinor,
     moneyToReceiveMinor: moneyToReceive.invoiceRemainingMinor,
@@ -163,6 +164,7 @@ export async function getSalesDashboard(now = new Date()): Promise<SalesDashboar
       ...(todayActivity.refundsPaid.cashMinor || todayActivity.refundsPaid.bankMinor ? {
         refunds: { cashMinor: -todayActivity.refundsPaid.cashMinor, bankMinor: -todayActivity.refundsPaid.bankMinor },
       } : {}),
+      ...(salesPaymentAdjustments.cashMinor || salesPaymentAdjustments.bankMinor ? { salesPaymentAdjustments } : {}),
       totalMinor,
       byAccount: {
         cashMinor: cashPaymentTotals(todayActivity, 'cashMinor').totalMinor,

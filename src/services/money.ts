@@ -3,6 +3,7 @@ import config from '@payload-config'
 import { getPayload, type PayloadRequest } from 'payload'
 
 import { dateInputToISOString, getPeriodBounds, todayDateInput, toMarketDateInput } from '@/lib/calendar'
+import { invoicePaymentMethods } from '@/lib/invoice-payment-methods'
 import { getDocumentMarket } from '@/lib/market'
 import { invoiceCollectionAmount, moneyKinds, moneyRelationId as relationshipId, summarizeInvoicePayment, summarizeMoneyAccounts, supportsPayableProducts } from '@/lib/money-accounts'
 import type {
@@ -15,11 +16,13 @@ import type {
   InvoicePaymentSummary,
   MoneyPaymentAmountInput,
   MoneyPaymentInput,
+  MoneyPaymentMethod,
 } from '@/lib/money-types'
 import type { Invoice, InvoiceCreditNote, InvoiceRefund, MoneyAccount, MoneyPayment, MoneyPerson, Product } from '@/payload-types'
 
 import { cashTransaction } from './cash-report'
 import { creditBalances, ensureCreditPaymentEditable, findCreditsForInvoices, findInvoiceCredits, getRefundsForNotes, invoiceCreditBalance } from './invoice-credit-balances'
+import { findInvoiceReceiptPostings, totalInvoiceReceipts } from './invoice-receipt-postings'
 import { createIssuedReceiptVoucher, voidReceiptVoucher } from './receipt-vouchers'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from './settings'
 
@@ -205,6 +208,9 @@ async function createAccountData(input: MoneyAccountInput, req?: Partial<Payload
     const invoice = await payload.findByID({ collection: 'invoices', id: input.invoiceId, req, depth: 0 })
     invoiceId = invoice.id
     await ensureCreditPaymentEditable(invoiceId, req, payload)
+    if (invoice.bankPending && (await findInvoiceReceiptPostings(payload, [invoiceId], req)).has(invoiceId)) {
+      throw new Error('This invoice has a confirmed deposit. Record any remaining bank payment in Cash Summary.')
+    }
     originalAmountMinor = invoiceCollectionAmount(invoice, input.excludeInvoiceVat)
     recordDate = toMarketDateInput(invoice.issuedAt, profile)
   }
@@ -257,6 +263,9 @@ export async function createMoneyAccount(
   input: MoneyAccountInput,
   req?: Partial<PayloadRequest>,
 ): Promise<MoneyAccount> {
+  if (input.invoiceId && req?.transactionID == null) {
+    return cashTransaction((transaction) => createMoneyAccount(input, transaction))
+  }
   const duplicate = await existingAccountByKey(input.idempotencyKey, req)
   if (duplicate) return duplicate
   const payload = await getPayload({ config })
@@ -726,7 +735,11 @@ export async function getAvailableMoneyInvoices(): Promise<MoneyInvoiceOption[]>
     }),
   ])
   const used = new Set(accounts.docs.map(({ invoice }) => relationshipId(invoice)).filter(Boolean))
-  const credits = await findInvoiceCredits(payload)
+  const [credits, received] = await Promise.all([
+    findInvoiceCredits(payload),
+    findInvoiceReceiptPostings(payload, invoices.docs.filter(({ bankPending }) => bankPending).map(({ id }) => id)),
+  ])
+  for (const id of received.keys()) used.add(id)
   for (const note of credits) {
     used.add(relationshipId(note.invoice))
     used.add(relationshipId(note.replacement))
@@ -764,6 +777,7 @@ export async function getInvoiceMoneyAccount(invoiceId: string): Promise<MoneyAc
 
 export async function getInvoicePaymentSummaries(
   invoices: Pick<Invoice, 'id' | 'totalMinor' | 'bankPending'>[],
+  { includeMethods = false } = {},
 ): Promise<Map<string, InvoicePaymentSummary>> {
   if (!invoices.length) return new Map()
   const payload = await getPayload({ config })
@@ -779,37 +793,50 @@ export async function getInvoicePaymentSummaries(
   const notes = await findCreditsForInvoices(payload, invoices.map(({ id }) => id))
   const balances = creditBalances(notes)
   const receiptSources = invoices
-    .filter(({ id, bankPending }) => bankPending || balances.has(id) || accountsByInvoice.get(id)?.status === 'voided')
-    .map(({ id }) => `sale:${id}`)
+    .filter(({ id, bankPending }) => includeMethods || bankPending || balances.has(id) || accountsByInvoice.get(id)?.status === 'voided')
+    .map(({ id }) => id)
   const [payments, receipts] = await Promise.all([
     activeAccounts.length ? payload.find({
       collection: 'money-payments', depth: 0, pagination: false,
-      select: { account: true, amountMinor: true },
+      select: { account: true, amountMinor: true, paymentMethod: true },
       where: { account: { in: activeAccounts }, status: { equals: 'confirmed' } },
     }) : { docs: [] },
-    receiptSources.length ? payload.find({
-      collection: 'cash-ledger', depth: 0, pagination: false, select: { activeSource: true, cashMinor: true, bankMinor: true },
-      where: { activeSource: { in: receiptSources }, kind: { equals: 'sale' } },
-    }) : { docs: [] },
+    findInvoiceReceiptPostings(payload, receiptSources),
   ])
-  const paidByAccount = new Map<string, number>()
+  const paidByAccount = new Map<string, { amount: number; methods: Set<MoneyPaymentMethod> }>()
   for (const payment of payments.docs) {
     const accountId = relationshipId(payment.account)
-    if (accountId) paidByAccount.set(accountId, (paidByAccount.get(accountId) || 0) + payment.amountMinor)
+    if (!accountId) continue
+    const totals = paidByAccount.get(accountId) ?? { amount: 0, methods: new Set<MoneyPaymentMethod>() }
+    totals.amount += payment.amountMinor
+    if (includeMethods) totals.methods.add(payment.paymentMethod)
+    paidByAccount.set(accountId, totals)
   }
-  const receiptAmounts = new Map(receipts.docs.map(({ activeSource, cashMinor, bankMinor }) => [activeSource, cashMinor + bankMinor]))
+  const replacements = new Map(notes.map((note) => [relationshipId(note.replacement), note]))
   return new Map(invoices.map((invoice) => {
     const account = accountsByInvoice.get(invoice.id)
-    const paidMinor = account ? paidByAccount.get(account.id) : undefined
-    const receiptMinor = receiptAmounts.get(`sale:${invoice.id}`) ?? 0
+    const paid = account ? paidByAccount.get(account.id) : undefined
+    const postings = receipts.get(invoice.id)
+    const receipt = postings ? totalInvoiceReceipts(postings) : undefined
+    const receiptMinor = receipt ? receipt.cashMinor + receipt.bankMinor : 0
     const credit = balances.get(invoice.id)
-    if (!credit) return [invoice.id, summarizeInvoicePayment(invoice, account, paidMinor, receiptMinor > 0)]
-    const collectible = Math.max(0, (account?.status === 'confirmed' ? account.originalAmountMinor : invoice.totalMinor - credit.excludedVatMinor) - credit.reductionMinor)
-    const settled = Math.min(collectible, Math.max(0, (paidMinor ?? 0) + receiptMinor + credit.carriedMinor - credit.setAsideMinor))
-    const remainingMinor = collectible - settled
-    return [invoice.id, { paidMinor: settled, remainingMinor, creditedMinor: credit.reductionMinor,
-      fullyCredited: credit.reductionMinor > 0 && collectible === 0, personName: account?.personSnapshot.name,
-      status: remainingMinor === 0 ? 'paid' : settled > 0 ? 'partial' : 'unpaid' }]
+    const summary: InvoicePaymentSummary = summarizeInvoicePayment(invoice, account, paid?.amount, receipt ? receiptMinor : undefined)
+    if (credit) {
+      const base = account?.status === 'confirmed' ? account.originalAmountMinor : invoice.totalMinor - credit.excludedVatMinor
+      const collectible = Math.max(0, base - credit.reductionMinor)
+      const settled = Math.min(collectible, Math.max(0, (paid?.amount ?? 0) + receiptMinor + credit.carriedMinor - credit.setAsideMinor))
+      summary.paidMinor = settled
+      summary.remainingMinor = collectible - settled
+      summary.creditedMinor = credit.reductionMinor
+      summary.fullyCredited = credit.reductionMinor > 0 && collectible === 0
+      summary.personName = account?.personSnapshot.name
+      summary.status = summary.remainingMinor === 0 ? 'paid' : settled > 0 ? 'partial' : 'unpaid'
+    }
+    if (includeMethods) {
+      summary.methods = invoicePaymentMethods(receipt, paid?.methods ?? [], replacements.get(invoice.id))
+      summary.bankPaymentPending = Boolean(invoice.bankPending && summary.remainingMinor > 0 && account?.status !== 'confirmed')
+    }
+    return [invoice.id, summary]
   }))
 }
 

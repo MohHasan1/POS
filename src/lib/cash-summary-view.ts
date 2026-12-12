@@ -5,7 +5,7 @@ import type { CashReport } from '@/services/cash-report'
 
 import type { BusinessReportFilter, BusinessReportPeriod, BusinessReportSummary } from './business-report-types'
 import { shiftCalendarDate } from './calendar'
-import { cashPaymentTotals, type CashBalances } from './cash'
+import { cashPaymentTotals, salesReceivedAfterRefunds, summarizeSalesPayments, type CashBalances } from './cash'
 import { allocateCashForTomorrow, type CashForTomorrowAllocation } from './cash-for-tomorrow'
 import type { CashShift, CashShiftSummary } from './cash-shifts'
 import type { Dictionary } from './localization'
@@ -185,6 +185,11 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels, allocation
   const setAside = cashSetAsideForShift(allocation, view.shift)
   const cashSales = { label: copy.cashSalesReceived, value: activity.breakdown.salesReceived.cashMinor }
   const bankSales = { label: copy.bankSalesReceived, value: activity.breakdown.salesReceived.bankMinor }
+  const receipts = summarizeSalesPayments(activity.breakdown)
+  const cashAfterRefunds = receipts.cash.refundsMinor
+    ? [{ label: copy.cashAfterRefunds, value: salesReceivedAfterRefunds(receipts.cash) }] : []
+  const bankAfterRefunds = receipts.bank.refundsMinor
+    ? [{ label: copy.bankAfterRefunds, value: salesReceivedAfterRefunds(receipts.bank) }] : []
   const cashAdded = { label: copy.cashAdded, value: activity.moneyAdded.cashMinor }
   const bankAdded = { label: copy.bankAdded, value: activity.moneyAdded.bankMinor }
   const { opening, closing } = cashReportBusinessBalances(cash)
@@ -202,6 +207,7 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels, allocation
         { label: copy.cashIn, value: cashIn },
         cashAdded,
         { label: copy.cashOut, value: cashOut },
+        ...cashAfterRefunds,
         { label: copy.totalCashExcludingOpening, value: cashIn - cashOut },
       ],
       bank: [
@@ -209,6 +215,7 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels, allocation
         { label: copy.bankIn, value: bankIn },
         bankAdded,
         { label: copy.bankOut, value: bankOut },
+        ...bankAfterRefunds,
         { label: copy.totalBankExcludingOpening, value: bankIn - bankOut },
       ],
     }
@@ -232,6 +239,7 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels, allocation
     cash: [
       { label: copy.startingCash, value: starting?.cashMinor ?? null },
       cashSales,
+      ...cashAfterRefunds,
       cashAdded,
       { label: copy.outflow, value: paid('cashMinor') },
       { label: copy.shiftTotalCash, value: evening ? evening.withStartingCash : closing && closing.cashMinor - setAside },
@@ -240,6 +248,7 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels, allocation
     bank: [
       { label: copy.startingBankBalance, value: starting?.bankMinor ?? null },
       bankSales,
+      ...bankAfterRefunds,
       bankAdded,
       { label: copy.outflow, value: paid('bankMinor') },
       { label: copy.shiftTotalBank, value: evening ? starting && starting.bankMinor + change.bankMinor : closing?.bankMinor ?? null },
@@ -313,7 +322,7 @@ export function cashSummaryFigures(cash: CashReport, summary: BusinessReportSumm
   const { activity } = cash
   const withVat = market.taxMode === 'saudiVat'
   const paid = cashPaymentTotals(activity.breakdown)
-  const totalSalesReceived = combinedAmount(activity.breakdown.salesReceived)
+  const receipts = summarizeSalesPayments(activity.breakdown)
   const profitAfterExpenses = daily ? summary.salesContributionMinor - summary.expenseMinor : summary.operatingProfitMinor
   const salesAfterProductCosts = { label: copy.salesAfterProductCosts, value: summary.grossProfitMinor }
   const productCosts = [
@@ -331,11 +340,20 @@ export function cashSummaryFigures(cash: CashReport, summary: BusinessReportSumm
   ]
 
   return {
-    invoiceSales,
     sales: [
       ...invoiceSales,
-      { label: withVat ? copy.netCashReceived : copy.cashReceived, value: activity.breakdown.salesReceived.cashMinor },
-      { label: withVat ? copy.netBankReceived : copy.bankReceived, value: activity.breakdown.salesReceived.bankMinor },
+      {
+        label: receipts.cash.refundsMinor
+          ? (withVat ? copy.netCashAfterRefunds : copy.cashAfterRefunds)
+          : (withVat ? copy.netCashReceived : copy.cashReceived),
+        value: salesReceivedAfterRefunds(receipts.cash),
+      },
+      {
+        label: receipts.bank.refundsMinor
+          ? (withVat ? copy.netBankAfterRefunds : copy.bankAfterRefunds)
+          : (withVat ? copy.netBankReceived : copy.bankReceived),
+        value: salesReceivedAfterRefunds(receipts.bank),
+      },
     ],
     productCosts,
     payments: [
@@ -346,7 +364,7 @@ export function cashSummaryFigures(cash: CashReport, summary: BusinessReportSumm
       ...(paid.refundsMinor ? [{ label: copy.refundsPaid, value: paid.refundsMinor }] : []),
       { label: dictionary.totalPaid, value: paid.totalMinor },
     ],
-    salesAfterPayments: totalSalesReceived === null ? null : totalSalesReceived - paid.totalMinor,
+    salesAfterPayments: receipts.total.remainingMinor,
     profitAfterProductCosts: [
       { label: dictionary.netSales, value: summary.netSalesMinor },
       ...productCosts,
@@ -379,9 +397,11 @@ export function cashBalanceRows(cash: CashReport, copy: CashLabels, allocation?:
       amounts: breakdown.salesReceived,
       signed: true,
     },
+    ...(combinedAmount(breakdown.refundsPaid) ? [{ label: copy.refundsPaid, amounts: breakdown.refundsPaid, signed: true }] : []),
+    ...(breakdown.salesPaymentAdjustments.cashMinor || breakdown.salesPaymentAdjustments.bankMinor
+      ? [{ label: copy.salesPaymentAdjustments, amounts: breakdown.salesPaymentAdjustments, signed: true }] : []),
     ...(['otherIn', 'expensesPaid', 'payrollPaid', 'moneyPaidToPeople', 'stockPurchasesPaid', 'otherOut', 'transfers', 'adjustments'] as const)
       .map((kind) => ({ label: copy[kind], amounts: breakdown[kind], signed: true })),
-    ...(combinedAmount(breakdown.refundsPaid) ? [{ label: copy.refundsPaid, amounts: breakdown.refundsPaid, signed: true }] : []),
     ...(setAside ? [{ label: cashSetAsideFigure(setAside, copy).label, amounts: { cashMinor: -setAside, bankMinor: 0 }, signed: true }] : []),
     { label: copy[label], amounts: total, total: true },
   ]

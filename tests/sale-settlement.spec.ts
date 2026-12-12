@@ -97,6 +97,10 @@ describe('invoice settlement tracking', () => {
       status: 'partial',
     })
 
+    const withMethods = (await getInvoicePaymentSummaries([created.invoice], { includeMethods: true })).get(created.invoice.id)
+    assert.deepEqual(withMethods?.methods, ['cash'])
+    assert.equal(withMethods?.bankPaymentPending, false)
+
     const retried = await finalizeInvoiceWithSettlement(input, {}, settlement)
     assert.equal(retried.invoice.id, created.invoice.id)
     assert.equal(retried.account?.id, created.account?.id)

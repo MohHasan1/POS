@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { invoicePaymentMethodLabel } from '@/lib/invoice-payment-methods'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
@@ -38,7 +39,7 @@ export default async function InvoicesPage({
     getInvoices(q),
     getMarketContext(),
   ])
-  const paymentSummaries = await getInvoicePaymentSummaries(invoices)
+  const paymentSummaries = await getInvoicePaymentSummaries(invoices, { includeMethods: true })
   const showNet = profile.taxMode === 'saudiVat'
 
   return (
@@ -67,6 +68,7 @@ export default async function InvoicesPage({
               <TableHead>{dictionary.employee}</TableHead>
               {showNet && <TableHead className="text-right">{dictionary.totalExcludingVat}</TableHead>}
               <TableHead className="text-right">{dictionary.total}</TableHead>
+              <TableHead>{dictionary.paymentMethod}</TableHead>
               <TableHead>{dictionary.paymentStatus}</TableHead>
               <TableHead className="text-right">{dictionary.actions}</TableHead>
             </TableRow>
@@ -97,6 +99,9 @@ export default async function InvoicesPage({
                   </TableCell>
                 )}
                 <TableCell className="text-right tabular-nums">{formatMoney(invoice.totalMinor, market, dateLocale)}</TableCell>
+                <TableCell className="whitespace-normal">
+                  {invoicePaymentMethodLabel(dictionary, payment.methods, payment.bankPaymentPending)}
+                </TableCell>
                 <TableCell><Badge variant={payment.status === 'unpaid' ? 'destructive' : 'secondary'} className={payment.status === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : payment.status === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}>{payment.fullyCredited ? dictionary.invoiceCredit.corrected : paymentLabel}</Badge>{Boolean(payment.creditedMinor) && !payment.fullyCredited && <p className="mt-1 text-xs text-muted-foreground">{dictionary.invoiceCredit.partiallyCredited}</p>}{payment.remainingMinor > 0 && <p className="mt-1 text-xs tabular-nums text-muted-foreground">{formatMoney(payment.remainingMinor, market, dateLocale)}</p>}</TableCell>
                 <TableCell className="text-right">
                   <Link href={{ pathname: `/invoices/${encodeURIComponent(invoice.id)}`, query: q ? { q } : undefined }}
@@ -105,7 +110,7 @@ export default async function InvoicesPage({
               </TableRow>
             })}
             {invoices.length === 0 && (
-              <TableRow><TableCell colSpan={showNet ? 8 : 7} className="h-24 text-center text-muted-foreground">{dictionary.noInvoices}</TableCell></TableRow>
+              <TableRow><TableCell colSpan={showNet ? 9 : 8} className="h-24 text-center text-muted-foreground">{dictionary.noInvoices}</TableCell></TableRow>
             )}
           </TableBody>
         </Table>
