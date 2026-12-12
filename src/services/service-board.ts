@@ -1,4 +1,7 @@
 import config from '@payload-config'
+import { salesWithCredits, type CreditSale } from '@/lib/credit-sales'
+import { findInvoiceCredits, getCreditOriginals } from './invoice-credit-balances'
+import { moneyRelationId } from '@/lib/money-accounts'
 import { soldStockQuantity, stockUnits } from '@/lib/stock'
 import { getPayload } from 'payload'
 
@@ -183,11 +186,13 @@ function findMatchingProduct(
 
 export function buildServiceBoardView(
   products: ProductSummary[],
-  invoices: Invoice[],
+  invoices: CreditSale<Invoice>[],
   market: MarketProfile = DEFAULT_MARKET,
   secondaryLanguage: SecondaryLanguage = market.defaultSecondaryLanguage,
   paymentSummaries = new Map<string, InvoicePaymentSummary>(),
-  cashMetrics = { moneyReceivedMinor: 0, moneyToReceiveMinor: 0 },
+  cashMetrics: { moneyReceivedMinor: number; moneyToReceiveMinor: number; refundsPaidMinor?: number } =
+    { moneyReceivedMinor: 0, moneyToReceiveMinor: 0 },
+  replacements = new Map<string, string>(),
 ): ServiceBoardView {
   const productsById = new Map(products.map((product) => [product.id, product]))
   const cardsByProduct = new Map<string, ServiceBoardCard[]>(
@@ -212,8 +217,9 @@ export function buildServiceBoardView(
         customerPhone: invoice.serviceBoardDetails?.customerPhone || undefined,
         employeeName: invoice.employeeSnapshot?.name || undefined,
         entrySource: invoice.entrySource,
-        externalReference: invoice.externalReference || undefined,
-        invoiceId: invoice.id,
+        externalReference: invoice.originalInvoiceId ? undefined : invoice.externalReference || undefined,
+        invoiceId: invoice.originalInvoiceId ?? invoice.id,
+        creditNoteId: invoice.originalInvoiceId ? invoice.id : undefined,
         invoiceNumber: invoice.invoiceNumber,
         issuedAt: invoice.issuedAt,
         issuedAtPrecision: invoice.issuedAtPrecision,
@@ -227,7 +233,11 @@ export function buildServiceBoardView(
         totalMinor: item.totalMinor,
         unitPriceMinor: item.unitPriceMinor,
       })
-      visits.add(invoice.id)
+      if (!invoice.originalInvoiceId) {
+        let visit = invoice.id
+        while (replacements.has(visit)) visit = replacements.get(visit)!
+        visits.add(visit)
+      }
       visibleServiceRevenueMinor += item.totalMinor
       const current = popularity.get(product.id) || {
         quantityMilliunits: 0,
@@ -240,7 +250,7 @@ export function buildServiceBoardView(
   }
 
   const popularProduct = [...products]
-    .filter((product) => popularity.has(product.id))
+    .filter((product) => (popularity.get(product.id)?.quantityMilliunits ?? 0) > 0)
     .sort((a, b) => {
       const aMetric = popularity.get(a.id)!
       const bMetric = popularity.get(b.id)!
@@ -251,6 +261,7 @@ export function buildServiceBoardView(
       )
     })[0]
 
+  const creditsMinor = invoices.reduce((sum, invoice) => invoice.originalInvoiceId ? sum - invoice.totalMinor : sum, 0)
   return {
     columns: products.map((product) => {
       const metric = popularity.get(product.id)
@@ -268,6 +279,8 @@ export function buildServiceBoardView(
     summary: {
       allSalesTodayMinor: invoices.reduce((total, invoice) => total + invoice.totalMinor, 0),
       distinctVisits: visits.size,
+      ...(creditsMinor > 0 && { creditsMinor }),
+      ...(cashMetrics.refundsPaidMinor && { refundsPaidMinor: cashMetrics.refundsPaidMinor }),
       mostPopularService: popularProduct
         ? {
             nameArabic: popularProduct.nameArabic || undefined,
@@ -289,7 +302,7 @@ export async function getServiceBoardView(now = new Date()): Promise<ServiceBoar
   const settings = await getShopSettings()
   const market = marketContextFromSettings(settings)
   const { nextDayStart, todayStart } = getPeriodBounds(market.profile, now)
-  const [products, result] = await Promise.all([
+  const [products, result, notes] = await Promise.all([
     getServiceBoardColumnProducts(),
     payload.find({
       collection: 'invoices',
@@ -303,18 +316,27 @@ export async function getServiceBoardView(now = new Date()): Promise<ServiceBoar
         ],
       },
     }),
+    findInvoiceCredits(payload, { issuedAt: { greater_than_equal: todayStart.toISOString(), less_than: nextDayStart.toISOString() } }),
   ])
 
-  const [paymentSummaries, receipts] = await Promise.all([
+  const [paymentSummaries, receipts, originals, refunds] = await Promise.all([
     getInvoicePaymentSummaries(result.docs),
     getMoneyLedgerSummary('owedToUs', { start: todayStart.toISOString(), end: nextDayStart.toISOString() }),
+    getCreditOriginals(payload, notes),
+    payload.find({ collection: 'invoice-refunds', depth: 0, pagination: false,
+      where: { paidAt: { greater_than_equal: todayStart.toISOString(), less_than: nextDayStart.toISOString() } } }),
   ])
+  const credits = salesWithCredits(originals, notes).filter(({ originalInvoiceId }) => originalInvoiceId)
+  const replacements = new Map(notes.flatMap(({ invoice, replacement }) => replacement
+    ? [[moneyRelationId(replacement)!, moneyRelationId(invoice)!] as const] : []))
   return buildServiceBoardView(
     products,
-    result.docs,
+    [...result.docs, ...credits].sort((a, b) => b.issuedAt.localeCompare(a.issuedAt)),
     market.profile,
     market.secondaryLanguage,
     paymentSummaries,
-    { moneyReceivedMinor: receipts.paidMinor, moneyToReceiveMinor: receipts.invoiceRemainingMinor },
+    { moneyReceivedMinor: receipts.paidMinor, moneyToReceiveMinor: receipts.invoiceRemainingMinor,
+      refundsPaidMinor: refunds.docs.reduce((sum, refund) => sum + refund.amountMinor, 0) },
+    replacements,
   )
 }

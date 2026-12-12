@@ -1,4 +1,5 @@
 import config from '@payload-config'
+import { salesWithCredits, type CreditSale } from '@/lib/credit-sales'
 import { soldStockQuantity } from '@/lib/stock'
 import { getPayload } from 'payload'
 
@@ -24,11 +25,14 @@ import type {
   Expense,
   Invoice,
   InvoiceCostOverride,
+  InvoiceCreditNote,
+  InvoiceRefund,
   MoneyAccount,
   MoneyPayment,
   Product,
 } from '@/payload-types'
 
+import { findInvoiceCredits, findCreditsForInvoices, getRefundsForNotes } from './invoice-credit-balances'
 import { getShopSettings, marketContextFromSettings } from './settings'
 
 type ReportInvoice = Pick<Invoice, 'id' | 'invoiceNumber' | 'issuedAt' | 'employee' | 'employeeSnapshot' |
@@ -42,7 +46,9 @@ type ReportData = {
   costOverrides: InvoiceCostOverride[]
   employees: Employee[]
   expenses: Expense[]
-  invoices: ReportInvoice[]
+  invoices: CreditSale<ReportInvoice>[]
+  creditNotes?: InvoiceCreditNote[]
+  refunds?: InvoiceRefund[]
   moneyAccounts?: MoneyAccount[]
   moneyPayments?: MoneyPayment[]
   payrollEntries: EmployeePayrollEntry[]
@@ -231,11 +237,12 @@ function calculatePeriod(
     if (employeeFilter && employeeId !== employeeFilter) continue
     if (!dateInBusinessRange(invoice.issuedAt, range)) continue
     if (!range.start) firstInvoiceTime = Math.min(firstInvoiceTime, Date.parse(invoice.issuedAt))
-    summary.invoiceCount += 1
+    if (invoice.originalInvoiceId) summary.creditsMinor = (summary.creditsMinor ?? 0) - invoice.totalMinor
+    else summary.invoiceCount += 1
     summary.grossSalesMinor += invoice.totalMinor
     summary.vatMinor += invoice.vatMinor
     const employee = ensureEmployee(employeeId, invoice.employeeSnapshot?.name || undefined)
-    employee.invoiceCount += 1
+    if (!invoice.originalInvoiceId) employee.invoiceCount += 1
     const invoiceTrend = ensureTrend(invoice.issuedAt)
     invoiceTrend.grossSalesMinor += invoice.totalMinor
 
@@ -288,7 +295,7 @@ function calculatePeriod(
       product.quantityMilliunits += soldStockQuantity(item)
       product.netRevenueMinor += item.netMinor
       product.directCostMinor += knownCost ? totalCost : 0
-      product.knownCostRevenueMinor += knownCost ? item.netMinor : 0
+      product.knownCostRevenueMinor += knownCost && !invoice.originalInvoiceId ? item.netMinor : 0
       product.commissionMinor += commission
       product.missingCostLines += knownCost ? 0 : 1
       productMetrics.set(productKey, product)
@@ -389,7 +396,7 @@ function calculatePeriod(
   summary.grossProfitMinor = summary.netSalesMinor - summary.directCostMinor
   summary.salesContributionMinor = summary.grossProfitMinor - summary.commissionEarnedMinor
   summary.averageInvoiceMinor = summary.invoiceCount
-    ? Math.round(summary.grossSalesMinor / summary.invoiceCount)
+    ? Math.round((summary.grossSalesMinor + (summary.creditsMinor ?? 0)) / summary.invoiceCount)
     : 0
   const startTime = range.start ? Date.parse(range.start) : firstInvoiceTime
   const lastTime = range.end ? Math.min(Date.parse(range.end) - 1, now.getTime()) : now.getTime()
@@ -405,13 +412,13 @@ function calculatePeriod(
   summary.totalExpenseMinor = summary.expenseMinor + summary.capitalExpenseMinor
   const moneyAccounts = data.moneyAccounts ?? []
   const moneyPayments = data.moneyPayments ?? []
-  const moneyToReceive = summarizeMoneyLedger(moneyAccounts, moneyPayments, 'owedToUs', range, now)
+  const moneyToReceive = summarizeMoneyLedger(moneyAccounts, moneyPayments, 'owedToUs', range, now, data.creditNotes)
   summary.moneyReceivedMinor = moneyToReceive.paidMinor
   summary.owedToUsMinor = moneyToReceive.remainingMinor
-  const moneyToPay = summarizeMoneyLedger(moneyAccounts, moneyPayments, 'weOwe', range, now)
+  const moneyToPay = summarizeMoneyLedger(moneyAccounts, moneyPayments, 'weOwe', range, now, data.creditNotes, data.refunds)
   summary.weOweMinor = moneyToPay.remainingMinor
   summary.moneyPaidMinor = moneyToPay.paidMinor
-  summary.profitMarginBps = summary.netSalesMinor
+  summary.profitMarginBps = summary.netSalesMinor > 0
     ? Math.round((summary.operatingProfitMinor * 10_000) / summary.netSalesMinor)
     : 0
 
@@ -498,6 +505,7 @@ function salesInRange(data: ReportData, range: BusinessReportRange): BusinessRep
           (employeeId ? employeeNames.get(employeeId) : undefined) ||
           undefined,
         entrySource: invoice.entrySource || 'live',
+        originalInvoiceId: invoice.originalInvoiceId,
         invoiceId: invoice.id || invoice.invoiceNumber || '',
         invoiceNumber: invoice.invoiceNumber || invoice.id || '',
         issuedAt: invoice.issuedAt,
@@ -530,6 +538,9 @@ export function buildBusinessReport(
   businessName = 'QuickPOS',
   includeSales = true,
 ): BusinessReport {
+  if (data.creditNotes?.length) {
+    data = { ...data, invoices: salesWithCredits(data.invoices, data.creditNotes.filter(({ issuedAt }) => issuedAt <= now.toISOString())) }
+  }
   const ranges = resolveBusinessReportPeriod(filter, market, now)
   const granularity = trendGranularity(data, filter, ranges.selected)
   const selected = calculatePeriod(
@@ -587,8 +598,8 @@ export function buildBusinessReport(
     trend,
     trendIncludesMonthlySalaries: includesMonthlySalaries(granularity),
     warnings: {
-      costCoverageBps: selected.summary.netSalesMinor
-        ? Math.round((knownRevenue * 10_000) / selected.summary.netSalesMinor)
+      costCoverageBps: knownRevenue || selected.summary.netSalesMinor > 0
+        ? Math.min(10_000, Math.round((knownRevenue * 10_000) / Math.max(selected.summary.netSalesMinor, knownRevenue)))
         : 10_000,
       missingCostLines: selected.missingCostLines,
       unconfirmedSalaryCount: unconfirmedSalaryCount(data, ranges.selected, market, now),
@@ -619,7 +630,7 @@ async function allInvoices(): Promise<ReportInvoice[]> {
         items: {
           product: true, descriptionEnglish: true, descriptionArabic: true, descriptionBangla: true,
           quantityMilliunits: true, netMinor: true, totalMinor: true,
-          cost: { totalCostMinor: true }, commission: { amountMinor: true }, stock: { pieces: true },
+          cost: { totalCostMinor: true }, commission: { amountMinor: true }, stock: { pieces: true, piecesPerUnit: true },
         },
       },
     })
@@ -646,6 +657,7 @@ export async function getBusinessReport(
     products,
     moneyAccounts,
     moneyPayments,
+    creditNotes,
     settings,
   ] = await Promise.all([
     allInvoices(),
@@ -657,12 +669,15 @@ export async function getBusinessReport(
     payload.find({ collection: 'products', depth: 0, pagination: false }),
     payload.find({ collection: 'money-accounts', depth: 0, pagination: false }),
     payload.find({ collection: 'money-payments', depth: 0, pagination: false }),
+    findInvoiceCredits(payload),
     getShopSettings(),
   ])
   const market = marketContextFromSettings(settings)
   return buildBusinessReport(
     {
       commissionOverrides: commissionOverrides.docs,
+      creditNotes,
+      refunds: await getRefundsForNotes(payload, creditNotes.filter(({ refundDueMinor }) => refundDueMinor > 0).map(({ id }) => id)),
       costOverrides: costOverrides.docs,
       employees: employees.docs,
       expenses: expenses.docs,
@@ -724,6 +739,9 @@ export async function upsertInvoiceCostOverride(input: {
   }
   const payload = await getPayload({ config })
   const invoice = await payload.findByID({ collection: 'invoices', id: input.invoiceId, depth: 0 })
+  if ((await findCreditsForInvoices(payload, [invoice.id])).some(({ items }) => items.some(({ invoiceItemId }) => invoiceItemId === input.invoiceItemId))) {
+    throw new Error('This invoice line has an issued credit note. Its recorded cost is locked.')
+  }
   const item = invoice.items.find(({ id }) => id === input.invoiceItemId)
   if (!item) throw new Error('The invoice line could not be found.')
   const existing = await payload.find({

@@ -36,14 +36,14 @@ export function ProfessionalReportDocument({
       : []
   const calculationSummary: Array<[string, string]> = isDaily
     ? [
-        [dictionary.grossSales, money(report.summary.grossSalesMinor)],
+        [report.summary.creditsMinor ? dictionary.invoiceCredit.afterCredits : dictionary.grossSales, money(report.summary.grossSalesMinor)],
         [dictionary.directCosts, money(report.summary.directCostMinor)],
         [dictionary.grossProfit, money(report.summary.grossProfitMinor)],
         [dictionary.commissionEarned, money(report.summary.commissionEarnedMinor)],
         [dictionary.salesContribution, money(report.summary.salesContributionMinor)],
       ]
     : [
-        [dictionary.grossSales, money(report.summary.grossSalesMinor)],
+        [report.summary.creditsMinor ? dictionary.invoiceCredit.afterCredits : dictionary.grossSales, money(report.summary.grossSalesMinor)],
         [dictionary.netSales, money(report.summary.netSalesMinor)],
         [dictionary.directCosts, money(report.summary.directCostMinor)],
         [dictionary.grossProfit, money(report.summary.grossProfitMinor)],
@@ -153,6 +153,11 @@ export function ProfessionalReportDocument({
         )}
       </section>
 
+      {report.summary.creditsMinor ? <div className="professional-report-section grid grid-cols-2 gap-2 text-sm">
+        <p>{dictionary.invoiceCredit.beforeCredits} · {money(report.summary.grossSalesMinor + report.summary.creditsMinor)}</p>
+        <p>{dictionary.invoiceCredit.credits} · {money(report.summary.creditsMinor)}</p>
+      </div> : null}
+
       <ReportSalesPayments dictionary={dictionary} payments={salesPayments} money={money}
         excludesVat={report.market.taxMode === 'saudiVat'} />
 
@@ -160,7 +165,7 @@ export function ProfessionalReportDocument({
         <div className="mb-2 flex items-end justify-between gap-4">
           <h2 className="text-base font-bold">{dictionary.salesRegister}</h2>
           <p className="text-xs text-muted-foreground">
-            {dictionary.invoiceCount.replace('{count}', number(report.sales.length))}
+            {dictionary.invoiceCount.replace('{count}', number(report.summary.invoiceCount))}
           </p>
         </div>
         <table className="w-full border-collapse text-[8pt]">
@@ -210,7 +215,7 @@ export function ProfessionalReportDocument({
                   {sale.employeeName || dictionary.unassignedEmployee}
                 </td>
                 <td className="p-1.5 align-top">
-                  {sale.entrySource === 'paperBackfill'
+                  {sale.originalInvoiceId ? dictionary.invoiceCredit.title : sale.entrySource === 'paperBackfill'
                     ? dictionary.historicalPaperSale
                     : sale.salesChannel === 'serviceBoard'
                       ? dictionary.serviceBoard

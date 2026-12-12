@@ -2,9 +2,14 @@ import { formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
 import type { MarketProfile } from '@/lib/market'
 import type { Invoice } from '@/payload-types'
 
-export function InvoiceDocumentHeader({ invoice, market, standard }: { invoice: Invoice; market: MarketProfile; standard: boolean }) {
+export type InvoiceCreditHeader = { originalNumber: string; originalIssuedAt: string; reason: string }
+
+export function InvoiceDocumentHeader({ invoice, market, standard, credit }: { invoice: Invoice; market: MarketProfile; standard: boolean; credit?: InvoiceCreditHeader }) {
   const historical = invoice.entrySource === 'paperBackfill'
-  const title = historical
+  const title = credit
+    ? { arabic: standard ? 'إشعار دائن ضريبي' : 'إشعار دائن ضريبي مبسط',
+      english: standard ? 'Tax Credit Note' : 'Simplified Tax Credit Note' }
+    : historical
     ? { arabic: 'سجل بيع سابق', english: 'Past Sale Record' }
     : standard
       ? { arabic: 'فاتورة ضريبية', english: 'Tax Invoice' }
@@ -26,8 +31,8 @@ export function InvoiceDocumentHeader({ invoice, market, standard }: { invoice: 
       <dl className="mt-4 grid gap-x-8 gap-y-2 text-xs sm:grid-cols-2">
         <div>
           <dt className="font-semibold">
-            <span dir="ltr">{historical ? 'Record number' : 'Invoice number'}</span> /{' '}
-            <span dir="rtl">{historical ? 'رقم السجل' : 'رقم الفاتورة'}</span>
+            <span dir="ltr">{credit ? 'Credit note number' : historical ? 'Record number' : 'Invoice number'}</span> /{' '}
+            <span dir="rtl">{credit ? 'رقم الإشعار الدائن' : historical ? 'رقم السجل' : 'رقم الفاتورة'}</span>
           </dt>
           <dd className="mt-0.5 tabular-nums" dir="ltr">{invoice.invoiceNumber}</dd>
         </div>
@@ -43,6 +48,16 @@ export function InvoiceDocumentHeader({ invoice, market, standard }: { invoice: 
             {historical ? formatMarketDate(invoice.issuedAt, market, 'ar-SA') : `${formatMarketDateTime(invoice.issuedAt, market, 'ar-SA')} (بتوقيت السعودية)`}
           </dd>
         </div>
+        {credit && <>
+          <div>
+            <dt className="font-semibold">Original invoice / <span dir="rtl">الفاتورة الأصلية</span></dt>
+            <dd>{credit.originalNumber} · {formatMarketDate(credit.originalIssuedAt, market, 'en-SA')}</dd>
+          </div>
+          <div>
+            <dt className="font-semibold">Reason / <span dir="rtl">سبب الإصدار</span></dt>
+            <dd dir="auto" className="whitespace-pre-wrap">{credit.reason}</dd>
+          </div>
+        </>}
         {historical && invoice.externalReference && (
           <div>
             <dt className="font-semibold">Original reference / <span dir="rtl">المرجع الأصلي</span></dt>

@@ -1,4 +1,6 @@
 import config from '@payload-config'
+import { salesWithCredits, type CreditSale } from '@/lib/credit-sales'
+import { findCreditsForInvoices, findInvoiceCredits } from './invoice-credit-balances'
 import { getPayload, type Where } from 'payload'
 
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
@@ -390,6 +392,9 @@ export async function upsertCommissionOverride(input: {
   }
   const payload = await getPayload({ config })
   const invoice = await payload.findByID({ collection: 'invoices', id: input.invoiceId, depth: 0 })
+  if ((await findCreditsForInvoices(payload, [invoice.id])).some(({ items }) => items.some(({ invoiceItemId }) => invoiceItemId === input.invoiceItemId))) {
+    throw new Error('This invoice line has an issued credit note. Its commission basis is locked.')
+  }
   const item = invoice.items.find(({ id }) => id === input.invoiceItemId)
   const employeeId = relationshipId(invoice.employee)
   if (!item?.commission || !employeeId || !invoice.employeeSnapshot?.name) {
@@ -475,7 +480,7 @@ export function buildPayrollDashboard(input: {
   employees: Employee[]
   entries: EmployeePayrollEntry[]
   filter: PayrollPeriodFilter
-  invoices: Invoice[]
+  invoices: CreditSale<Invoice>[]
   market: ReturnType<typeof marketContextFromSettings>['profile']
   overrides: EmployeeCommissionOverride[]
   products?: Product[]
@@ -603,6 +608,7 @@ export function buildPayrollDashboard(input: {
         invoiceItemId: item.id || undefined,
         invoiceNumber: invoice.invoiceNumber,
         kind: 'commission',
+        creditNoteId: invoice.originalInvoiceId ? invoice.id : undefined,
         note: override?.note || undefined,
         serviceName: item.descriptionEnglish,
       })
@@ -655,7 +661,7 @@ export async function getPayrollDashboard(
   activityLimit: number | null = 30,
 ): Promise<PayrollDashboard> {
   const payload = await getPayload({ config })
-  const [employeesResult, entries, invoices, overrides, costOverrides, products, settings] =
+  const [employeesResult, entries, invoices, overrides, costOverrides, products, notes, settings] =
     await Promise.all([
       payload.find({ collection: 'employees', pagination: false, sort: 'name' }),
       allPayrollEntries(),
@@ -663,6 +669,7 @@ export async function getPayrollDashboard(
       allCommissionOverrides(),
       payload.find({ collection: 'invoice-cost-overrides', depth: 0, pagination: false }),
       payload.find({ collection: 'products', depth: 0, pagination: false }),
+      findInvoiceCredits(payload),
       getShopSettings(),
     ])
   return buildPayrollDashboard({
@@ -671,7 +678,7 @@ export async function getPayrollDashboard(
     employees: employeesResult.docs,
     entries,
     filter,
-    invoices,
+    invoices: salesWithCredits(invoices, notes),
     market: marketContextFromSettings(settings).profile,
     overrides,
     products: products.docs,

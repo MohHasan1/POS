@@ -25,7 +25,9 @@ export function DashboardSalesTotals({ dashboard, dictionary, locale }: {
   return (
     <>
       <div className="space-y-2">
-        {usesVat && <h3 className="text-sm font-medium">{dictionary.salesIncludingVat}</h3>}
+        {usesVat && <h3 className="text-sm font-medium">
+          {dashboard.allTime.creditsMinor ? dictionary.invoiceCredit.afterCredits : dictionary.salesIncludingVat}
+        </h3>}
         <div className={totalsGrid}>
           {periods.map(({ label, metric }) => (
             <Card key={label} className="p-4">
@@ -33,6 +35,7 @@ export function DashboardSalesTotals({ dashboard, dictionary, locale }: {
               <p className="mt-2 text-2xl font-semibold tabular-nums">
                 <SalesOverviewValue>{money(metric.totalMinor)}</SalesOverviewValue>
               </p>
+              {metric.creditsMinor ? <p className="mt-1 text-xs text-muted-foreground">{dictionary.invoiceCredit.credits} · <SalesOverviewValue>{money(metric.creditsMinor)}</SalesOverviewValue></p> : null}
               <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 <span>
                   <SalesOverviewValue>

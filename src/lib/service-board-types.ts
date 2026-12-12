@@ -10,6 +10,7 @@ export type ServiceBoardCard = {
   entrySource?: 'live' | 'paperBackfill'
   externalReference?: string
   invoiceId: string
+  creditNoteId?: string
   invoiceNumber: string
   issuedAt: string
   issuedAtPrecision?: 'dateOnly' | 'exact' | null
@@ -35,6 +36,7 @@ export type ServiceBoardColumn = {
 
 export type ServiceBoardSummary = {
   allSalesTodayMinor: number
+  creditsMinor?: number
   distinctVisits: number
   mostPopularService?: {
     nameArabic?: string
@@ -44,6 +46,7 @@ export type ServiceBoardSummary = {
     quantityMilliunits: number
   }
   moneyReceivedMinor: number
+  refundsPaidMinor?: number
   moneyToReceiveMinor: number
   visibleServiceRevenueMinor: number
 }
@@ -58,6 +61,7 @@ export type ServiceBoardView = {
 export type SalesPeriodMetric = {
   averageMinor: number
   invoiceCount: number
+  creditsMinor?: number
   totalMinor: number
 }
 
@@ -80,7 +84,7 @@ export type SalesDashboard = {
   moneyToReceiveMinor: number
   today: DashboardSalesPeriod
   todayReceipts: CashBalances
-  todayPayments: { expensesMinor: number; totalMinor: number; byAccount: CashBalances }
+  todayPayments: { expensesMinor: number; totalMinor: number; byAccount: CashBalances; refunds?: CashBalances }
   topServices: TopServiceMetric[]
   year: DashboardSalesPeriod
   market: MarketProfile

@@ -1,4 +1,5 @@
 import config from '@payload-config'
+import { salesWithCredits, type CreditSale } from '@/lib/credit-sales'
 import { sql, type SQLiteAdapter } from '@payloadcms/db-sqlite'
 import { soldStockQuantity } from '@/lib/stock'
 import { getPayload, type Payload } from 'payload'
@@ -10,22 +11,26 @@ import { DEFAULT_MARKET, type MarketProfile, type SecondaryLanguage } from '@/li
 import type { Invoice } from '@/payload-types'
 import { getTodayCashActivity } from './cash-today-activity'
 import { getMoneyLedgerSummary } from './money'
+import { findInvoiceCredits, getCreditOriginals } from './invoice-credit-balances'
 import { getShopSettings, marketContextFromSettings } from './settings'
 
 function sqliteReportsDb({ db }: Payload) {
   return db.name === 'sqlite' ? (db as unknown as Pick<SQLiteAdapter, 'drizzle'>).drizzle : undefined
 }
 
-function salesMetric(invoiceCount: number, totalMinor: number): SalesPeriodMetric {
+function salesMetric(invoiceCount: number, totalMinor: number, creditsMinor = 0): SalesPeriodMetric {
   return {
-    averageMinor: invoiceCount === 0 ? 0 : Math.round(totalMinor / invoiceCount),
+    averageMinor: invoiceCount === 0 ? 0 : Math.round((totalMinor + creditsMinor) / invoiceCount),
     invoiceCount,
     totalMinor,
+    ...(creditsMinor && { creditsMinor }),
   }
 }
 
-function periodMetric(invoices: Invoice[]): SalesPeriodMetric {
-  return salesMetric(invoices.length, invoices.reduce((total, invoice) => total + invoice.totalMinor, 0))
+function periodMetric(invoices: CreditSale<Invoice>[]): SalesPeriodMetric {
+  return salesMetric(invoices.filter(({ originalInvoiceId }) => !originalInvoiceId).length,
+    invoices.reduce((total, invoice) => total + invoice.totalMinor, 0),
+    invoices.reduce((total, invoice) => invoice.originalInvoiceId ? total - invoice.totalMinor : total, 0))
 }
 
 function dashboardPeriod(invoices: Invoice[]): DashboardSalesPeriod {
@@ -40,7 +45,7 @@ function inRange(invoice: Invoice, start: Date, end: Date): boolean {
 }
 
 export function buildSalesDashboard(
-  invoices: Invoice[],
+  invoices: CreditSale<Invoice>[],
   now = new Date(),
   market: MarketProfile = DEFAULT_MARKET,
   secondaryLanguage: SecondaryLanguage = market.defaultSecondaryLanguage,
@@ -95,7 +100,7 @@ function mostSoldProducts(invoices: TopServiceInvoice[]): TopServiceMetric[] {
     }
   }
 
-  return [...topServices.values()].sort(
+  return [...topServices.values()].filter(({ quantityMilliunits, revenueMinor }) => quantityMilliunits > 0 || revenueMinor > 0).sort(
     (a, b) =>
       b.quantityMilliunits - a.quantityMilliunits ||
       b.revenueMinor - a.revenueMinor ||
@@ -104,7 +109,7 @@ function mostSoldProducts(invoices: TopServiceInvoice[]): TopServiceMetric[] {
 }
 
 export function buildSalesThroughDate(
-  invoices: Invoice[],
+  invoices: CreditSale<Invoice>[],
   selectedDate = new Date(),
   market: MarketProfile = DEFAULT_MARKET,
 ): SalesPeriodMetric {
@@ -155,6 +160,9 @@ export async function getSalesDashboard(now = new Date()): Promise<SalesDashboar
     todayReceipts: todayActivity.salesReceived,
     todayPayments: {
       expensesMinor,
+      ...(todayActivity.refundsPaid.cashMinor || todayActivity.refundsPaid.bankMinor ? {
+        refunds: { cashMinor: -todayActivity.refundsPaid.cashMinor, bankMinor: -todayActivity.refundsPaid.bankMinor },
+      } : {}),
       totalMinor,
       byAccount: {
         cashMinor: cashPaymentTotals(todayActivity, 'cashMinor').totalMinor,
@@ -166,43 +174,45 @@ export async function getSalesDashboard(now = new Date()): Promise<SalesDashboar
   if (db) {
     const monthStart = bounds.monthStart.toISOString()
     const monthEnd = bounds.nextMonthStart.toISOString()
-    const totals = sql`
-      SELECT COUNT(*) AS count, COALESCE(SUM(total_minor), 0) AS total,
-        COALESCE(SUM(vat_minor), 0) AS vat
-      FROM invoices
-    `
-    const totalsInPeriod = (start: string, end: string) => sql`
-      ${totals} WHERE issued_at >= ${start} AND issued_at < ${end}
-    `
-    const [allTime, today, month, year, { docs: monthInvoices }] = await Promise.all([
-      db.run(totals),
+    const totalsInPeriod = (start?: string, end?: string) => {
+      const period = start && end ? sql`WHERE issued_at >= ${start} AND issued_at < ${end}`
+        : end ? sql`WHERE issued_at < ${end}` : sql``
+      return sql`
+        SELECT COALESCE(SUM(sale_count), 0) AS count, COALESCE(SUM(total), 0) AS total,
+          COALESCE(SUM(vat), 0) AS vat, COALESCE(SUM(credits), 0) AS credits
+        FROM (
+          SELECT 1 AS sale_count, total_minor AS total, vat_minor AS vat, 0 AS credits FROM invoices ${period}
+          UNION ALL
+          SELECT 0, -total_minor, -vat_minor, total_minor FROM invoice_credit_notes ${period}
+        )
+      `
+    }
+    const [allTime, today, month, year, { docs: monthInvoices }, notes] = await Promise.all([
+      db.run(totalsInPeriod()),
       db.run(totalsInPeriod(range.start, range.end)),
       db.run(totalsInPeriod(monthStart, monthEnd)),
       db.run(totalsInPeriod(bounds.yearStart.toISOString(), bounds.nextYearStart.toISOString())),
       payload.find({
         collection: 'invoices', depth: 0, pagination: false, sort: ['-issuedAt', 'id'],
         where: { issuedAt: { greater_than_equal: monthStart, less_than: monthEnd } },
-        select: {
-          items: {
-            descriptionEnglish: true, descriptionArabic: true, descriptionBangla: true,
-            quantityMilliunits: true, stock: { pieces: true }, totalMinor: true,
-          },
-        },
       }),
+      findInvoiceCredits(payload, { issuedAt: { greater_than_equal: monthStart, less_than: monthEnd } }),
     ])
+    const credited = salesWithCredits(await getCreditOriginals(payload, notes), notes)
+      .filter(({ originalInvoiceId }) => originalInvoiceId)
     const metric = ({ rows: [row] }: typeof allTime): DashboardSalesPeriod => {
-      const gross = salesMetric(Number(row.count), Number(row.total))
+      const gross = salesMetric(Number(row.count), Number(row.total), Number(row.credits))
       return { ...gross, netMinor: gross.totalMinor - Number(row.vat) }
     }
     return {
       allTime: metric(allTime), today: metric(today), month: metric(month), year: metric(year),
-      topServices: mostSoldProducts(monthInvoices),
+      topServices: mostSoldProducts([...monthInvoices, ...credited]),
       market: market.profile, secondaryLanguage: market.secondaryLanguage,
       ...cashMetrics,
     }
   }
   return buildSalesDashboard(
-    await getAllInvoices(),
+    salesWithCredits(await getAllInvoices(), await findInvoiceCredits(payload)),
     now,
     market.profile,
     market.secondaryLanguage,
@@ -217,10 +227,14 @@ export async function getSalesThroughDate(selectedDate = new Date()): Promise<Sa
   if (db) {
     const { nextDayStart } = getPeriodBounds(market.profile, selectedDate)
     const { rows: [row] } = await db.run(sql`
-      SELECT COUNT(*) AS count, COALESCE(SUM(total_minor), 0) AS total
-      FROM invoices WHERE issued_at < ${nextDayStart.toISOString()}
+      SELECT COALESCE(SUM(sale_count), 0) AS count, COALESCE(SUM(total), 0) AS total, COALESCE(SUM(credits), 0) AS credits
+      FROM (
+        SELECT 1 AS sale_count, total_minor AS total, 0 AS credits FROM invoices WHERE issued_at < ${nextDayStart.toISOString()}
+        UNION ALL
+        SELECT 0, -total_minor, total_minor FROM invoice_credit_notes WHERE issued_at < ${nextDayStart.toISOString()}
+      )
     `)
-    return salesMetric(Number(row.count), Number(row.total))
+    return salesMetric(Number(row.count), Number(row.total), Number(row.credits))
   }
-  return buildSalesThroughDate(await getAllInvoices(), selectedDate, market.profile)
+  return buildSalesThroughDate(salesWithCredits(await getAllInvoices(), await findInvoiceCredits(payload)), selectedDate, market.profile)
 }

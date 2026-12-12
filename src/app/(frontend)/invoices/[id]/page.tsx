@@ -5,6 +5,7 @@ import QRCode from 'qrcode'
 import { cache } from 'react'
 
 import { InvoiceBody } from '@/components/invoices/InvoiceBody'
+import { InvoiceCreditPanel } from '@/components/invoices/InvoiceCreditPanel'
 import { InvoiceCashCalculator } from '@/components/invoices/InvoiceCashCalculator'
 import { InvoiceNavigation } from '@/components/invoices/InvoiceNavigation'
 import { InvoicePaymentMethod } from '@/components/invoices/InvoicePaymentMethod'
@@ -14,6 +15,7 @@ import { StandardInvoiceTemplate } from '@/components/invoices/StandardInvoiceTe
 import { SalesInvoiceTemplate } from '@/components/invoices/SalesInvoiceTemplate'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
+import { creditEligible } from '@/lib/invoice-credit'
 import { getDictionary } from '@/lib/localization'
 import { readPosAccess, requirePosAccess } from '@/lib/require-pos-access'
 import { getDocumentMarket, marketLocale } from '@/lib/market'
@@ -22,6 +24,7 @@ import { summarizeInvoicePayment } from '@/lib/money-accounts'
 import { cn } from '@/lib/utils'
 import { getInvoiceSaleReceipt } from '@/services/cash-sale-review'
 import { getAdjacentInvoiceIds, getInvoice } from '@/services/invoices'
+import { getInvoiceCreditContext } from '@/services/invoice-credits'
 import { getInvoiceMoneyAccount } from '@/services/money'
 import { getCheckoutStockPurchase } from '@/services/stock'
 
@@ -44,12 +47,13 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
   const invoice = await getPageInvoice(id)
   if (!invoice) notFound()
 
-  const [{ dictionary, locale }, moneyAccount, saleReceipt, adjacent, stockPurchase] = await Promise.all([
+  const [{ dictionary, locale }, moneyAccount, saleReceipt, adjacent, stockPurchase, credit] = await Promise.all([
     getDictionary(),
     getInvoiceMoneyAccount(id),
     getInvoiceSaleReceipt(id),
     getAdjacentInvoiceIds(invoice, search),
     getCheckoutStockPurchase(id),
+    creditEligible(invoice) ? getInvoiceCreditContext(invoice) : null,
   ])
 
   const invoiceMarket = getDocumentMarket(invoice)
@@ -71,10 +75,13 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
     ) : (
       <StandardInvoiceTemplate invoice={invoice} qrDataURL={qrDataURL} />
     )
-  const { status: paymentStatus, paidMinor, remainingMinor } = summarizeInvoicePayment(
-    invoice, moneyAccount?.account, moneyAccount?.paidMinor, Boolean(saleReceipt),
-  )
-  const paymentStatusLabel = paymentStatus === 'partial'
+  const hasCredits = Boolean(credit && (credit.notes.length || credit.replaces))
+  const payment = summarizeInvoicePayment(invoice, moneyAccount?.account, moneyAccount?.paidMinor, Boolean(saleReceipt))
+  const paidMinor = hasCredits && credit ? credit.tender.paidMinor : payment.paidMinor
+  const remainingMinor = hasCredits && credit ? credit.tender.remainingMinor : payment.remainingMinor
+  const paymentStatus = hasCredits ? remainingMinor === 0 ? 'paid' : paidMinor > 0 ? 'partial' : 'unpaid' : payment.status
+  const fullCredit = Boolean(credit?.notes.length && credit.available.every(({ remaining }) => remaining.net <= 0 && remaining.vat <= 0))
+  const paymentStatusLabel = fullCredit ? dictionary.invoiceCredit.corrected : paymentStatus === 'partial'
     ? dictionary.paymentStatusPartial
     : paymentStatus === 'unpaid'
       ? dictionary.paymentStatusUnpaid
@@ -136,7 +143,7 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
               >
                 {dictionary.viewMoneyRecord}
               </Link>
-              {moneyAccount.derivedStatus === 'voided' && (
+              {!hasCredits && moneyAccount.derivedStatus === 'voided' && (
                 <>
                   <Badge variant="outline">{dictionary.voided}</Badge>
                   <Link href={`/money/owed-to-us?invoice=${invoice.id}`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
@@ -147,14 +154,15 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
             </div>
           </div>
         ) : (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{dictionary.invoiceOwedBalance}: {formatMoney(remainingMinor, invoiceMarket, marketLocale(invoiceMarket, locale))}</p><Link href={`/money/owed-to-us?invoice=${invoice.id}`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>{dictionary.trackAsOwed}</Link></div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-muted-foreground">{dictionary.invoiceOwedBalance}: {formatMoney(remainingMinor, invoiceMarket, marketLocale(invoiceMarket, locale))}</p>{!hasCredits && <Link href={`/money/owed-to-us?invoice=${invoice.id}`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>{dictionary.trackAsOwed}</Link>}</div>
         )}
-        {saleReceipt && (
+        {!hasCredits && saleReceipt && (
           <InvoicePaymentMethod key={saleReceipt.id} invoiceId={invoice.id} receipt={saleReceipt}
             dictionary={dictionary} market={invoiceMarket} locale={marketLocale(invoiceMarket, locale)} />
         )}
       </section>
-      {invoice.totalMinor > 0 && (
+      {credit && <InvoiceCreditPanel invoice={invoice} credit={credit} dictionary={dictionary} locale={marketLocale(invoiceMarket, locale)} />}
+      {invoice.totalMinor > 0 && !hasCredits && (
         <InvoiceCashCalculator key={invoice.id} totalMinor={invoice.totalMinor} market={invoiceMarket} dictionary={dictionary} locale={locale} />
       )}
       {customerInvoice}

@@ -62,7 +62,7 @@ export function MoneyRecordsTable({
             const purchase = typeof account.stockPurchase === 'string' ? undefined : account.stockPurchase
             const purchaseId = moneyRelationId(account.stockPurchase)
             const isExpanded = expanded === account.id
-            const canEditRecord = account.status === 'confirmed' && !purchaseId
+            const canEditRecord = account.status === 'confirmed' && !purchaseId && !view.credit
             return (
               <Fragment key={account.id}>
                 <TableRow>
@@ -81,8 +81,14 @@ export function MoneyRecordsTable({
                     {!purchaseId && account.reference && <span className="block text-xs text-muted-foreground">{account.reference}</span>}
                     {account.products?.map((row) => <span key={row.id} className="block text-xs text-muted-foreground">{row.productSnapshot.name} × {formatQuantity(row.quantityMilliunits, locale)}</span>)}
                   </TableCell>
-                  <TableCell className="text-right tabular-nums">{money(account.originalAmountMinor)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{money(paidMinor)}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {money(account.originalAmountMinor)}
+                    {Boolean(view.credit?.reductionMinor) && <p className="text-xs text-muted-foreground">{dictionary.invoiceCredit.title} · {money(view.credit!.reductionMinor)}</p>}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {money(paidMinor)}
+                    {Boolean(view.credit?.carriedMinor) && <p className="text-xs text-muted-foreground">{dictionary.invoiceCredit.carried} · {money(view.credit!.carriedMinor)}</p>}
+                  </TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{money(remainingMinor)}</TableCell>
                   <TableCell>
                     <Badge variant={derivedStatus === 'overdue' ? 'destructive' : derivedStatus === 'paid' ? 'secondary' : 'outline'}>{statusLabels[derivedStatus]}</Badge>
@@ -108,10 +114,10 @@ export function MoneyRecordsTable({
                   <TableRow>
                     <TableCell colSpan={8} className="bg-muted/25">
                       <MoneyPaymentHistory payments={payments} dictionary={dictionary} money={money} date={date}
-                        onEditAmount={direction === 'owedToUs' && account.status === 'confirmed'
+                        onEditAmount={!view.credit && direction === 'owedToUs' && account.status === 'confirmed'
                           ? (payment) => onEditPayment(payment, remainingMinor)
                           : undefined}
-                        onVoid={onVoidPayment} />
+                        onVoid={view.credit ? undefined : onVoidPayment} />
                     </TableCell>
                   </TableRow>
                 )}

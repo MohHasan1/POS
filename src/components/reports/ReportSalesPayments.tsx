@@ -31,6 +31,7 @@ export function ReportSalesPayments({ payments, dictionary, money, excludesVat, 
                   ...(added === undefined ? [] : [[copy.moneyAdded, added] as const]),
                   [copy.expensesPaid, totals.expensesMinor],
                   [copy.moneyPaidToPeople, totals.peopleMinor],
+                  ...(payments.total.refundsMinor ? [[copy.refundsPaid, totals.refundsMinor ?? 0] as const] : []),
                   [dictionary.totalPaid, totals.paidMinor],
                 ] as const).map(([label, amount]) => (
                   <div key={label} className="flex flex-wrap justify-between gap-x-2">

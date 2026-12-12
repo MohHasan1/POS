@@ -218,7 +218,7 @@ export function cashDrawerFigures(cash: CashReport, copy: CashLabels, allocation
   const evening = view.shift === 'evening' ? eveningCashTotals(cash, allocation) : null
   const change = evening?.evening ?? cashAfterSetAside(cashShiftChange(movements), setAside)
   const payments = [breakdown.expensesPaid, breakdown.payrollPaid, breakdown.moneyPaidToPeople,
-    breakdown.stockPurchasesPaid, breakdown.otherOut]
+    breakdown.stockPurchasesPaid, breakdown.refundsPaid, breakdown.otherOut]
   const paid = (account: keyof CashBalances) => payments.reduce((total, amount) => total - amount[account], 0)
   const starting = balances ? openingEditor.balances : null
   return {
@@ -321,7 +321,11 @@ export function cashSummaryFigures(cash: CashReport, summary: BusinessReportSumm
     salesAfterProductCosts,
   ]
   const invoiceSales = [
-    { label: dictionary.grossSales, value: summary.grossSalesMinor },
+    ...(summary.creditsMinor ? [
+      { label: dictionary.invoiceCredit.beforeCredits, value: summary.grossSalesMinor + summary.creditsMinor },
+      { label: dictionary.invoiceCredit.credits, value: -summary.creditsMinor },
+    ] : []),
+    { label: summary.creditsMinor ? dictionary.invoiceCredit.afterCredits : dictionary.grossSales, value: summary.grossSalesMinor },
     ...(withVat ? [{ label: dictionary.vat, value: summary.vatMinor }] : []),
     { label: dictionary.netSales, value: summary.netSalesMinor },
   ]
@@ -339,6 +343,7 @@ export function cashSummaryFigures(cash: CashReport, summary: BusinessReportSumm
       { label: copy.payrollPaid, value: paid.payrollMinor },
       { label: copy.moneyPaidToPeople, value: paid.peopleMinor },
       { label: copy.stockPurchasesPaid, value: paid.stockMinor },
+      ...(paid.refundsMinor ? [{ label: copy.refundsPaid, value: paid.refundsMinor }] : []),
       { label: dictionary.totalPaid, value: paid.totalMinor },
     ],
     salesAfterPayments: totalSalesReceived === null ? null : totalSalesReceived - paid.totalMinor,
@@ -376,6 +381,7 @@ export function cashBalanceRows(cash: CashReport, copy: CashLabels, allocation?:
     },
     ...(['otherIn', 'expensesPaid', 'payrollPaid', 'moneyPaidToPeople', 'stockPurchasesPaid', 'otherOut', 'transfers', 'adjustments'] as const)
       .map((kind) => ({ label: copy[kind], amounts: breakdown[kind], signed: true })),
+    ...(combinedAmount(breakdown.refundsPaid) ? [{ label: copy.refundsPaid, amounts: breakdown.refundsPaid, signed: true }] : []),
     ...(setAside ? [{ label: cashSetAsideFigure(setAside, copy).label, amounts: { cashMinor: -setAside, bankMinor: 0 }, signed: true }] : []),
     { label: copy[label], amounts: total, total: true },
   ]
@@ -403,6 +409,6 @@ export function cashMovementLabels(copy: CashLabels): Record<CashLedger['kind'],
   return {
     opening: copy.opening, sale: copy.cashSale, payment: copy.moneyPayment, expense: copy.paidExpense,
     payroll: copy.payrollPayout, income: copy.income, outflow: copy.outflow, transfer: copy.transfer,
-    reconcile: copy.reconcile, correction: copy.correction, ownerPickup: copy.ownerPickup,
+    reconcile: copy.reconcile, correction: copy.correction, ownerPickup: copy.ownerPickup, refund: copy.refundsPaid,
   }
 }

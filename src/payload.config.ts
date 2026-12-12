@@ -4,6 +4,7 @@ import path from 'path'
 import { buildConfig } from 'payload'
 import { fileURLToPath } from 'url'
 
+import { InvoiceCreditNotes, InvoiceRefunds } from './collections/InvoiceCredits'
 import { Invoices } from './collections/Invoices'
 import { CashClosings } from './collections/CashClosings'
 import { CashHandovers } from './collections/CashHandovers'
@@ -67,6 +68,8 @@ export default buildConfig({
     Employees,
     EmployeeCommissionRates,
     Invoices,
+    InvoiceCreditNotes,
+    InvoiceRefunds,
     EmployeeCommissionOverrides,
     EmployeePayrollEntries,
     ExpenseCategories,

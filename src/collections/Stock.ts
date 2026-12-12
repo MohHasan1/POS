@@ -55,7 +55,7 @@ export const StockMovements: CollectionConfig = {
     id,
     { name: 'product', type: 'relationship', relationTo: 'products', required: true, index: true },
     { name: 'sequence', type: 'number', required: true },
-    { name: 'kind', type: 'select', options: ['purchase', 'sale', 'count'], required: true },
+    { name: 'kind', type: 'select', options: ['purchase', 'sale', 'count', 'return'], required: true },
     { name: 'postedAt', type: 'date', required: true, index: true },
     { name: 'quantityPieces', type: 'number', required: true },
     { name: 'balancePieces', type: 'number', required: true },
@@ -68,6 +68,7 @@ export const StockMovements: CollectionConfig = {
     { name: 'personName', type: 'text' },
     { name: 'purchase', type: 'relationship', relationTo: 'stock-purchases', index: true },
     { name: 'invoice', type: 'relationship', relationTo: 'invoices', index: true },
+    { name: 'creditNote', type: 'relationship', relationTo: 'invoice-credit-notes', index: true },
     {
       name: 'allocations',
       type: 'array',

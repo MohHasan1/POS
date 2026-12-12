@@ -1,6 +1,10 @@
 import config from '@payload-config'
 import { getPayload, type Payload, type Where } from 'payload'
 
+import { proratedMinor, readCreditFunding } from '@/lib/invoice-credit'
+import { moneyRelationId } from '@/lib/money-accounts'
+import { getCreditTender } from './invoice-credit-tenders'
+import { ensureCreditPaymentEditable, findCreditsForInvoices } from './invoice-credit-balances'
 import { dateInputToISOString, todayDateInput, toMarketDateInput } from '@/lib/calendar'
 import { salePaymentCorrectionSchema, type CashAccount, type SalePaymentCorrectionInput } from '@/lib/cash'
 import { getDocumentMarket, type MarketProfile } from '@/lib/market'
@@ -44,6 +48,7 @@ export async function correctSalePaymentMethod(input: SalePaymentCorrectionInput
     if (receipt.id !== receiptId) throw new Error('This payment has changed. Refresh the invoice and try again.')
 
     const invoice = await req.payload.findByID({ collection: 'invoices', id: invoiceId, req, depth: 0 })
+    await ensureCreditPaymentEditable(invoiceId, req)
     await reconcileClosingAfterReceiptChange(req, getDocumentMarket(invoice), receipt.effectiveAt, () =>
       postInvoiceReceipt(req, invoice, account, receipt.effectiveAt, receipt.amountMinor))
   })
@@ -57,7 +62,7 @@ async function reviewableSales(payload: Payload, market: MarketProfile, now: Dat
     issuedAt: { less_than_equal: now.toISOString() },
     totalMinor: { greater_than: 0 },
     or: [
-      { issuedAt: { greater_than_equal: currentDay }, cashAccount: { exists: false } },
+      { ...(!ids && { issuedAt: { greater_than_equal: currentDay } }), cashAccount: { exists: false }, entrySource: { not_equals: 'paperBackfill' } },
       { cashAccount: { equals: 'bank' }, bankPending: { equals: true } },
     ],
   }
@@ -68,9 +73,10 @@ async function reviewableSales(payload: Payload, market: MarketProfile, now: Dat
     where,
   })
   const excluded = new Set<string>()
+  const credits = new Map<string, { collection: number; latest?: string }>()
   for (let offset = 0; offset < docs.length; offset += 150) {
     const invoiceIds = docs.slice(offset, offset + 150).map(({ id }) => id)
-    const [{ docs: due }, { docs: received }] = await Promise.all([
+    const [{ docs: due }, { docs: received }, notes] = await Promise.all([
       payload.find({
         collection: 'money-accounts', req, depth: 0, pagination: false, select: { invoice: true },
         where: { invoice: { in: invoiceIds }, status: { equals: 'confirmed' } },
@@ -79,11 +85,31 @@ async function reviewableSales(payload: Payload, market: MarketProfile, now: Dat
         collection: 'cash-ledger', req, depth: 0, pagination: false, select: { activeSource: true },
         where: { activeSource: { in: invoiceIds.map(sourceFor) } },
       }),
+      findCreditsForInvoices(payload, invoiceIds, req),
     ])
+    for (const note of notes) {
+      const originalId = moneyRelationId(note.invoice)!
+      const state = credits.get(originalId) ?? { collection: 0 }
+      state.collection += note.collectionMinor
+      state.latest = note.issuedAt
+      credits.set(originalId, state)
+      const replacementId = moneyRelationId(note.replacement)
+      if (replacementId) {
+        const replacement = credits.get(replacementId) ?? { collection: 0 }
+        replacement.collection += note.carriedMinor + readCreditFunding(note).replacementExcludedVatMinor
+        replacement.latest = note.issuedAt
+        credits.set(replacementId, replacement)
+      }
+    }
     for (const row of due) if (typeof row.invoice === 'string') excluded.add(row.invoice)
     for (const row of received) if (row.activeSource) excluded.add(row.activeSource.slice('sale:'.length))
   }
-  return docs.filter(({ id }) => !excluded.has(id))
+  return docs.flatMap((invoice) => {
+    const credit = credits.get(invoice.id)
+    const totalMinor = invoice.totalMinor - (credit?.collection ?? 0)
+    if (excluded.has(invoice.id) || totalMinor <= 0 || (credit && !invoice.bankPending)) return []
+    return [{ ...invoice, totalMinor, earliestReceiptAt: credit?.latest ?? invoice.issuedAt }]
+  })
 }
 
 export async function getCashSaleReview(market: MarketProfile) {
@@ -108,7 +134,8 @@ export async function classifyCashSales(invoiceIds: string[], account: CashAccou
         throw new Error('A selected sale has changed. Refresh the list and try again.')
       }
       const invoice = await req.payload.findByID({ collection: 'invoices', id, req, depth: 0 })
-      await postInvoiceReceipt(req, invoice, account, invoice.issuedAt)
+      await reconcileClosingAfterReceiptChange(req, market, invoice.issuedAt, () =>
+        postInvoiceReceipt(req, invoice, account, invoice.issuedAt))
     }
   })
 }
@@ -123,11 +150,16 @@ export async function confirmBankReceipt(invoiceId: string, date: string, amount
       if (posting?.bankMinor === amountMinor && toMarketDateInput(posting.effectiveAt, market) === date) return
       throw new Error('This sale is no longer waiting for a bank receipt.')
     }
-    if (date < toMarketDateInput(row.issuedAt, market) || date > todayDateInput(market, now) ||
+    if (date < toMarketDateInput(row.earliestReceiptAt, market) || date > todayDateInput(market, now) ||
         !Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > row.totalMinor) {
       throw new Error('Enter a receipt date on or after the sale and an amount up to the sale total.')
     }
     const invoice = await req.payload.findByID({ collection: 'invoices', id: invoiceId, depth: 0, req })
-    await postInvoiceReceipt(req, invoice, 'bank', cashPaymentTime(dateInputToISOString(date, market), market, now), amountMinor)
+    const notes = await findCreditsForInvoices(req.payload, [invoiceId], req)
+    const tender = notes.length ? await getCreditTender(invoice, notes, req) : null
+    const tax = tender ? proratedMinor(tender.vat, tender.paidAvailable + amountMinor, tender.collectible) -
+      proratedMinor(tender.vat, tender.paidAvailable, tender.collectible) : undefined
+    const paymentAt = cashPaymentTime(dateInputToISOString(date, market), market, now)
+    await postInvoiceReceipt(req, invoice, 'bank', paymentAt < row.earliestReceiptAt ? row.earliestReceiptAt : paymentAt, amountMinor, tax)
   })
 }

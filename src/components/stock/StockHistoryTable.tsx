@@ -32,6 +32,9 @@ export function StockHistoryTable({ dictionary, market, rows, showProduct }: {
             </TableCell>}
             <TableCell>
               <p className="font-medium">{copy[row.kind]}</p>
+              {row.creditNote && <Link className="mr-2 text-xs text-primary hover:underline" href={`/credit-notes/${typeof row.creditNote === 'string' ? row.creditNote : row.creditNote.id}`}>
+                {typeof row.creditNote === 'string' ? dictionary.invoiceCredit.title : row.creditNote.number}
+              </Link>}
               {row.invoice && <Link className="text-xs text-primary hover:underline" href={`/invoices/${typeof row.invoice === 'string' ? row.invoice : row.invoice.id}`}>
                 {typeof row.invoice === 'string' ? dictionary.invoices : row.invoice.invoiceNumber}
               </Link>}

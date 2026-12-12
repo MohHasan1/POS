@@ -53,7 +53,7 @@ import { findScan, stockSalePiecesByProduct, stockShortages, stockUnits, type Ch
 import { stockUnitLabel, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import type { MoneyPerson } from '@/payload-types'
 
-import { updateCartItemPricing, type CartItem } from './checkout-cart'
+import { updateCartItemPricing, type CartItem, type ReplacementDraft } from './checkout-cart'
 import { CheckoutCustomProductDialog } from './CheckoutCustomProductDialog'
 import { CheckoutLineTotals } from './CheckoutLineTotals'
 import { CheckoutProductList } from './CheckoutProductList'
@@ -85,6 +85,7 @@ export function CheckoutClient({
   market,
   people = [],
   products,
+  replacement,
   saleMode = 'checkout',
   secondaryLanguage,
   settingsReady,
@@ -102,6 +103,7 @@ export function CheckoutClient({
   market: MarketProfile
   people?: MoneyPerson[]
   products: ProductSummary[]
+  replacement?: ReplacementDraft
   saleMode?: 'checkout' | 'historical'
   secondaryLanguage: SecondaryLanguage
   settingsReady: boolean
@@ -112,13 +114,13 @@ export function CheckoutClient({
   const [search, setSearch] = useState('')
   const [scanError, setScanError] = useState(false)
   const [deductHistoricalStock, setDeductHistoricalStock] = useState(false)
-  const [cart, setCart] = useState<CartItem[]>([])
+  const [cart, setCart] = useState<CartItem[]>(replacement?.cart ?? [])
   const [purchaseDraft, setPurchaseDraft] = useState<CheckoutPurchaseInput | null>(null)
   const [invoiceType, setInvoiceType] = useState<'sales' | 'simplified' | 'standard'>(
-    market.taxMode === 'none' ? 'sales' : 'simplified',
+    replacement?.invoiceType ?? (market.taxMode === 'none' ? 'sales' : 'simplified'),
   )
-  const [buyer, setBuyer] = useState<BuyerInput>({ address: DEFAULT_INVOICE_ADDRESS })
-  const [employeeId, setEmployeeId] = useState<string | null>(defaultEmployeeId || null)
+  const [buyer, setBuyer] = useState<BuyerInput>(replacement?.buyer ?? { address: DEFAULT_INVOICE_ADDRESS })
+  const [employeeId, setEmployeeId] = useState<string | null>(replacement ? employees.find(({ id }) => id === replacement.employeeId)?.id ?? null : defaultEmployeeId || null)
   const [externalReference, setExternalReference] = useState('')
   const [saleDate, setSaleDate] = useState(defaultSaleDate || '')
   const [priceInputs, setPriceInputs] = useState<Record<string, string>>({})
@@ -144,7 +146,12 @@ export function CheckoutClient({
   const cartItemElements = useRef(new Map<string, HTMLDivElement>())
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())
   const saleToday = todayDateInput(market)
-  const [settlement, setSettlement] = useState(() => createSaleSettlementDraft(defaultSaleDate || saleToday))
+  const [settlement, setSettlement] = useState(() => ({
+    ...createSaleSettlementDraft(defaultSaleDate || saleToday),
+    personId: people.find(({ id }) => id === replacement?.personId)?.id ?? '',
+  }))
+  const [replacementReason, setReplacementReason] = useState(dictionary.invoiceCredit.replaceReason)
+  const [refundNow, setRefundNow] = useState(false)
   const [pending, startTransition] = useTransition()
 
   const query = search.trim().toLocaleLowerCase()
@@ -155,7 +162,7 @@ export function CheckoutClient({
       .some((value) => value!.toLocaleLowerCase().includes(query)),
   )
   const historical = saleMode === 'historical'
-  const purchase = historical ? null : purchaseDraft
+  const purchase = historical || replacement ? null : purchaseDraft
   const unadjustedLines = cart.map((item) => calculateLine(item, item.lineSubtotalMinor))
   const originalSubtotalMinor = unadjustedLines.reduce((sum, item) => sum + item.netMinor, 0)
   const canAdjustTotal = originalSubtotalMinor > 0
@@ -171,13 +178,23 @@ export function CheckoutClient({
     !products.some((product) => product.id === productId && product.active && product.trackStock &&
       stockUnits(product).some(({ key, buy }) => key === unitKey && buy)))
   const totals = calculateInvoiceTotals(calculated)
-  const showPaymentAccount = !historical && !settlement.enabled && totals.totalMinor > 0
+  const replacementCollection = totals.totalMinor - (replacement?.vatExcluded ? totals.vatMinor : 0)
+  const carried = Math.min(replacement?.paidMinor ?? 0, replacementCollection)
+  const remainder = replacementCollection - carried
+  const excess = (replacement?.paidMinor ?? 0) - carried
+  const settlementTotals = replacement ? { totalMinor: remainder, vatMinor: 0 } : totals
+  const showPaymentAccount = !historical && (replacement
+    ? (remainder > 0 && !settlement.enabled) || (excess > 0 && refundNow)
+    : !settlement.enabled && totals.totalMinor > 0)
   const cartQuantityMilliunits = cart.reduce((total, item) => total + item.quantityMilliunits * (item.piecesPerUnit ?? 1), 0)
   const cartQuantity = new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en-US', {
     maximumFractionDigits: 3,
   }).format(cartQuantityMilliunits / 1000)
   const uniqueProductCount = new Set(cart.map((item) => item.productId ?? item.key)).size
-  const shortages = deductFromStock ? stockShortages(stockPreview.products, cart) : []
+  const availableStock = replacement ? stockPreview.products.map((product) => ({
+    ...product, stockOnHand: (product.stockOnHand ?? 0) + (replacement.restoredPieces[product.id] ?? 0),
+  })) : stockPreview.products
+  const shortages = deductFromStock ? stockShortages(availableStock, cart) : []
   const moneyLocale = marketLocale(market, locale)
   const historicalDateLabel =
     historical && saleDate
@@ -353,7 +370,7 @@ export function CheckoutClient({
 
   function finalize() {
     if (invalidAdjustedTotal || invalidPurchase) return
-    const parsedSettlement = saleSettlementInput(settlement, totals, market, dictionary)
+    const parsedSettlement = saleSettlementInput(replacement && !remainder ? { ...settlement, enabled: false } : settlement, settlementTotals, market, dictionary)
     if (parsedSettlement.error) {
       setError(parsedSettlement.error)
       return
@@ -390,7 +407,7 @@ export function CheckoutClient({
             adjustedSubtotalMinor: adjustedSubtotalMinor ?? undefined,
             customerPersonId: settlement.personId || undefined,
             cashAccount: !parsedSettlement.settlement ? cashAccount : undefined,
-            bankPending: !parsedSettlement.settlement && cashAccount === 'bank' && bankPending,
+            bankPending: (!replacement || remainder > 0) && !parsedSettlement.settlement && cashAccount === 'bank' && bankPending,
             employeeId,
             idempotencyKey,
             invoiceType,
@@ -398,6 +415,11 @@ export function CheckoutClient({
             items,
             settlement: parsedSettlement.settlement,
             purchase: purchase ?? undefined,
+            correction: replacement ? {
+              invoiceId: replacement.invoiceId, kind: 'replace', requestId: idempotencyKey, reason: replacementReason,
+              expectedCreditMinor: replacement.creditMinor, expectedPaidMinor: replacement.paidMinor,
+              refundAccount: refundNow && excess > 0 ? cashAccount : undefined,
+            } : undefined,
           })
       if (!result.ok || !result.data) {
         setError(result.ok ? 'Unable to open the saved invoice.' : result.error)
@@ -422,6 +444,13 @@ export function CheckoutClient({
 
   return (
     <>
+      {replacement && <div className="rounded-lg bg-muted px-4 py-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <strong>{dictionary.invoiceCredit.replacement} · {replacement.invoiceNumber}</strong>
+          <Link href={`/invoices/${replacement.invoiceId}`} className="underline underline-offset-4">{dictionary.cancel}</Link>
+        </div>
+        {replacement.missingItems && <p className="mt-1 text-muted-foreground">{dictionary.invoiceCredit.missingItems}</p>}
+      </div>}
       <div className="grid items-start gap-4 lg:h-[calc(100dvh-10rem)] lg:min-h-[32rem] lg:grid-cols-[minmax(0,1fr)_420px]">
       <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border bg-card lg:h-full">
         <div className="border-b p-3">
@@ -795,7 +824,7 @@ export function CheckoutClient({
             value={employeeId}
           />
 
-          {!historical && <CheckoutPurchaseDialog cart={cart} products={products} requestedPieces={requestedStock}
+          {!historical && !replacement && <CheckoutPurchaseDialog cart={cart} products={products} requestedPieces={requestedStock}
             dictionary={dictionary} market={market} locale={moneyLocale} people={people} today={saleToday}
             purchase={purchase} disabled={!settingsReady || pending} onChange={(draft) => { setPurchaseDraft(draft); setError('') }} />}
           {invalidPurchase && <p role="alert" className="text-sm text-destructive">{dictionary.stock.purchaseNoLongerMatches}</p>}
@@ -858,12 +887,11 @@ export function CheckoutClient({
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
-              {historical
-                ? dictionary.confirmHistoricalSaleTitle
-                : dictionary.confirmCheckoutSaleTitle}
+              {replacement ? dictionary.invoiceCredit.confirmReplacement
+                : historical ? dictionary.confirmHistoricalSaleTitle : dictionary.confirmCheckoutSaleTitle}
             </DialogTitle>
             <DialogDescription>
-              {(historical
+              {(replacement ? dictionary.invoiceCredit.carryHelp : historical
                 ? dictionary.confirmHistoricalSaleDescription.replace(
                     '{date}',
                     historicalDateLabel,
@@ -876,9 +904,19 @@ export function CheckoutClient({
           {canAdjustTotal && <CheckoutTotalAdjustment dictionary={dictionary} market={market} locale={moneyLocale}
             originalMinor={originalSubtotalMinor} adjustedMinor={adjustedSubtotalMinor} totals={totals} value={adjustedSubtotal}
             disabled={pending} onChange={setAdjustedSubtotal} />}
+          {replacement && <div className="space-y-2 rounded-lg bg-muted/60 p-3 text-sm">
+            <p>{dictionary.invoiceCredit.carried} · <strong>{formatMoney(carried, market, moneyLocale)}</strong></p>
+            <p>{dictionary.invoiceCredit.additional} · <strong>{formatMoney(remainder, market, moneyLocale)}</strong></p>
+            {excess > 0 && <Label className="flex items-center gap-2">
+              <Checkbox checked={refundNow} onCheckedChange={(checked) => setRefundNow(checked === true)} />
+              {dictionary.invoiceCredit.now} · {formatMoney(excess, market, moneyLocale)}
+            </Label>}
+            <Label htmlFor="replacement-reason">{dictionary.invoiceCredit.reason}</Label>
+            <Textarea id="replacement-reason" dir="rtl" maxLength={500} value={replacementReason} onChange={(event) => setReplacementReason(event.target.value)} />
+          </div>}
           {showPaymentAccount && (
             <CashAccountSelector dictionary={dictionary} value={cashAccount} onChange={setCashAccount}
-              bankPending={bankPending} onBankPending={setBankPending} />
+              bankPending={bankPending} onBankPending={replacement && !remainder ? undefined : setBankPending} />
           )}
           {historical && cart.some(({ stockUnitKey }) => stockUnitKey) && (
             <Label className="flex items-start gap-2">
@@ -887,7 +925,7 @@ export function CheckoutClient({
             </Label>
           )}
           <StockSaleWarning dictionary={dictionary} products={shortages} />
-          <SaleSettlementPanel
+          {(!replacement || remainder > 0) && <SaleSettlementPanel
             cashAndBankOnly={!historical}
             dictionary={dictionary}
             idPrefix="checkout-settlement"
@@ -896,10 +934,10 @@ export function CheckoutClient({
             people={people}
             showOptionalPerson
             today={saleToday}
-            totals={totals}
+            totals={settlementTotals}
             value={settlement}
             onChange={setSettlement}
-          />
+          />}
           {error && (
             <p className="text-sm text-destructive" role="alert">
               {error}
@@ -921,7 +959,7 @@ export function CheckoutClient({
                   : dictionary.finalizing
                 : historical
                   ? dictionary.recordPastSale
-                  : dictionary.finalizeSale}
+                  : replacement ? dictionary.invoiceCredit.confirmReplacement : dictionary.finalizeSale}
             </Button>
           </DialogFooter>
         </DialogContent>

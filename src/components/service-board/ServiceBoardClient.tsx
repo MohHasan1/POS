@@ -136,7 +136,7 @@ function ServiceCard({
             variant={card.paymentStatus === 'unpaid' ? 'destructive' : 'secondary'}
             className={card.paymentStatus === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : card.paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}
           >
-            {paymentStatusLabel(card.paymentStatus, dictionary)}
+            {card.creditNoteId ? dictionary.invoiceCredit.title : paymentStatusLabel(card.paymentStatus, dictionary)}
           </Badge>
         </div>
       </div>
@@ -178,13 +178,13 @@ function ServiceCard({
       </dl>
       {card.note && <p className="line-clamp-2 text-xs text-muted-foreground">{card.note}</p>}
       <Link
-        href={`/invoices/${card.invoiceId}`}
+        href={card.creditNoteId ? `/credit-notes/${card.creditNoteId}` : `/invoices/${card.invoiceId}`}
         className={cn(
           buttonVariants({ size: 'sm', variant: 'outline' }),
           'w-full border-0 bg-zinc-800 text-zinc-50 hover:bg-zinc-700 hover:text-white dark:bg-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-600 dark:hover:text-white',
         )}
       >
-        {card.entrySource === 'paperBackfill'
+        {card.creditNoteId ? dictionary.invoiceCredit.title : card.entrySource === 'paperBackfill'
           ? dictionary.viewHistoricalRecord
           : dictionary.viewPrintInvoice}
       </Link>
@@ -526,7 +526,7 @@ export function ServiceBoardClient({
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {[
             [
-              dictionary.allSalesForDay,
+              view.summary.creditsMinor ? dictionary.invoiceCredit.afterCredits : dictionary.allSalesForDay,
               formatMoney(view.summary.allSalesTodayMinor, view.market, dateLocale),
             ],
             [
@@ -570,7 +570,12 @@ export function ServiceBoardClient({
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2">
+        {view.summary.creditsMinor ? <p className="text-xs text-muted-foreground">
+          {dictionary.invoiceCredit.beforeCredits} · {formatMoney(view.summary.allSalesTodayMinor + view.summary.creditsMinor, view.market, dateLocale)}
+          {' · '}{dictionary.invoiceCredit.credits} · {formatMoney(view.summary.creditsMinor, view.market, dateLocale)}
+        </p> : null}
+
+        <div className={cn('grid gap-3', view.summary.refundsPaidMinor ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
           {[
             [
               dictionary.invoiceMoneyToReceive,
@@ -580,6 +585,8 @@ export function ServiceBoardClient({
               dictionary.moneyReceivedForDay,
               formatMoney(view.summary.moneyReceivedMinor, view.market, dateLocale),
             ],
+            ...(view.summary.refundsPaidMinor ? [[dictionary.cashSummary.refundsPaid,
+              formatMoney(view.summary.refundsPaidMinor, view.market, dateLocale)]] : []),
           ].map(([label, value]) => (
             <div
               key={label}

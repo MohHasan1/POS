@@ -1,4 +1,6 @@
 import type { Metadata } from 'next'
+import { notFound } from 'next/navigation'
+import { getReplacementDraft } from '@/services/replacement-draft'
 
 import { CheckoutClient } from '@/components/checkout/CheckoutClient'
 import { getDictionary } from '@/lib/localization'
@@ -13,8 +15,9 @@ import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
 
 export const metadata: Metadata = { title: 'Checkout' }
 
-export default async function CheckoutPage() {
-  await requirePosAccess('/checkout')
+export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ replace?: string }> }) {
+  const params = await searchParams
+  await requirePosAccess('/checkout', params)
   const [{ dictionary, locale }, employees, people, products, settings, stockUnitDefinitions] = await Promise.all([
     getDictionary(),
     getEmployees(),
@@ -23,10 +26,12 @@ export default async function CheckoutPage() {
     getShopSettings(),
     getStockUnitDefinitions(),
   ])
-  const [stockCosts, buyingEstimates] = await Promise.all([
+  const [stockCosts, buyingEstimates, replacement] = await Promise.all([
     getCheckoutStockCosts(products),
     getProductBuyingEstimates(products),
+    params.replace ? getReplacementDraft(params.replace, products) : undefined,
   ])
+  if (params.replace && !replacement) notFound()
   const market = marketContextFromSettings(settings)
   const configuredDefaultEmployeeId = employeeRelationshipId(settings.defaultEmployee)
   const defaultEmployeeId = employees.some(({ id }) => id === configuredDefaultEmployeeId)
@@ -40,6 +45,8 @@ export default async function CheckoutPage() {
         <p className="mt-1 text-sm text-muted-foreground">{dictionary.checkoutDescription}</p>
       </header>
       <CheckoutClient
+        key={replacement?.invoiceId ?? 'checkout'}
+        replacement={replacement ?? undefined}
         autoTranslateProducts={market.autoTranslateProducts}
         buyingEstimates={buyingEstimates}
         defaultEmployeeId={defaultEmployeeId}

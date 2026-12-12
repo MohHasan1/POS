@@ -1,9 +1,14 @@
 import type { CollectionAfterChangeHook, Payload, PayloadRequest } from 'payload'
 
+import { proratedMinor } from '@/lib/invoice-credit'
+import { moneyRelationId } from '@/lib/money-accounts'
 import { toMarketDateInput } from '@/lib/calendar'
 import { cashAccountForPayment, cashDeltas, type CashAccount } from '@/lib/cash'
 import { getDocumentMarket, type MarketProfile } from '@/lib/market'
 import type { CashLedger, EmployeePayrollEntry, Expense, Invoice, MoneyAccount, MoneyPayment, StockPurchase } from '@/payload-types'
+
+import { findCreditsForInvoices } from './invoice-credit-balances'
+import { getCreditTender } from './invoice-credit-tenders'
 
 export type CashRequest = Pick<PayloadRequest, 'payload' | 'transactionID'>
 
@@ -24,7 +29,7 @@ export function cashPaymentTime(
 }
 
 type Posting =
-  Pick<CashLedger, 'effectiveAt' | 'kind' | 'note' | 'countryCode' | 'currencyCode' | 'cashMinor' | 'bankMinor'>
+  Pick<CashLedger, 'effectiveAt' | 'kind' | 'note' | 'countryCode' | 'currencyCode' | 'cashMinor' | 'bankMinor' | 'cashVatMinor' | 'bankVatMinor'>
 
 async function getActiveCashPosting(req: CashRequest, source: string) {
   const { docs } = await req.payload.find({
@@ -43,7 +48,8 @@ async function replaceCashPosting(req: CashRequest, source: string, previous: Ca
   if (!previous && !next) return
   if (
     previous && next && previous.effectiveAt === next.effectiveAt &&
-    previous.cashMinor === next.cashMinor && previous.bankMinor === next.bankMinor
+    previous.cashMinor === next.cashMinor && previous.bankMinor === next.bankMinor &&
+    previous.cashVatMinor === next.cashVatMinor && previous.bankVatMinor === next.bankVatMinor
   ) return
 
   requireTransaction(req)
@@ -57,6 +63,8 @@ async function replaceCashPosting(req: CashRequest, source: string, previous: Ca
         cashMinor: -previous.cashMinor,
         bankMinor: -previous.bankMinor,
         kind: 'correction',
+        cashVatMinor: previous.cashVatMinor == null ? undefined : -previous.cashVatMinor,
+        bankVatMinor: previous.bankVatMinor == null ? undefined : -previous.bankVatMinor,
         note: previous.note,
         effectiveAt: previous.effectiveAt,
         countryCode: previous.countryCode,
@@ -79,6 +87,7 @@ type AutomaticPosting = {
   market: MarketProfile
   note: string
   exactTime?: boolean
+  vatMinor?: number
 }
 
 async function syncCashPosting(
@@ -94,6 +103,7 @@ async function syncCashPosting(
     : cashPaymentTime(input.date, market, new Date(), current?.effectiveAt)
   const next = account && input.amount ? {
     ...cashDeltas(account, input.amount),
+    ...(input.vatMinor != null && { cashVatMinor: account === 'cash' ? input.vatMinor : 0, bankVatMinor: account === 'bank' ? input.vatMinor : 0 }),
     kind: kind === 'stockPurchase' ? 'outflow' as const : kind,
     note: input.note.slice(0, 500),
     effectiveAt,
@@ -104,10 +114,10 @@ async function syncCashPosting(
 }
 
 export function postInvoiceReceipt(
-  req: CashRequest, invoice: Invoice, account: CashAccount, effectiveAt: string, amount = invoice.totalMinor,
+  req: CashRequest, invoice: Invoice, account: CashAccount, effectiveAt: string, amount = invoice.totalMinor, vatMinor?: number,
 ) {
   return syncCashPosting(req, 'sale', invoice.id, {
-    account, amount, date: effectiveAt, exactTime: true,
+    account, amount, date: effectiveAt, exactTime: true, vatMinor,
     market: getDocumentMarket(invoice), note: invoice.invoiceNumber,
   })
 }
@@ -156,14 +166,31 @@ export const syncCashInvoiceTracking: CollectionAfterChangeHook<MoneyAccount> = 
   return doc
 }
 
-export const postCashPayment: CollectionAfterChangeHook<MoneyPayment> = async ({ doc, req }) => {
+export const postCashPayment: CollectionAfterChangeHook<MoneyPayment> = async ({ doc, req, context }) => {
   if (doc.status === 'voided') {
     const expense = await req.payload.count({
       collection: 'expenses', req, where: { cashPayment: { equals: doc.id } },
     })
     if (expense.totalDocs) throw new Error('Unlink this payment from its expense before voiding it.')
   }
+
+  let vatMinor = typeof context.invoiceReceiptVatMinor === 'number' ? context.invoiceReceiptVatMinor : undefined
+  if (vatMinor === undefined && doc.status === 'confirmed' && doc.direction === 'owedToUs' && cashAccountForPayment(doc.paymentMethod)) {
+    const accountId = moneyRelationId(doc.account)
+    const account = accountId && await req.payload.findByID({ collection: 'money-accounts', req, depth: 0, id: accountId })
+    const invoiceId = account ? moneyRelationId(account.invoice) : undefined
+    if (invoiceId) {
+      const notes = await findCreditsForInvoices(req.payload, [invoiceId], req)
+      if (notes.length) {
+        const invoice = await req.payload.findByID({ collection: 'invoices', id: invoiceId, depth: 0, req })
+        const tender = await getCreditTender(invoice, notes, req)
+        vatMinor = proratedMinor(tender.vat, tender.paidAvailable, tender.collectible) -
+          proratedMinor(tender.vat, tender.paidAvailable - doc.amountMinor, tender.collectible)
+      }
+    }
+  }
   await syncCashPosting(req, 'payment', doc.id, {
+    vatMinor,
     account: doc.status === 'confirmed' ? cashAccountForPayment(doc.paymentMethod) : undefined,
     amount: doc.direction === 'owedToUs' ? doc.amountMinor : -doc.amountMinor,
     date: doc.paymentDate, market: getDocumentMarket(doc), note: doc.personSnapshot.name,

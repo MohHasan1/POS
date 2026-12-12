@@ -23,6 +23,7 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
       receivedLabel: withVat ? dictionary.reportSalesReceivedExcludingVat : copy.salesReceived,
       received: receipts.cashMinor + receipts.bankMinor,
       paid: payments.totalMinor,
+      refund: payments.refunds && payments.refunds.cashMinor + payments.refunds.bankMinor,
       expenses: payments.totalMinor === payments.expensesMinor ? undefined : payments.expensesMinor,
     },
     {
@@ -30,12 +31,14 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
       receivedLabel: withVat ? copy.netCashReceived : copy.cashReceived,
       received: receipts.cashMinor,
       paid: payments.byAccount.cashMinor,
+      refund: payments.refunds?.cashMinor,
     },
     {
       title: dictionary.payrollBank,
       receivedLabel: withVat ? copy.netBankReceived : copy.bankReceived,
       received: receipts.bankMinor,
       paid: payments.byAccount.bankMinor,
+      refund: payments.refunds?.bankMinor,
     },
   ]
 
@@ -43,7 +46,7 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
     <section aria-labelledby="today-receipts-heading" className="space-y-2">
       <h3 id="today-receipts-heading" className="text-sm font-medium">{dictionary.todaySalesReceipts}</h3>
       <div className="grid gap-3 md:grid-cols-3">
-        {groups.map(({ title, receivedLabel, received, paid, expenses }) => (
+        {groups.map(({ title, receivedLabel, received, paid, expenses, refund }) => (
           <Card key={title}>
             <CardHeader><CardTitle>{title}</CardTitle></CardHeader>
             <CardContent>
@@ -56,6 +59,12 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
                   <dt className="text-muted-foreground">{copy.outflow}</dt>
                   <dd className="shrink-0 tabular-nums">{amount(paid)}</dd>
                 </div>
+                {refund !== undefined && (
+                  <div className="flex justify-between gap-2 text-xs text-muted-foreground">
+                    <dt>{copy.refundsPaid}</dt>
+                    <dd className="shrink-0 tabular-nums">{amount(refund)}</dd>
+                  </div>
+                )}
                 {expenses !== undefined && (
                   <div className="flex justify-between gap-2 text-xs text-muted-foreground">
                     <dt>{copy.expensesPaid}</dt>

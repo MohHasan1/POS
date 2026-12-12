@@ -13,7 +13,7 @@ export function MoneyPaymentHistory({ payments, dictionary, date, money, onEditA
   date: (value: string) => string
   money: (amount: number) => string
   onEditAmount?: (payment: MoneyPayment) => void
-  onVoid: (payment: MoneyPayment) => void
+  onVoid?: (payment: MoneyPayment) => void
 }) {
   return (
     <div className="space-y-2">
@@ -34,7 +34,7 @@ export function MoneyPaymentHistory({ payments, dictionary, date, money, onEditA
             )}
             <span className="flex-1" />
             {confirmed && onEditAmount && <Button size="sm" variant="outline" onClick={() => onEditAmount(payment)}>{dictionary.editPaymentAmount}</Button>}
-            {confirmed && <Button size="sm" variant="destructive" onClick={() => onVoid(payment)}>{dictionary.void}</Button>}
+            {confirmed && onVoid && <Button size="sm" variant="destructive" onClick={() => onVoid(payment)}>{dictionary.void}</Button>}
           </div>
         )
       })}

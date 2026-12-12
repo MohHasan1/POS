@@ -1,7 +1,7 @@
 import { marketDateKey } from './calendar'
 import { DEFAULT_MARKET, type MarketProfile } from './market'
 
-export type InvoiceSeries = 'INV' | 'PAST'
+export type InvoiceSeries = 'INV' | 'PAST' | 'CN'
 
 export function invoiceNumberPrefix(date: Date, profile: MarketProfile, series: InvoiceSeries = 'INV') {
   return `${series}-${marketDateKey(date, profile)}-`

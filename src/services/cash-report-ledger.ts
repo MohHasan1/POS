@@ -97,6 +97,25 @@ export async function cashLedgerExcludingSalesVat(
     const invoiceId = receiptInvoiceId(row.source, payments)
     const invoice = invoiceId ? invoices.get(invoiceId) : undefined
     const payment = row.source ? payments.get(row.source) : undefined
+    const explicitVat = entries.some((entry) => entry.cashVatMinor != null || entry.bankVatMinor != null)
+    if (explicitVat) {
+      for (const entry of entries) {
+        const adjusted = { ...entry }
+        for (const account of accounts) {
+          const vat = (account === 'cashMinor' ? entry.cashVatMinor : entry.bankVatMinor) ?? 0
+          adjusted[account] -= vat
+          if (opening) {
+            current[account] += adjusted[account]
+            reserve[account] = Math.max(0, reserve[account] + vat)
+          }
+        }
+        result.set(entry.id, adjusted)
+      }
+      if (invoiceId && invoice) {
+        paidByInvoice.set(invoiceId, (paidByInvoice.get(invoiceId) ?? 0) + amounts.cashMinor + amounts.bankMinor)
+      }
+      continue
+    }
     const alreadyExcludesVat = invoice && payment?.kind === 'salesReceived' &&
       payment.collectionAmountMinor === invoiceCollectionAmount(invoice, true)
     if (alreadyExcludesVat) {
@@ -156,7 +175,7 @@ export function addBalances(target: CashBalances, amounts: CashBalances) {
   target.bankMinor += amounts.bankMinor
 }
 
-type ActivityKind = 'salesReceived' | 'expensesPaid' | 'payrollPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' | 'otherIn' | 'otherOut' | 'ownerPickup' | 'transfers' | 'adjustments'
+type ActivityKind = 'salesReceived' | 'expensesPaid' | 'payrollPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' | 'otherIn' | 'otherOut' | 'ownerPickup' | 'transfers' | 'adjustments' | 'refundsPaid'
 type PeriodCash = { history: CashLedger[]; net: CashBalances; moneyIn: CashBalances; moneyOut: CashBalances; moneyAdded: CashBalances }
 
 export function summarizeCashActivity(rows: CashLedger[], paymentSources = new Map<string, PaymentSource>()) {
@@ -168,7 +187,7 @@ export function summarizeCashActivity(rows: CashLedger[], paymentSources = new M
   const breakdown: Record<ActivityKind, CashBalances> = {
     salesReceived: { cashMinor: 0, bankMinor: 0 }, expensesPaid: { cashMinor: 0, bankMinor: 0 },
     payrollPaid: { cashMinor: 0, bankMinor: 0 }, moneyPaidToPeople: { cashMinor: 0, bankMinor: 0 },
-    stockPurchasesPaid: { cashMinor: 0, bankMinor: 0 },
+    stockPurchasesPaid: { cashMinor: 0, bankMinor: 0 }, refundsPaid: { cashMinor: 0, bankMinor: 0 },
     otherIn: { cashMinor: 0, bankMinor: 0 },
     otherOut: { cashMinor: 0, bankMinor: 0 }, transfers: { cashMinor: 0, bankMinor: 0 },
     ownerPickup: { cashMinor: 0, bankMinor: 0 },
@@ -177,6 +196,14 @@ export function summarizeCashActivity(rows: CashLedger[], paymentSources = new M
   for (const { amounts, row } of groupCashMovements(rows)) {
     addBalances(activity.net, amounts)
     const { cashMinor, bankMinor } = amounts
+    if (row.source?.startsWith('creditVat:') || row.source?.startsWith('refundVat:')) {
+      addBalances(breakdown.adjustments, amounts)
+      activity.moneyIn.cashMinor += Math.max(0, cashMinor)
+      activity.moneyIn.bankMinor += Math.max(0, bankMinor)
+      activity.moneyOut.cashMinor += Math.max(0, -cashMinor)
+      activity.moneyOut.bankMinor += Math.max(0, -bankMinor)
+      continue
+    }
     activity.moneyIn.cashMinor += Math.max(0, cashMinor)
     activity.moneyIn.bankMinor += Math.max(0, bankMinor)
     activity.moneyOut.cashMinor += Math.max(0, -cashMinor)
@@ -185,6 +212,7 @@ export function summarizeCashActivity(rows: CashLedger[], paymentSources = new M
     if (kind === 'income') addBalances(activity.moneyAdded, amounts)
     const subject = kind === 'payment' ? paymentSources.get(row.source ?? '')?.kind : undefined
     switch (subject ?? kind) {
+      case 'refund': addBalances(breakdown.refundsPaid, amounts); break
       case 'sale':
       case 'salesReceived': addBalances(breakdown.salesReceived, amounts); break
       case 'expense':

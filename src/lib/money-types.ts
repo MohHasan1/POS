@@ -29,6 +29,8 @@ export type SaleSettlementInput = {
 }
 
 export type InvoicePaymentSummary = {
+  creditedMinor?: number
+  fullyCredited?: boolean
   paidMinor: number
   personName?: string
   remainingMinor: number
@@ -87,6 +89,7 @@ export type MoneyPaymentAmountInput = {
 }
 
 export type MoneyAccountView = {
+  credit?: { reductionMinor: number; carriedMinor: number; setAsideMinor: number }
   account: MoneyAccount
   derivedStatus: MoneyDerivedStatus
   paidMinor: number

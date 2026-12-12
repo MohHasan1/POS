@@ -64,7 +64,7 @@ export async function getTodayCashActivity(payload: Payload, market: MarketProfi
   const paymentSources = await getPaymentSources(payload, docs)
   const invoiceIds = [...new Set(docs.flatMap(({ source }) => receiptInvoiceId(source, paymentSources) ?? []))]
   let rows = docs
-  if (market.taxMode === 'saudiVat' && invoiceIds.length) {
+  if (market.taxMode === 'saudiVat' && (invoiceIds.length || docs.some(({ cashVatMinor, bankVatMinor }) => cashVatMinor != null || bankVatMinor != null))) {
     // Earlier payments on these invoices affect the VAT allocated to today's receipts.
     const history = await earlierInvoiceReceipts(payload, invoiceIds, market.countryCode, start, paymentSources)
     rows = (await cashLedgerExcludingSalesVat(payload, [...history, ...docs], paymentSources, () => null))

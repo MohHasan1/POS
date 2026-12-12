@@ -33,6 +33,7 @@ import * as migration_20261202_184951_cash_closing_review from './20261202_18495
 import * as migration_20261203_093204_cash_movement_shift from './20261203_093204_cash_movement_shift';
 import * as migration_20261210_114740_shared_stock_units from './20261210_114740_shared_stock_units';
 import * as migration_20261211_134121_checkout_purchase from './20261211_134121_checkout_purchase';
+import * as migration_20261212_102252_invoice_credit_notes from './20261212_102252_invoice_credit_notes';
 
 export const migrations = [
   {
@@ -208,6 +209,11 @@ export const migrations = [
   {
     up: migration_20261211_134121_checkout_purchase.up,
     down: migration_20261211_134121_checkout_purchase.down,
-    name: '20261211_134121_checkout_purchase'
+    name: '20261211_134121_checkout_purchase',
+  },
+  {
+    up: migration_20261212_102252_invoice_credit_notes.up,
+    down: migration_20261212_102252_invoice_credit_notes.down,
+    name: '20261212_102252_invoice_credit_notes'
   },
 ];

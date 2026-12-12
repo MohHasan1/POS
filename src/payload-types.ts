@@ -75,6 +75,8 @@ export interface Config {
     employees: Employee;
     'employee-commission-rates': EmployeeCommissionRate;
     invoices: Invoice;
+    'invoice-credit-notes': InvoiceCreditNote;
+    'invoice-refunds': InvoiceRefund;
     'employee-commission-overrides': EmployeeCommissionOverride;
     'employee-payroll-entries': EmployeePayrollEntry;
     'expense-categories': ExpenseCategory;
@@ -109,6 +111,8 @@ export interface Config {
     employees: EmployeesSelect<false> | EmployeesSelect<true>;
     'employee-commission-rates': EmployeeCommissionRatesSelect<false> | EmployeeCommissionRatesSelect<true>;
     invoices: InvoicesSelect<false> | InvoicesSelect<true>;
+    'invoice-credit-notes': InvoiceCreditNotesSelect<false> | InvoiceCreditNotesSelect<true>;
+    'invoice-refunds': InvoiceRefundsSelect<false> | InvoiceRefundsSelect<true>;
     'employee-commission-overrides': EmployeeCommissionOverridesSelect<false> | EmployeeCommissionOverridesSelect<true>;
     'employee-payroll-entries': EmployeePayrollEntriesSelect<false> | EmployeePayrollEntriesSelect<true>;
     'expense-categories': ExpenseCategoriesSelect<false> | ExpenseCategoriesSelect<true>;
@@ -216,10 +220,13 @@ export interface CashLedger {
     | 'transfer'
     | 'reconcile'
     | 'correction'
-    | 'ownerPickup';
+    | 'ownerPickup'
+    | 'refund';
   effectiveAt: string;
   cashMinor: number;
   bankMinor: number;
+  cashVatMinor?: number | null;
+  bankVatMinor?: number | null;
   countryCode: string;
   currencyCode: string;
   note?: string | null;
@@ -486,6 +493,68 @@ export interface MoneyPerson {
   address?: string | null;
   note?: string | null;
   active: boolean;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "invoice-credit-notes".
+ */
+export interface InvoiceCreditNote {
+  id: string;
+  number: string;
+  requestId: string;
+  invoice: string | Invoice;
+  replacement?: (string | null) | Invoice;
+  issuedAt: string;
+  kind: 'return' | 'discount' | 'reverse' | 'replace';
+  reason: string;
+  netMinor: number;
+  vatMinor: number;
+  totalMinor: number;
+  collectionMinor: number;
+  refundDueMinor: number;
+  refundVatMinor: number;
+  carriedMinor: number;
+  carriedVatMinor: number;
+  funding?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  qrPayload?: string | null;
+  items: {
+    invoiceItemId: string;
+    product?: (string | null) | Product;
+    quantityMilliunits: number;
+    restockedPieces: number;
+    netMinor: number;
+    vatMinor: number;
+    totalMinor: number;
+    directCostMinor?: number | null;
+    stockCostMinor: number;
+    commissionMinor: number;
+    id?: string | null;
+  }[];
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "invoice-refunds".
+ */
+export interface InvoiceRefund {
+  id: string;
+  requestId: string;
+  note: string | InvoiceCreditNote;
+  paidAt: string;
+  account: 'cash' | 'bank';
+  amountMinor: number;
+  vatMinor: number;
   updatedAt: string;
   createdAt: string;
 }
@@ -793,7 +862,7 @@ export interface StockMovement {
   id: string;
   product: string | Product;
   sequence: number;
-  kind: 'purchase' | 'sale' | 'count';
+  kind: 'purchase' | 'sale' | 'count' | 'return';
   postedAt: string;
   quantityPieces: number;
   balancePieces: number;
@@ -806,6 +875,7 @@ export interface StockMovement {
   personName?: string | null;
   purchase?: (string | null) | StockPurchase;
   invoice?: (string | null) | Invoice;
+  creditNote?: (string | null) | InvoiceCreditNote;
   allocations?:
     | {
         lotId: string;
@@ -982,6 +1052,14 @@ export interface PayloadLockedDocument {
         value: string | Invoice;
       } | null)
     | ({
+        relationTo: 'invoice-credit-notes';
+        value: string | InvoiceCreditNote;
+      } | null)
+    | ({
+        relationTo: 'invoice-refunds';
+        value: string | InvoiceRefund;
+      } | null)
+    | ({
         relationTo: 'employee-commission-overrides';
         value: string | EmployeeCommissionOverride;
       } | null)
@@ -1132,6 +1210,8 @@ export interface CashLedgerSelect<T extends boolean = true> {
   effectiveAt?: T;
   cashMinor?: T;
   bankMinor?: T;
+  cashVatMinor?: T;
+  bankVatMinor?: T;
   countryCode?: T;
   currencyCode?: T;
   note?: T;
@@ -1379,6 +1459,62 @@ export interface InvoicesSelect<T extends boolean = true> {
   vatMinor?: T;
   totalMinor?: T;
   qrPayload?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "invoice-credit-notes_select".
+ */
+export interface InvoiceCreditNotesSelect<T extends boolean = true> {
+  id?: T;
+  number?: T;
+  requestId?: T;
+  invoice?: T;
+  replacement?: T;
+  issuedAt?: T;
+  kind?: T;
+  reason?: T;
+  netMinor?: T;
+  vatMinor?: T;
+  totalMinor?: T;
+  collectionMinor?: T;
+  refundDueMinor?: T;
+  refundVatMinor?: T;
+  carriedMinor?: T;
+  carriedVatMinor?: T;
+  funding?: T;
+  qrPayload?: T;
+  items?:
+    | T
+    | {
+        invoiceItemId?: T;
+        product?: T;
+        quantityMilliunits?: T;
+        restockedPieces?: T;
+        netMinor?: T;
+        vatMinor?: T;
+        totalMinor?: T;
+        directCostMinor?: T;
+        stockCostMinor?: T;
+        commissionMinor?: T;
+        id?: T;
+      };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "invoice-refunds_select".
+ */
+export interface InvoiceRefundsSelect<T extends boolean = true> {
+  id?: T;
+  requestId?: T;
+  note?: T;
+  paidAt?: T;
+  account?: T;
+  amountMinor?: T;
+  vatMinor?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -1663,6 +1799,7 @@ export interface StockMovementsSelect<T extends boolean = true> {
   personName?: T;
   purchase?: T;
   invoice?: T;
+  creditNote?: T;
   allocations?:
     | T
     | {

@@ -16,9 +16,10 @@ import type {
   MoneyPaymentAmountInput,
   MoneyPaymentInput,
 } from '@/lib/money-types'
-import type { Invoice, MoneyAccount, MoneyPayment, MoneyPerson, Product } from '@/payload-types'
+import type { Invoice, InvoiceCreditNote, InvoiceRefund, MoneyAccount, MoneyPayment, MoneyPerson, Product } from '@/payload-types'
 
 import { cashTransaction } from './cash-report'
+import { creditBalances, ensureCreditPaymentEditable, findCreditsForInvoices, findInvoiceCredits, getRefundsForNotes, invoiceCreditBalance } from './invoice-credit-balances'
 import { createIssuedReceiptVoucher, voidReceiptVoucher } from './receipt-vouchers'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from './settings'
 
@@ -203,6 +204,7 @@ async function createAccountData(input: MoneyAccountInput, req?: Partial<Payload
     }
     const invoice = await payload.findByID({ collection: 'invoices', id: input.invoiceId, req, depth: 0 })
     invoiceId = invoice.id
+    await ensureCreditPaymentEditable(invoiceId, req, payload)
     originalAmountMinor = invoiceCollectionAmount(invoice, input.excludeInvoiceVat)
     recordDate = toMarketDateInput(invoice.issuedAt, profile)
   }
@@ -355,6 +357,7 @@ async function saveMoneyAccountEdit(id: string, input: MoneyAccountUpdateInput, 
         )
       : []
   const invoiceId = relationshipId(current.invoice)
+  if (invoiceId) await ensureCreditPaymentEditable(invoiceId, req, payload)
   const invoice = invoiceId && input.excludeInvoiceVat !== undefined
     ? await payload.findByID({ collection: 'invoices', id: invoiceId, req, depth: 0 })
     : null
@@ -387,17 +390,19 @@ async function saveMoneyAccountEdit(id: string, input: MoneyAccountUpdateInput, 
 }
 
 export async function voidMoneyAccount(id: string, reason: string): Promise<MoneyAccount> {
-  const payload = await getPayload({ config })
-  const account = await payload.findByID({ collection: 'money-accounts', id })
-  if (account.status !== 'confirmed') throw new Error('This record is already voided.')
-  if (account.stockPurchase) throw new Error('A posted stock purchase balance cannot be voided.')
-  if ((await confirmedPayments(id)).length) {
-    throw new Error('Void the record payments before voiding this record.')
-  }
-  return payload.update({
-    collection: 'money-accounts',
-    id,
-    data: { status: 'voided', voidedAt: new Date().toISOString(), voidReason: reason.trim() },
+  return cashTransaction(async (req) => {
+    const { payload } = req
+    const account = await payload.findByID({ collection: 'money-accounts', id, req, depth: 0 })
+    if (account.status !== 'confirmed') throw new Error('This record is already voided.')
+    if (account.stockPurchase) throw new Error('A posted stock purchase balance cannot be voided.')
+    const invoiceId = relationshipId(account.invoice)
+    if (invoiceId) await ensureCreditPaymentEditable(invoiceId, req)
+    if ((await confirmedPayments(id, req)).length) {
+      throw new Error('Void the record payments before voiding this record.')
+    }
+    return payload.update({
+      collection: 'money-accounts', id, req, data: { status: 'voided', voidedAt: new Date().toISOString(), voidReason: reason.trim() },
+    })
   })
 }
 
@@ -470,6 +475,7 @@ function voucherInput(input: MoneyPaymentInput, account: MoneyAccount) {
 export async function createMoneyPaymentInTransaction(
   input: MoneyPaymentInput,
   req: Partial<PayloadRequest>,
+  invoiceReceiptVatMinor?: number,
 ): Promise<MoneyPayment> {
   const duplicate = await existingPayment(input.idempotencyKey, req)
   if (duplicate) return duplicate
@@ -486,7 +492,14 @@ export async function createMoneyPaymentInTransaction(
   }
   if (input.paymentDate > todayDateInput(profile)) throw new Error('The payment date cannot be in the future.')
   const payments = await confirmedPayments(account.id, req)
-  const remaining = account.originalAmountMinor - payments.reduce((sum, payment) => sum + payment.amountMinor, 0)
+  const invoiceId = relationshipId(account.invoice)
+  const notes = invoiceId ? await findCreditsForInvoices(payload, [invoiceId], req) : []
+  if (notes.some(({ issuedAt }) => input.paymentDate < toMarketDateInput(issuedAt, profile))) {
+    throw new Error('The payment date cannot be before an issued credit note.')
+  }
+  const credit = invoiceCreditBalance(invoiceId, creditBalances(notes))
+  const remaining = account.originalAmountMinor - credit.reductionMinor - credit.carriedMinor +
+    credit.setAsideMinor - payments.reduce((sum, payment) => sum + payment.amountMinor, 0)
   if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor < 1 || input.amountMinor > remaining) {
     throw new Error('Payment cannot be greater than the remaining amount.')
   }
@@ -498,6 +511,7 @@ export async function createMoneyPaymentInTransaction(
     : undefined
   return payload.create({
     collection: 'money-payments',
+    context: { invoiceReceiptVatMinor },
     data: {
       account: account.id,
       amountMinor: input.amountMinor,
@@ -552,6 +566,7 @@ export async function updateReceivedMoneyPaymentAmount({ paymentId, expectedAmou
     }
     const invoiceId = relationshipId(account.invoice)
     if (amountMinor === payment.amountMinor) return { payment, invoiceId }
+    if (invoiceId) await ensureCreditPaymentEditable(invoiceId, req)
     if (payment.amountMinor !== expectedAmountMinor) throw new Error('This payment changed. Refresh and open it again.')
 
     const payments = await confirmedPayments(accountId, req)
@@ -599,7 +614,10 @@ export async function voidMoneyPayment(id: string, reason: string): Promise<Mone
   const transactionID = await payload.db.beginTransaction()
   const req = transactionID === null ? undefined : { payload, transactionID }
   try {
-    const payment = await payload.findByID({ collection: 'money-payments', id, req })
+    const payment = await payload.findByID({ collection: 'money-payments', id, req, depth: 1 })
+    const account = typeof payment.account === 'string' ? null : payment.account
+    const invoiceId = relationshipId(account?.invoice)
+    if (invoiceId) await ensureCreditPaymentEditable(invoiceId, req, payload)
     if (payment.status !== 'confirmed') throw new Error('This payment is already voided.')
     const voucherId = relationshipId(payment.receiptVoucher)
     if (voucherId) await voidReceiptVoucher(voucherId, reason, req, true)
@@ -621,7 +639,9 @@ function buildViews(
   accounts: MoneyAccount[],
   payments: MoneyPayment[],
   now = new Date(),
+  notes: InvoiceCreditNote[] = [],
 ): MoneyAccountView[] {
+  const balances = creditBalances(notes)
   const grouped = new Map<string, MoneyPayment[]>()
   for (const payment of payments) {
     const accountId = relationshipId(payment.account)
@@ -632,10 +652,12 @@ function buildViews(
     const accountPayments = (grouped.get(account.id) || []).sort(
       (a, b) => new Date(b.paymentDate).getTime() - new Date(a.paymentDate).getTime(),
     )
+    const credit = invoiceCreditBalance(relationshipId(account.invoice), balances)
     const paidMinor = accountPayments
       .filter(({ status }) => status === 'confirmed')
       .reduce((sum, payment) => sum + payment.amountMinor, 0)
-    const remainingMinor = Math.max(0, account.originalAmountMinor - paidMinor)
+    const settledMinor = Math.max(0, paidMinor + credit.carriedMinor - credit.setAsideMinor)
+    const remainingMinor = Math.max(0, account.originalAmountMinor - credit.reductionMinor - settledMinor)
     const profile = getDocumentMarket(account)
     const overdue =
       remainingMinor > 0 && account.dueDate
@@ -643,6 +665,7 @@ function buildViews(
         : false
     return {
       account,
+      credit: balances.get(relationshipId(account.invoice) ?? ''),
       derivedStatus:
         account.status === 'voided'
           ? 'voided'
@@ -651,7 +674,7 @@ function buildViews(
             : overdue
               ? 'overdue'
               : 'open',
-      paidMinor,
+      paidMinor: settledMinor,
       payments: accountPayments,
       remainingMinor,
     }
@@ -678,7 +701,10 @@ export async function getMoneyDashboard(direction: MoneyDirection): Promise<Mone
     getMoneyPeople(true),
     currentMarket(),
   ])
-  const accounts = buildViews(accountResult.docs, paymentResult.docs)
+  const notes = direction === 'owedToUs'
+    ? await findCreditsForInvoices(payload, accountResult.docs.flatMap(({ invoice }) => relationshipId(invoice) ?? []))
+    : []
+  const accounts = buildViews(accountResult.docs, paymentResult.docs, new Date(), notes)
   return {
     accounts,
     market: profile,
@@ -700,6 +726,11 @@ export async function getAvailableMoneyInvoices(): Promise<MoneyInvoiceOption[]>
     }),
   ])
   const used = new Set(accounts.docs.map(({ invoice }) => relationshipId(invoice)).filter(Boolean))
+  const credits = await findInvoiceCredits(payload)
+  for (const note of credits) {
+    used.add(relationshipId(note.invoice))
+    used.add(relationshipId(note.replacement))
+  }
   return invoices.docs
     .filter(({ id }) => !used.has(id))
     .map((invoice) => ({
@@ -728,7 +759,7 @@ export async function getInvoiceMoneyAccount(invoiceId: string): Promise<MoneyAc
     pagination: false,
     where: { account: { equals: account.id } },
   })
-  return buildViews([account], payments.docs)[0] || null
+  return buildViews([account], payments.docs, new Date(), await findCreditsForInvoices(payload, [invoiceId]))[0] || null
 }
 
 export async function getInvoicePaymentSummaries(
@@ -745,8 +776,10 @@ export async function getInvoicePaymentSummaries(
   })
   const accountsByInvoice = new Map(accounts.map((account) => [relationshipId(account.invoice), account]))
   const activeAccounts = accounts.filter(({ status }) => status === 'confirmed').map(({ id }) => id)
+  const notes = await findCreditsForInvoices(payload, invoices.map(({ id }) => id))
+  const balances = creditBalances(notes)
   const receiptSources = invoices
-    .filter(({ id, bankPending }) => bankPending || accountsByInvoice.get(id)?.status === 'voided')
+    .filter(({ id, bankPending }) => bankPending || balances.has(id) || accountsByInvoice.get(id)?.status === 'voided')
     .map(({ id }) => `sale:${id}`)
   const [payments, receipts] = await Promise.all([
     activeAccounts.length ? payload.find({
@@ -755,7 +788,7 @@ export async function getInvoicePaymentSummaries(
       where: { account: { in: activeAccounts }, status: { equals: 'confirmed' } },
     }) : { docs: [] },
     receiptSources.length ? payload.find({
-      collection: 'cash-ledger', depth: 0, pagination: false, select: { activeSource: true },
+      collection: 'cash-ledger', depth: 0, pagination: false, select: { activeSource: true, cashMinor: true, bankMinor: true },
       where: { activeSource: { in: receiptSources }, kind: { equals: 'sale' } },
     }) : { docs: [] },
   ])
@@ -764,11 +797,19 @@ export async function getInvoicePaymentSummaries(
     const accountId = relationshipId(payment.account)
     if (accountId) paidByAccount.set(accountId, (paidByAccount.get(accountId) || 0) + payment.amountMinor)
   }
-  const receiptKeys = new Set(receipts.docs.map(({ activeSource }) => activeSource))
+  const receiptAmounts = new Map(receipts.docs.map(({ activeSource, cashMinor, bankMinor }) => [activeSource, cashMinor + bankMinor]))
   return new Map(invoices.map((invoice) => {
     const account = accountsByInvoice.get(invoice.id)
     const paidMinor = account ? paidByAccount.get(account.id) : undefined
-    return [invoice.id, summarizeInvoicePayment(invoice, account, paidMinor, receiptKeys.has(`sale:${invoice.id}`))]
+    const receiptMinor = receiptAmounts.get(`sale:${invoice.id}`) ?? 0
+    const credit = balances.get(invoice.id)
+    if (!credit) return [invoice.id, summarizeInvoicePayment(invoice, account, paidMinor, receiptMinor > 0)]
+    const collectible = Math.max(0, (account?.status === 'confirmed' ? account.originalAmountMinor : invoice.totalMinor - credit.excludedVatMinor) - credit.reductionMinor)
+    const settled = Math.min(collectible, Math.max(0, (paidMinor ?? 0) + receiptMinor + credit.carriedMinor - credit.setAsideMinor))
+    const remainingMinor = collectible - settled
+    return [invoice.id, { paidMinor: settled, remainingMinor, creditedMinor: credit.reductionMinor,
+      fullyCredited: credit.reductionMinor > 0 && collectible === 0, personName: account?.personSnapshot.name,
+      status: remainingMinor === 0 ? 'paid' : settled > 0 ? 'partial' : 'unpaid' }]
   }))
 }
 
@@ -794,7 +835,9 @@ export async function getMoneyLedgerSummary(
       where: { direction: { equals: direction } },
     }),
   ])
-  return summarizeMoneyLedger(accounts.docs, payments.docs, direction, range, now)
+  const notes = await findInvoiceCredits(payload)
+  const refunds = direction === 'weOwe' ? await getRefundsForNotes(payload, notes.map(({ id }) => id)) : []
+  return summarizeMoneyLedger(accounts.docs, payments.docs, direction, range, now, notes, refunds)
 }
 
 export function summarizeMoneyLedger(
@@ -803,6 +846,8 @@ export function summarizeMoneyLedger(
   direction: MoneyDirection,
   range: MoneyLedgerRange,
   now: Date,
+  notes: InvoiceCreditNote[] = [],
+  refunds: InvoiceRefund[] = [],
 ) {
   const start = range.start ? Date.parse(range.start) : -Infinity
   const end = Math.min(range.end ? Date.parse(range.end) : Infinity, now.getTime())
@@ -812,9 +857,12 @@ export function summarizeMoneyLedger(
       account.direction === direction &&
       Date.parse(account.recordDate) < end,
   )
-  const remainingByAccount = new Map(
-    confirmedAccounts.map(({ id, originalAmountMinor }) => [id, originalAmountMinor]),
-  )
+  const datedNotes = notes.filter(({ issuedAt }) => Date.parse(issuedAt) < end)
+  const balances = creditBalances(datedNotes)
+  const remainingByAccount = new Map(confirmedAccounts.map(({ id, invoice, originalAmountMinor }) => {
+    const credit = invoiceCreditBalance(relationshipId(invoice), balances)
+    return [id, originalAmountMinor - credit.reductionMinor - credit.carriedMinor + credit.setAsideMinor]
+  }))
   let paidMinor = 0
   for (const payment of payments) {
     if (payment.status !== 'confirmed' || payment.direction !== direction) continue
@@ -833,6 +881,17 @@ export function summarizeMoneyLedger(
     const remaining = Math.max(0, remainingByAccount.get(account.id) ?? 0)
     remainingMinor += remaining
     if (account.invoice) invoiceRemainingMinor += remaining
+  }
+  if (direction === 'weOwe') {
+    const dueByNote = new Map(datedNotes.map(({ id, refundDueMinor }) => [id, refundDueMinor]))
+    for (const refund of refunds) {
+      const noteId = relationshipId(refund.note)
+      const paidAt = Date.parse(refund.paidAt)
+      if (!noteId || !dueByNote.has(noteId) || paidAt >= end) continue
+      dueByNote.set(noteId, dueByNote.get(noteId)! - refund.amountMinor)
+      if (paidAt >= start) paidMinor += refund.amountMinor
+    }
+    for (const due of dueByNote.values()) remainingMinor += Math.max(0, due)
   }
   return { paidMinor, remainingMinor, invoiceRemainingMinor }
 }

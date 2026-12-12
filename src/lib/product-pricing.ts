@@ -37,6 +37,7 @@ export type SellingUnitPrices = PriceRange & {
 export type RecentProductSale = {
   id: string
   invoiceId: string
+  creditNoteId?: string
   invoiceNumber: string
   issuedAt: string
   unitName?: string

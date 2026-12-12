@@ -11,7 +11,7 @@ export function cashMovementShift(row: Pick<CashLedger, 'effectiveAt' | 'shiftOv
 }
 
 export function cashMovementCanChangeShift(row: CashLedger) {
-  const eligible = row.kind === 'expense' || row.kind === 'payment' || row.kind === 'payroll' || row.kind === 'outflow'
+  const eligible = row.kind === 'expense' || row.kind === 'payment' || row.kind === 'payroll' || row.kind === 'outflow' || row.kind === 'refund'
   const moneyOut = row.cashMinor <= 0 && row.bankMinor <= 0 && (row.cashMinor < 0 || row.bankMinor < 0)
   const current = !row.source || row.activeSource === row.source || (row.kind === 'outflow' && row.source.startsWith('outflow:'))
   return eligible && moneyOut && current

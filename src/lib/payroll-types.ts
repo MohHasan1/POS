@@ -42,6 +42,7 @@ export type PayrollActivity = {
   employeeName: string
   id: string
   invoiceId?: string
+  creditNoteId?: string
   invoiceItemId?: string
   invoiceNumber?: string
   kind: 'commission' | 'monthlySalary' | 'payout'

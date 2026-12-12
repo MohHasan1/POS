@@ -144,7 +144,7 @@ export async function getStockHistory({ product, person, page }: { product?: str
   return payload.find({
     collection: 'stock-movements', depth: 1, page, limit: pageSize, sort: ['-postedAt', '-sequence', '-id'],
     where: filters.length ? { and: filters } : undefined,
-    populate: { invoices: { invoiceNumber: true }, products: { nameEnglish: true }, 'stock-purchases': { number: true } },
+    populate: { invoices: { invoiceNumber: true }, 'invoice-credit-notes': { number: true }, products: { nameEnglish: true }, 'stock-purchases': { number: true } },
   })
 }
 

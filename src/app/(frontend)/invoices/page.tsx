@@ -43,9 +43,12 @@ export default async function InvoicesPage({
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.invoices}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.invoiceHistoryDescription}</p>
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{dictionary.invoices}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{dictionary.invoiceHistoryDescription}</p>
+        </div>
+        {showNet && <Link href="/credit-notes" className={buttonVariants({ variant: 'outline' })}>{dictionary.invoiceCredit.titlePlural}</Link>}
       </header>
       <section className="rounded-lg border bg-background">
         <form className="flex gap-2 border-b p-3" role="search">
@@ -94,7 +97,7 @@ export default async function InvoicesPage({
                   </TableCell>
                 )}
                 <TableCell className="text-right tabular-nums">{formatMoney(invoice.totalMinor, market, dateLocale)}</TableCell>
-                <TableCell><Badge variant={payment.status === 'unpaid' ? 'destructive' : 'secondary'} className={payment.status === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : payment.status === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}>{paymentLabel}</Badge>{payment.remainingMinor > 0 && <p className="mt-1 text-xs tabular-nums text-muted-foreground">{formatMoney(payment.remainingMinor, market, dateLocale)}</p>}</TableCell>
+                <TableCell><Badge variant={payment.status === 'unpaid' ? 'destructive' : 'secondary'} className={payment.status === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : payment.status === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}>{payment.fullyCredited ? dictionary.invoiceCredit.corrected : paymentLabel}</Badge>{Boolean(payment.creditedMinor) && !payment.fullyCredited && <p className="mt-1 text-xs text-muted-foreground">{dictionary.invoiceCredit.partiallyCredited}</p>}{payment.remainingMinor > 0 && <p className="mt-1 text-xs tabular-nums text-muted-foreground">{formatMoney(payment.remainingMinor, market, dateLocale)}</p>}</TableCell>
                 <TableCell className="text-right">
                   <Link href={{ pathname: `/invoices/${encodeURIComponent(invoice.id)}`, query: q ? { q } : undefined }}
                     className={cn(buttonVariants({ size: 'sm', variant: 'outline' }))}>{dictionary.open}</Link>

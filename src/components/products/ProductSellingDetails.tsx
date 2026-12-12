@@ -88,11 +88,11 @@ export function ProductSellingDetails({ product, units, recent, dictionary, mark
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {recent.map(({ id, invoiceId, invoiceNumber, issuedAt, unitName, piecesPerUnit, quantityMilliunits, netMinor }) => (
+                  {recent.map(({ id, invoiceId, creditNoteId, invoiceNumber, issuedAt, unitName, piecesPerUnit, quantityMilliunits, netMinor }) => (
                     <TableRow key={id}>
                       <TableCell>{formatMarketDate(issuedAt, market, locale)}</TableCell>
                       <TableCell>
-                        <Link href={`/invoices/${encodeURIComponent(invoiceId)}`} className="font-medium underline-offset-4 hover:underline">
+                        <Link href={creditNoteId ? `/credit-notes/${creditNoteId}` : `/invoices/${encodeURIComponent(invoiceId)}`} className="font-medium underline-offset-4 hover:underline">
                           {invoiceNumber}
                         </Link>
                       </TableCell>

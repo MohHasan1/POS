@@ -3,11 +3,11 @@ import { formatMoney, formatQuantity } from '@/lib/money'
 import { invoiceLineAdjustmentMinor } from '@/lib/vat'
 import type { Invoice } from '@/payload-types'
 
-import { InvoiceDocumentHeader } from './InvoiceDocumentHeader'
+import { InvoiceDocumentHeader, type InvoiceCreditHeader } from './InvoiceDocumentHeader'
 
 type InvoiceItem = Invoice['items'][number]
 
-type InvoiceBodyProps = { invoice: Invoice; qrDataURL?: string; standard: boolean }
+type InvoiceBodyProps = { invoice: Invoice; qrDataURL?: string; standard: boolean; credit?: InvoiceCreditHeader }
 
 function vatLabel(category: InvoiceItem['vatCategory'], rateBps: number) {
   if (category === 'exempt') return 'Exempt / معفى'
@@ -35,7 +35,7 @@ function taxTreatment(category: InvoiceItem['vatCategory']) {
   return null
 }
 
-export function InvoiceBody({ invoice, qrDataURL, standard }: InvoiceBodyProps) {
+export function InvoiceBody({ invoice, qrDataURL, standard, credit }: InvoiceBodyProps) {
   const market = getDocumentMarket(invoice)
   const money = (minor: number) => formatMoney(minor, market, market.locale, true)
   const vatBreakdown = invoice.items.reduce<
@@ -53,7 +53,7 @@ export function InvoiceBody({ invoice, qrDataURL, standard }: InvoiceBodyProps) 
 
   return (
     <article className="invoice-page border p-6 shadow-sm sm:p-8">
-      <InvoiceDocumentHeader invoice={invoice} market={market} standard={standard} />
+      <InvoiceDocumentHeader invoice={invoice} market={market} standard={standard} credit={credit} />
 
       <section className="border-b py-4 text-xs" aria-labelledby="seller-heading">
         <h2 id="seller-heading" className="mb-2 text-sm font-bold">
@@ -192,7 +192,7 @@ export function InvoiceBody({ invoice, qrDataURL, standard }: InvoiceBodyProps) 
         <tbody>
           {invoice.items.map((item, index) => {
             const treatment = standard ? taxTreatment(item.vatCategory) : null
-            const adjustment = invoiceLineAdjustmentMinor(item)
+            const adjustment = credit ? 0 : invoiceLineAdjustmentMinor(item)
             return (
               <tr key={item.id || index} className="invoice-item-row border-b">
                 <td className="px-1 py-2 align-top">{index + 1}</td>
@@ -345,7 +345,7 @@ export function InvoiceBody({ invoice, qrDataURL, standard }: InvoiceBodyProps) 
               src={qrDataURL}
               width={180}
               height={180}
-              alt="ZATCA Phase 1 invoice QR code"
+              alt={credit ? "ZATCA Phase 1 credit note QR code" : "ZATCA Phase 1 invoice QR code"}
             />
             <figcaption className="mt-1 text-[9px]">
               <span dir="ltr">ZATCA QR</span> / <span dir="rtl">رمز الاستجابة السريعة</span>

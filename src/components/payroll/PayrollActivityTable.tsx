@@ -77,7 +77,7 @@ export function PayrollActivityTable({
                 </TableCell>
                 <TableCell>
                   {activity.invoiceId ? (
-                    <Link className="text-sm underline underline-offset-2" href={`/invoices/${activity.invoiceId}`}>
+                    <Link className="text-sm underline underline-offset-2" href={activity.creditNoteId ? `/credit-notes/${activity.creditNoteId}` : `/invoices/${activity.invoiceId}`}>
                       {activity.invoiceNumber}
                     </Link>
                   ) : '—'}

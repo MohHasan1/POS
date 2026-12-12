@@ -1,5 +1,8 @@
 'use server'
 
+import { invoiceCreditSchema, type InvoiceCreditInput } from '@/lib/invoice-credit'
+import { moneyRelationId } from '@/lib/money-accounts'
+import { issueInvoiceCredit } from '@/services/invoice-credits'
 import { requirePosAccess } from '@/lib/require-pos-access'
 
 import { revalidatePath } from 'next/cache'
@@ -57,6 +60,7 @@ const checkoutSchema = z.object({
     .min(1, 'Add at least one item.'),
   settlement: saleSettlementSchema.optional(),
   purchase: checkoutPurchaseSchema.optional(),
+  correction: invoiceCreditSchema.extend({ kind: z.literal('replace') }).optional(),
 }).refine(({ cashAccount, settlement }) => cashAccount || settlement, 'Select Cash or Bank to record this sale.')
 
 export type CheckoutSaleInput = FinalizeInvoiceInput & {
@@ -64,6 +68,7 @@ export type CheckoutSaleInput = FinalizeInvoiceInput & {
   cashAccount?: CashAccount
   settlement?: SaleSettlementInput
   purchase?: CheckoutPurchaseInput
+  correction?: InvoiceCreditInput
 }
 
 export async function finalizeInvoiceAction(
@@ -74,7 +79,13 @@ export async function finalizeInvoiceAction(
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
 
   try {
-    const { bankPending, cashAccount, settlement, purchase, ...invoiceInput } = parsed.data
+    const { bankPending, cashAccount, settlement, purchase, correction, ...invoiceInput } = parsed.data
+    if (correction) {
+      if (purchase) throw new Error('Post purchases separately when replacing an invoice.')
+      const note = await issueInvoiceCredit(correction, { invoice: invoiceInput, cashAccount, bankPending, settlement })
+      for (const path of ['/', '/invoices', '/credit-notes', `/invoices/${correction.invoiceId}`, '/money/owed-to-us', '/money/we-owe', '/payroll', '/reports', '/reports/cash', '/service-board', '/stock', '/products']) revalidatePath(path)
+      return { ok: true, data: { id: moneyRelationId(note.replacement)! } }
+    }
     const { invoice } = await finalizeCheckoutSale(
       invoiceInput as FinalizeInvoiceInput,
       { bankPending, cashAccount },

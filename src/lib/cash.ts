@@ -16,7 +16,7 @@ export type SalePaymentCorrectionInput = z.infer<typeof salePaymentCorrectionSch
 
 export const cashKinds = [
   'opening', 'sale', 'payment', 'expense', 'payroll', 'income', 'outflow', 'transfer',
-  'reconcile', 'correction', 'ownerPickup',
+  'reconcile', 'correction', 'ownerPickup', 'refund',
 ] as const
 
 export const cashAmountSchema = z.number().int().min(-99_999_999_999).max(99_999_999_999)
@@ -98,16 +98,18 @@ type CashPaymentBreakdown = {
   payrollPaid: CashBalances
   moneyPaidToPeople: CashBalances
   stockPurchasesPaid: CashBalances
+  refundsPaid?: CashBalances
 }
 
-export function cashPaymentTotals({ expensesPaid, payrollPaid, moneyPaidToPeople, stockPurchasesPaid }: CashPaymentBreakdown,
+export function cashPaymentTotals({ expensesPaid, payrollPaid, moneyPaidToPeople, stockPurchasesPaid, refundsPaid }: CashPaymentBreakdown,
   account?: keyof CashBalances) {
   const paid = (amount: CashBalances) => account ? 0 - amount[account] : 0 - amount.cashMinor - amount.bankMinor
   const expensesMinor = paid(expensesPaid)
   const payrollMinor = paid(payrollPaid)
   const peopleMinor = paid(moneyPaidToPeople)
   const stockMinor = paid(stockPurchasesPaid)
-  return { expensesMinor, payrollMinor, peopleMinor, stockMinor, totalMinor: expensesMinor + payrollMinor + peopleMinor + stockMinor }
+  const refundsMinor = refundsPaid ? paid(refundsPaid) : 0
+  return { expensesMinor, payrollMinor, peopleMinor, stockMinor, refundsMinor, totalMinor: expensesMinor + payrollMinor + peopleMinor + stockMinor + refundsMinor }
 }
 
 type SalesPaymentTotals = {
@@ -115,6 +117,7 @@ type SalesPaymentTotals = {
   expensesMinor: number
   peopleMinor: number
   paidMinor: number
+  refundsMinor?: number
   remainingMinor: number
 }
 
@@ -124,12 +127,13 @@ export function summarizeSalesPayments(breakdown: CashPaymentBreakdown & { sales
   function totals(account?: keyof CashBalances): SalesPaymentTotals {
     const sales = breakdown.salesReceived
     const salesMinor = account ? sales[account] : sales.cashMinor + sales.bankMinor
-    const { expensesMinor, payrollMinor, stockMinor, peopleMinor, totalMinor } = cashPaymentTotals(breakdown, account)
+    const { expensesMinor, payrollMinor, stockMinor, peopleMinor, refundsMinor, totalMinor } = cashPaymentTotals(breakdown, account)
     return {
       salesMinor,
       expensesMinor: expensesMinor + payrollMinor + stockMinor,
       peopleMinor,
       paidMinor: totalMinor,
+      ...(refundsMinor !== 0 && { refundsMinor }),
       remainingMinor: salesMinor - totalMinor,
     }
   }

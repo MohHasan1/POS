@@ -1,4 +1,4 @@
-import type { ProductSummary } from '@/lib/pos-types'
+import type { BuyerInput, ProductSummary } from '@/lib/pos-types'
 
 export type CartItem = {
   key: string
@@ -24,4 +24,19 @@ export function updateCartItemPricing(item: CartItem, changes: Partial<CartItem>
     updated.lineSubtotalMinor = undefined
   }
   return updated
+}
+
+export type ReplacementDraft = {
+  invoiceId: string
+  invoiceNumber: string
+  invoiceType: 'standard' | 'simplified'
+  buyer: BuyerInput
+  employeeId?: string
+  personId?: string
+  paidMinor: number
+  creditMinor: number
+  vatExcluded: boolean
+  missingItems: boolean
+  cart: CartItem[]
+  restoredPieces: Record<string, number>
 }

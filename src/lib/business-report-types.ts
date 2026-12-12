@@ -27,6 +27,7 @@ export type BusinessReportSummary = {
   fixedExpenseMinor: number
   grossProfitMinor: number
   grossSalesMinor: number
+  creditsMinor?: number
   invoiceCount: number
   moneyPaidMinor: number
   moneyReceivedMinor: number
@@ -117,6 +118,7 @@ export type BusinessReportSaleItem = {
 }
 
 export type BusinessReportSale = {
+  originalInvoiceId?: string
   employeeName?: string
   entrySource: 'live' | 'paperBackfill'
   invoiceId: string

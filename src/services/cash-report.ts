@@ -6,6 +6,7 @@ import { cashMovementCanChangeShift, cashMovementShift, cashShiftRange, cashShif
 import type { BusinessReportFilter, BusinessReportRange } from '@/lib/business-report-types'
 import { dateInputToISOString, todayDateInput, toMarketDateInput } from '@/lib/calendar'
 import { cashMovementDeltas, cashMovementExceedsBalance, type CashBalances, type CashMovementInput, type CashMovementShiftInput, type CashOpeningInput, type DailyCashOpeningInput } from '@/lib/cash'
+import { moneyRelationId } from '@/lib/money-accounts'
 import { getMarketProfile, type MarketProfile } from '@/lib/market'
 import type { CashLedger } from '@/payload-types'
 
@@ -223,6 +224,12 @@ export async function changeCashMovementShift({ movementId, shift }: CashMovemen
     }
     if (cashMovementShift(movement, handover.startedAt) !== shift) {
       await req.payload.update({ collection: 'cash-ledger', id: movement.id, req, depth: 0, data: { shiftOverride: shift } })
+      if (movement.kind === 'refund' && movement.source?.startsWith('refund:')) {
+        await req.payload.update({
+          collection: 'cash-ledger', req, depth: 0, data: { shiftOverride: shift },
+          where: { source: { equals: `refundVat:${movement.source.slice('refund:'.length)}` } },
+        })
+      }
     }
     return { status: 'saved' as const }
   })
@@ -382,9 +389,22 @@ export async function getCashReport(
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
   const page = requestedPage === 'all' ? 1 : Math.min(Math.max(1, requestedPage), totalPages)
   const historyPage = requestedPage === 'all' ? rows : rows.slice((page - 1) * pageSize, page * pageSize)
+  const refundIds = historyPage.flatMap(({ source }) => source?.startsWith('refund:') ? [source.slice('refund:'.length)] : [])
+  const refunds = new Map<string, { noteId: string; invoiceId: string }>()
+  for (let offset = 0; offset < refundIds.length; offset += 150) {
+    const { docs } = await payload.find({
+      collection: 'invoice-refunds', req, depth: 1, pagination: false,
+      select: { note: true }, populate: { 'invoice-credit-notes': { invoice: true } },
+      where: { id: { in: refundIds.slice(offset, offset + 150) } },
+    })
+    for (const { id, note } of docs) {
+      if (typeof note !== 'string') refunds.set(`refund:${id}`, { noteId: note.id, invoiceId: moneyRelationId(note.invoice)! })
+    }
+  }
   const history = historyPage.map((row) => ({
     ...row,
-    invoiceId: receiptInvoiceId(row.source, paymentSources),
+    creditNoteId: refunds.get(row.source ?? '')?.noteId,
+    invoiceId: refunds.get(row.source ?? '')?.invoiceId ?? receiptInvoiceId(row.source, paymentSources),
     shift: handoverAt ? (rangeTime(row) < handoverAt ? 'morning' : 'evening') as CashWorkShift : null,
     canChangeShift: Boolean(handoverAt && handoverAt > dayStart) && cashMovementCanChangeShift(row),
     stockPurchasePayment: Boolean(row.source?.startsWith('stockPurchase:') ||

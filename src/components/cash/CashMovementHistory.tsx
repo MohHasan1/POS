@@ -56,7 +56,10 @@ export function CashMovementHistory({ cash, filter, dictionary, moneyLocale, dat
                       <div>{row.stockPurchasePayment ? copy.stockPurchasesPaid : labels[row.kind]}</div>
                       {(row.note || row.invoiceId) && (
                         <p className="flex max-w-sm flex-wrap gap-x-2 text-xs text-muted-foreground wrap-anywhere whitespace-normal">
-                          {row.note && !invoiceNumber && <span>{row.note}</span>}
+                          {row.creditNoteId
+                            ? <Link href={`/credit-notes/${row.creditNoteId}`} target="_blank" rel="noopener noreferrer"
+                              className="font-medium text-primary underline underline-offset-4">{row.note || dictionary.invoiceCredit.title}</Link>
+                            : row.note && !invoiceNumber && <span>{row.note}</span>}
                           {row.invoiceId ? (
                             <CashInvoiceLink invoiceId={row.invoiceId}>{invoiceNumber || dictionary.viewPrintInvoice}</CashInvoiceLink>
                           ) : invoiceNumber}

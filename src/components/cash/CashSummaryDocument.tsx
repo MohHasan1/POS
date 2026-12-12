@@ -1,3 +1,4 @@
+import Link from 'next/link'
 import { ProfessionalReportLayout, ProfessionalReportMetrics } from '@/components/reports/ProfessionalReportLayout'
 import { ReportSalesPayments } from '@/components/reports/ReportSalesPayments'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -188,7 +189,9 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
                   <TableCell className="p-1.5 whitespace-nowrap">{date(movement.effectiveAt)}</TableCell>
                   <TableCell className="p-1.5 font-medium">{movement.stockPurchasePayment ? copy.stockPurchasesPaid : movementLabels[movement.kind]}</TableCell>
                   {movement.shift && <TableCell className="p-1.5">{movement.shift === 'morning' ? copy.shiftMorning : copy.shiftEvening}</TableCell>}
-                  <TableCell className="p-1.5 wrap-anywhere whitespace-normal">{movement.note}</TableCell>
+                  <TableCell className="p-1.5 wrap-anywhere whitespace-normal">
+                    {movement.creditNoteId ? <Link href={`/credit-notes/${movement.creditNoteId}`}>{movement.note}</Link> : movement.note}
+                  </TableCell>
                   <TableCell className="p-1.5 text-right tabular-nums">{money(movement.cashMinor || null)}</TableCell>
                   <TableCell className="p-1.5 text-right tabular-nums">{money(movement.bankMinor || null)}</TableCell>
                 </TableRow>

@@ -96,7 +96,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
               <div className="space-y-1.5">
                 <Label htmlFor="bank-received-date">{dictionary.paymentDate}</Label>
                 <Input id="bank-received-date" type="date" name="date" defaultValue={today}
-                  min={toMarketDateInput(receipt.issuedAt, market)} max={today} required />
+                  min={toMarketDateInput(receipt.earliestReceiptAt, market)} max={today} required />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="bank-received-amount">{copy.amountReceived} · {market.currencyCode}</Label>

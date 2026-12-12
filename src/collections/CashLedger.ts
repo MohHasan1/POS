@@ -15,6 +15,8 @@ export const CashLedger: CollectionConfig = {
     { name: 'effectiveAt', type: 'date', required: true, index: true },
     { name: 'cashMinor', type: 'number', required: true },
     { name: 'bankMinor', type: 'number', required: true },
+    { name: 'cashVatMinor', type: 'number' },
+    { name: 'bankVatMinor', type: 'number' },
     { name: 'countryCode', type: 'text', required: true },
     { name: 'currencyCode', type: 'text', required: true },
     { name: 'note', type: 'textarea', maxLength: 500 },

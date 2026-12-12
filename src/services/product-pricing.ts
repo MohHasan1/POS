@@ -1,3 +1,5 @@
+import { findCreditsForInvoices } from './invoice-credit-balances'
+import { salesWithCredits } from '@/lib/credit-sales'
 import config from '@payload-config'
 import { getPayload } from 'payload'
 
@@ -116,24 +118,27 @@ export async function getProductSellingHistory(product: Product): Promise<{
       sort: ['-issuedAt', '-createdAt', '-id'],
       where: { 'items.product': { equals: product.id } },
       select: {
-        invoiceNumber: true, issuedAt: true,
-        items: { product: true, quantityMilliunits: true, netMinor: true, stock: { unitKey: true, unitName: true, piecesPerUnit: true } },
+        invoiceNumber: true, issuedAt: true, totalMinor: true, vatMinor: true,
+        items: { product: true, quantityMilliunits: true, netMinor: true, totalMinor: true, stock: { unitKey: true, unitName: true, piecesPerUnit: true } },
       },
     })
-    for (const invoice of result.docs) {
+    const credits = await findCreditsForInvoices(payload, result.docs.map(({ id }) => id))
+    const events = salesWithCredits(result.docs, credits)
+    for (const invoice of events) {
       for (const [index, row] of invoice.items.entries()) {
         if (productId(row.product) !== product.id) continue
         const key = row.stock?.unitKey || 'unrecorded'
         const unitName = row.stock?.unitKey ? row.stock.unitName || undefined : undefined
         const piecesPerUnit = row.stock?.piecesPerUnit ?? undefined
         const summary = summaries.get(key) ?? { name: unitName, piecesPerUnit, history: new PriceHistory(1_000), netMinor: 0, quantityMilliunits: 0 }
-        summary.history.add(row.netMinor, row.quantityMilliunits)
+        if (!invoice.originalInvoiceId) summary.history.add(row.netMinor, row.quantityMilliunits)
         summary.netMinor += row.netMinor
         summary.quantityMilliunits += row.quantityMilliunits
         summaries.set(key, summary)
-        if (recent.length < 15) recent.push({
+        recent.push({
           id: `${invoice.id}:${row.id ?? index}`,
-          invoiceId: invoice.id,
+          invoiceId: invoice.originalInvoiceId ?? invoice.id,
+          creditNoteId: invoice.originalInvoiceId ? invoice.id : undefined,
           invoiceNumber: invoice.invoiceNumber,
           issuedAt: invoice.issuedAt,
           unitName,
@@ -143,6 +148,8 @@ export async function getProductSellingHistory(product: Product): Promise<{
         })
       }
     }
+    recent.sort((a, b) => b.issuedAt.localeCompare(a.issuedAt) || b.id.localeCompare(a.id))
+    if (recent.length > 15) recent.length = 15
     if (!result.hasNextPage) break
   }
   return {

@@ -151,7 +151,7 @@ export function ReportsClient({
     ? [
         {
           key: 'grossSalesMinor',
-          label: dictionary.grossSales,
+          label: report.summary.creditsMinor ? dictionary.invoiceCredit.afterCredits : dictionary.grossSales,
           value: report.summary.grossSalesMinor,
         },
         {
@@ -183,7 +183,7 @@ export function ReportsClient({
     : [
         {
           key: 'grossSalesMinor',
-          label: dictionary.grossSales,
+          label: report.summary.creditsMinor ? dictionary.invoiceCredit.afterCredits : dictionary.grossSales,
           value: report.summary.grossSalesMinor,
         },
         { key: 'netSalesMinor', label: dictionary.netSales, value: report.summary.netSalesMinor },
@@ -571,6 +571,11 @@ export function ReportsClient({
           />
         </CardContent>
       </Card>
+
+      {report.summary.creditsMinor ? <Card className="grid gap-2 p-4 text-sm sm:grid-cols-2">
+        <p>{dictionary.invoiceCredit.beforeCredits} · {money(report.summary.grossSalesMinor + report.summary.creditsMinor)}</p>
+        <p>{dictionary.invoiceCredit.credits} · {money(report.summary.creditsMinor)}</p>
+      </Card> : null}
 
       <ReportSalesPayments dictionary={dictionary} payments={salesPayments} money={money}
         excludesVat={report.market.taxMode === 'saudiVat'} />
