@@ -12,17 +12,19 @@ import { getMoneyPeople } from '@/services/money'
 import { getProducts } from '@/services/products'
 import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from '@/services/settings'
+import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
 
 export const metadata: Metadata = { title: 'Record Past Sale' }
 
 export default async function HistoricalSalesPage() {
   await requirePosAccess('/historical-sales')
-  const [{ dictionary, locale }, employees, people, products, settings] = await Promise.all([
+  const [{ dictionary, locale }, employees, people, products, settings, stockUnitDefinitions] = await Promise.all([
     getDictionary(),
     getEmployees(),
     getMoneyPeople(false),
     getProducts(),
     getShopSettings(),
+    getStockUnitDefinitions(),
   ])
   const market = marketContextFromSettings(settings)
   if (!marketSupports(market.profile, 'historicalSales')) notFound()
@@ -42,6 +44,9 @@ export default async function HistoricalSalesPage() {
         <p className="mt-1 text-sm text-muted-foreground">
           {dictionary.historicalSalesDescription}
         </p>
+        {market.profile.taxMode === 'saudiVat' && (
+          <p className="mt-1 text-sm text-muted-foreground">{dictionary.saudiPastSaleNotice}</p>
+        )}
       </header>
       <CheckoutClient
         autoTranslateProducts={market.autoTranslateProducts}
@@ -59,6 +64,7 @@ export default async function HistoricalSalesPage() {
         secondaryLanguage={market.secondaryLanguage}
         settingsReady={areShopSettingsComplete(settings)}
         stockCosts={stockCosts}
+        stockUnitDefinitions={stockUnitDefinitions}
       />
     </div>
   )

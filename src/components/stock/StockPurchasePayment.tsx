@@ -12,10 +12,11 @@ import type { MoneyPerson } from '@/payload-types'
 const paymentModes = [{ key: 'paid', label: 'paidFull' }, { key: 'partial', label: 'partiallyPaid' }, { key: 'later', label: 'payLater' }] as const
 export type PurchasePaymentMode = (typeof paymentModes)[number]['key']
 
-export function StockPurchasePayment({ account, dictionary, mode, onAccountChange, onModeChange, people, supplierId, onSupplierChange, total, today }: {
+export function StockPurchasePayment({ account, dictionary, mode, onAccountChange, onModeChange, people, supplierId, onSupplierChange, total, today, defaults }: {
   account: CashAccount; dictionary: Dictionary; mode: PurchasePaymentMode | null; onAccountChange: (value: CashAccount) => void
   onModeChange: (value: PurchasePaymentMode | null) => void; people: MoneyPerson[]; supplierId: string
   onSupplierChange: (id: string) => void; total: number; today: string
+  defaults?: { paid?: string; dueDate?: string; bankName?: string; transactionReference?: string }
 }) {
   const copy = dictionary.stock
   const due = mode === 'partial' || mode === 'later'
@@ -36,15 +37,15 @@ export function StockPurchasePayment({ account, dictionary, mode, onAccountChang
           people={people} value={supplierId} optional={!due} onClear={!due ? () => onSupplierChange('') : undefined}
           onValueChange={(person) => onSupplierChange(person.id)} />
       </div>
-      {mode === 'partial' && <Label className="grid gap-1.5">{copy.paidNow}<Input name="paid" inputMode="decimal" required /></Label>}
-      {due && <Label className="grid gap-1.5">{dictionary.dueDateOptional}<Input name="dueDate" type="date" min={today} /></Label>}
+      {mode === 'partial' && <Label className="grid gap-1.5">{copy.paidNow}<Input name="paid" inputMode="decimal" defaultValue={defaults?.paid} required /></Label>}
+      {due && <Label className="grid gap-1.5">{dictionary.dueDateOptional}<Input name="dueDate" type="date" min={today} defaultValue={defaults?.dueDate} /></Label>}
       {paying && (
         <div className="space-y-3 sm:col-span-2">
           <CashAccountSelector dictionary={dictionary} value={account} onChange={onAccountChange} />
           {account === 'bank' && supplierId && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <Label className="grid gap-1.5">{dictionary.bankName}<Input name="bankName" maxLength={120} required /></Label>
-              <Label className="grid gap-1.5">{dictionary.transactionReference}<Input name="transactionReference" maxLength={120} required /></Label>
+              <Label className="grid gap-1.5">{dictionary.bankName}<Input name="bankName" maxLength={120} defaultValue={defaults?.bankName} required /></Label>
+              <Label className="grid gap-1.5">{dictionary.transactionReference}<Input name="transactionReference" maxLength={120} defaultValue={defaults?.transactionReference} required /></Label>
             </div>
           )}
         </div>

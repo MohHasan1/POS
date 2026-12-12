@@ -3,7 +3,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
-import type { BuyingUnitPrices, PurchasePricePoint } from '@/lib/product-pricing'
+import { buyingPriceSourceLabel, preferredBuyingEstimate, type BuyingUnitPrices, type PurchasePricePoint } from '@/lib/product-pricing'
 
 import { ProductBuyingChart } from './ProductBuyingChart'
 import { ProductRecentPurchases } from './ProductRecentPurchases'
@@ -19,7 +19,7 @@ export function ProductBuyingDetails({ units, chart, dictionary, market, locale 
   const money = (minor?: number) => minor === undefined ? '—' : formatMoney(minor, market, locale)
   const count = new Intl.NumberFormat(locale)
   const hasPurchases = units.some(({ observed }) => observed)
-  const hasFallback = units.some(({ fallbackMinor }) => fallbackMinor !== undefined)
+  const hasBuyingPrice = units.some((unit) => preferredBuyingEstimate(unit) !== undefined)
 
   return (
     <Card>
@@ -33,20 +33,27 @@ export function ProductBuyingDetails({ units, chart, dictionary, market, locale 
         )}
       </CardHeader>
       <CardContent className="space-y-6">
-        {hasPurchases ? (
-          <>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{dictionary.stock.unit}</TableHead>
-                  <TableHead className="text-right">{copy.lowest}</TableHead>
-                  <TableHead className="text-right">{copy.highest}</TableHead>
-                  <TableHead className="text-right">{copy.buyingEstimate} · {copy.sameUnit}</TableHead>
-                  <TableHead className="text-right">{copy.buyingEstimate} · {copy.allPurchases}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {units.map(({ key, name, pieces, observed, allPurchasesMinor }) => (
+        {(hasPurchases || hasBuyingPrice) && (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{dictionary.stock.unit}</TableHead>
+                <TableHead className="text-right">{copy.buyingPrice}</TableHead>
+                {hasPurchases && (
+                  <>
+                    <TableHead className="text-right">{copy.lowest}</TableHead>
+                    <TableHead className="text-right">{copy.highest}</TableHead>
+                    <TableHead className="text-right">{copy.buyingEstimate} · {copy.sameUnit}</TableHead>
+                    <TableHead className="text-right">{copy.buyingEstimate} · {copy.allPurchases}</TableHead>
+                  </>
+                )}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {units.map((unit) => {
+                const { key, name, pieces, observed, allPurchasesMinor } = unit
+                const buyingPrice = preferredBuyingEstimate(unit)
+                return (
                   <TableRow key={key}>
                     <TableCell className="font-medium">
                       {name}
@@ -54,37 +61,29 @@ export function ProductBuyingDetails({ units, chart, dictionary, market, locale 
                         {count.format(pieces)} · {dictionary.stock.pieces}
                       </span>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{money(observed?.minMinor)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{money(observed?.maxMinor)}</TableCell>
-                    <TableCell className="text-right font-medium tabular-nums">{money(observed?.averageMinor)}</TableCell>
-                    <TableCell className="text-right tabular-nums">{money(allPurchasesMinor)}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
+                      {money(buyingPrice?.amountMinor)}
+                      {buyingPrice && <span className="block text-xs font-normal text-muted-foreground">{buyingPriceSourceLabel(copy, buyingPrice.source)}</span>}
+                    </TableCell>
+                    {hasPurchases && (
+                      <>
+                        <TableCell className="text-right tabular-nums">{money(observed?.minMinor)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{money(observed?.maxMinor)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{money(observed?.averageMinor)}</TableCell>
+                        <TableCell className="text-right tabular-nums">{money(allPurchasesMinor)}</TableCell>
+                      </>
+                    )}
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                )
+              })}
+            </TableBody>
+          </Table>
+        )}
+        {hasPurchases ? (
+          <>
             <ProductRecentPurchases units={units} chart={chart} dictionary={dictionary} market={market} locale={locale} />
             <ProductBuyingChart units={units} chart={chart} dictionary={dictionary} market={market} locale={locale} />
           </>
-        ) : hasFallback ? (
-          <div className="space-y-2">
-            <p className="text-sm text-muted-foreground">{copy.noPurchases}</p>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{dictionary.stock.unit}</TableHead>
-                  <TableHead className="text-right">{copy.fallbackBuyingCost}</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {units.map(({ key, name, fallbackMinor }) => (
-                  <TableRow key={key}>
-                    <TableCell className="font-medium">{name}</TableCell>
-                    <TableCell className="text-right tabular-nums">{money(fallbackMinor)}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
         ) : <p className="text-sm text-muted-foreground">{copy.noPurchases}</p>}
       </CardContent>
     </Card>

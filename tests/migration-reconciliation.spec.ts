@@ -28,6 +28,8 @@ import { up as addSupplyCosts } from '@/migrations/20261126_080156_supply_costs'
 import { up as addSupplyStock } from '@/migrations/20261127_055314_supply_stock'
 import { up as addCashClosingReview } from '@/migrations/20261202_184951_cash_closing_review'
 import { up as addCashMovementShift } from '@/migrations/20261203_093204_cash_movement_shift'
+import { up as addSharedStockUnits } from '@/migrations/20261210_114740_shared_stock_units'
+import { up as addCheckoutPurchase } from '@/migrations/20261211_134121_checkout_purchase'
 import { up as addEmployeePayroll } from '@/lib/payroll-migration'
 import { up as addBusinessReports } from '@/lib/business-reports-migration'
 import { up as addMoneyOwed } from '@/lib/money-migration'
@@ -69,6 +71,12 @@ describe('SQLite migration reconciliation', () => {
     await addCashClosingReview(args)
     await addCashMovementShift(args)
     await addCashMovementShift(args)
+    await addSharedStockUnits(args)
+    await addSharedStockUnits(args)
+    await addCheckoutPurchase(args)
+    await addCheckoutPurchase(args)
+    assert((await db.run(sql`PRAGMA table_info('stock_purchases');`)).rows.some(({ name }) => name === 'checkout_invoice_id'))
+    assert((await db.run(sql`PRAGMA table_info('stock_purchases_items');`)).rows.some(({ name }) => name === 'line_total_minor'))
 
     const { rows } = await db.run(sql`PRAGMA table_info('payload_locked_documents_rels');`)
     const columns = new Set(rows.map((row) => String((row as unknown as { name: unknown }).name)))
@@ -86,6 +94,7 @@ describe('SQLite migration reconciliation', () => {
     assert.equal(columns.has('supplies_id'), true)
     assert.equal(columns.has('supply_usages_id'), true)
     assert.equal(columns.has('supply_purchases_id'), true)
+    assert.equal(columns.has('stock_unit_definitions_id'), true)
     const invoiceColumns = await db.run(sql`PRAGMA table_info('invoices');`)
     const invoiceColumnNames = new Set(invoiceColumns.rows.map((row) => String(row.name)))
     assert.equal(invoiceColumnNames.has('entry_source'), true)
@@ -105,6 +114,42 @@ describe('SQLite migration reconciliation', () => {
     const personColumnNames = new Set(personColumns.rows.map((row) => String(row.name)))
     assert.equal(personColumnNames.has('email'), true)
     assert.equal(personColumnNames.has('address'), true)
+  })
+
+  it('links legacy stock units by name and size while preserving their barcodes, prices, and keys', async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'quickpos-shared-stock-units-'))
+    const client = createClient({ url: `file:${path.join(directory, 'legacy.db')}` })
+    const db = drizzle(client) as unknown as MigrateUpArgs['db']
+    const args = { db } as MigrateUpArgs
+    try {
+      await db.run(sql`CREATE TABLE payload_locked_documents_rels (id integer PRIMARY KEY NOT NULL);`)
+      await db.run(sql`CREATE TABLE products_stock_units (id text PRIMARY KEY, name text, pieces integer,
+        key text, price_minor integer, fallback_cost_minor integer, external_code text);`)
+      await db.run(sql`INSERT INTO products_stock_units VALUES
+        ('a', 'PACK', 10, 'a-key', 2200, 1000, '111111'),
+        ('b', 'Pack', 10, 'b-key', 3300, 1500, '222222'),
+        ('c', 'Pack', 13, 'c-key', 5500, 2000, '333333'),
+        ('d', 'Piece', 1, 'piece', 1100, 200, '444444');`)
+      const original = sql`SELECT id, name, pieces, key, price_minor, fallback_cost_minor, external_code FROM products_stock_units ORDER BY id;`
+      const before = (await db.run(original)).rows
+      await addSharedStockUnits(args)
+      const links = sql`SELECT definition_id FROM products_stock_units ORDER BY id;`
+      const { rows: [a, b, c, d] } = await db.run(links)
+      assert(a.definition_id)
+      assert.equal(a.definition_id, b.definition_id)
+      assert.notEqual(a.definition_id, c.definition_id)
+      assert.equal(d.definition_id, 'piece')
+      assert.deepEqual((await db.run(original)).rows, before)
+      await db.run(sql`UPDATE products_stock_units SET custom_buying_price_minor = 0, use_custom_buying_price = 1 WHERE id = 'a';`)
+      await addSharedStockUnits(args)
+      assert.deepEqual((await db.run(links)).rows, [a, b, c, d])
+      assert.deepEqual((await db.run(sql`SELECT custom_buying_price_minor, use_custom_buying_price FROM products_stock_units WHERE id = 'a';`)).rows,
+        [{ custom_buying_price_minor: 0, use_custom_buying_price: 1 }])
+      assert.deepEqual((await db.run(sql`PRAGMA foreign_key_check;`)).rows, [])
+    } finally {
+      client.close()
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 
   it('copies default estimates to existing open supply cards once and preserves finished records', async () => {

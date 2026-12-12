@@ -1,8 +1,7 @@
 import config from '@payload-config'
-import { getPayload, type PayloadRequest } from 'payload'
+import { getPayload, type PayloadRequest, type Where } from 'payload'
 
-import { nextInvoiceNumber } from '@/lib/invoice-number'
-import { marketDateKey } from '@/lib/calendar'
+import { invoiceNumberPrefix, nextInvoiceNumber, type InvoiceSeries } from '@/lib/invoice-number'
 import type { CashAccount } from '@/lib/cash'
 import {
   localizedName,
@@ -30,8 +29,8 @@ export type FinalizeInvoiceOptions = {
   deductHistoricalStock?: boolean
   unpaid?: boolean
   entrySource?: Invoice['entrySource']
+  preferredPurchaseId?: string
   externalReference?: string
-  generateQr?: boolean
   issuedAt?: Date
   issuedAtPrecision?: Invoice['issuedAtPrecision']
   salesChannel?: Invoice['salesChannel']
@@ -73,10 +72,11 @@ export async function findByIdempotencyKey(
 async function allocateInvoiceNumber(
   issuedAt: Date,
   profile: MarketProfile,
+  series: InvoiceSeries,
   req?: Partial<PayloadRequest>,
 ): Promise<string> {
   const payload = await getPayload({ config })
-  const prefix = `INV-${marketDateKey(issuedAt, profile)}-`
+  const prefix = invoiceNumberPrefix(issuedAt, profile, series)
   const result = await payload.find({
     collection: 'invoices',
     limit: 1,
@@ -84,7 +84,7 @@ async function allocateInvoiceNumber(
     sort: '-invoiceNumber',
     where: { invoiceNumber: { like: prefix } },
   })
-  return nextInvoiceNumber(issuedAt, result.docs[0]?.invoiceNumber, profile)
+  return nextInvoiceNumber(issuedAt, result.docs[0]?.invoiceNumber, profile, series)
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -118,7 +118,7 @@ function resolveItem(
     quantityMilliunits: item.quantityMilliunits,
     unitPriceMinor: item.unitPriceMinor,
     vatCategory,
-  })
+  }, item.lineSubtotalMinor)
 
   const unitCostMinor = product ? (product.unitCostMinor ?? 0) : undefined
   const cost =
@@ -145,7 +145,8 @@ export async function finalizeInvoice(
   options: FinalizeInvoiceOptions = {},
   req?: Partial<PayloadRequest>,
 ): Promise<Invoice> {
-  const postsStock = options.entrySource !== 'paperBackfill' || options.deductHistoricalStock === true
+  const historical = options.entrySource === 'paperBackfill'
+  const postsStock = !historical || options.deductHistoricalStock === true
   if (req?.transactionID == null && postsStock && input.items.some((item) => item.productId)) {
     return withStockTransaction((transaction) => finalizeInvoice(input, options, transaction))
   }
@@ -163,14 +164,17 @@ export async function finalizeInvoice(
   }
   const market = marketContextFromSettings(settings)
   const { profile, secondaryLanguage } = market
-  if (options.entrySource === 'paperBackfill' && !marketSupports(profile, 'historicalSales')) {
+  if (historical && !marketSupports(profile, 'historicalSales')) {
     throw new Error('Historical sales are not available for this market.')
   }
-  const expectedType = profile.taxMode === 'none' ? 'sales' : input.invoiceType
+  const { invoiceType } = input
   if (profile.taxMode === 'none' && input.invoiceType !== 'sales') {
     throw new Error('Bangladesh uses the Sales Invoice type.')
   }
-  if (profile.taxMode === 'saudiVat' && input.invoiceType === 'sales') {
+  if (historical && invoiceType !== 'sales') {
+    throw new Error('Record past sales as internal sales records.')
+  }
+  if (!historical && profile.taxMode === 'saudiVat' && invoiceType === 'sales') {
     throw new Error('Choose a Saudi simplified or standard tax invoice.')
   }
 
@@ -184,14 +188,14 @@ export async function finalizeInvoice(
       : new Map<string, number>()
 
   const buyer =
-    expectedType === 'standard'
+    invoiceType === 'standard'
       ? {
           ...input.buyer,
           address: input.buyer?.address?.trim() || DEFAULT_INVOICE_ADDRESS,
         }
       : undefined
 
-  if (expectedType === 'standard') {
+  if (invoiceType === 'standard') {
     if (!buyer?.name?.trim()) {
       throw new Error('Standard invoices require the buyer name.')
     }
@@ -208,6 +212,7 @@ export async function finalizeInvoice(
   const customer = input.customerPersonId ? await activePerson(input.customerPersonId, req) : undefined
   const items: Invoice['items'] = []
   const movements: Awaited<ReturnType<typeof prepareStockMovement>>[] = []
+  const preferredPurchase = options.preferredPurchaseId ? { id: options.preferredPurchaseId, usedPiecesByLot: new Map<string, number>() } : undefined
   const postedAt = new Date().toISOString()
   for (const item of input.items) {
     const product = item.productId
@@ -215,14 +220,14 @@ export async function finalizeInvoice(
       : undefined
     const line = resolveItem(item, product, profile)
     if (product?.trackStock) {
-      if (!product.active && options.entrySource !== 'paperBackfill') throw new Error('This stocked product is inactive.')
+      if (!product.active && !historical) throw new Error('This stocked product is inactive.')
       if (item.quantityMilliunits % 1_000) throw new Error('Enter a whole quantity for stocked products.')
       const unit = resolveStockUnit(product, item.stockUnitKey, 'sell')
       const quantity = item.quantityMilliunits / 1_000
       const pieces = quantity * unit.pieces
       const movement = postsStock && transaction
         ? await prepareStockMovement(transaction, product, -pieces, postedAt,
-          { kind: 'sale', fallback: stockFallback(unit), ...stockPerson(customer) })
+          { kind: 'sale', fallback: stockFallback(unit), preferredPurchase, ...stockPerson(customer) })
         : undefined
       if (postsStock && !movement) throw new Error('Stock changes require a database transaction.')
       if (movement) movements.push(movement)
@@ -252,7 +257,7 @@ export async function finalizeInvoice(
     registrations: (settings.registrations || []).map(({ type, value }) => ({ type, value })),
   }
   const qrPayload =
-    profile.taxMode === 'saudiVat' && options.generateQr !== false
+    profile.taxMode === 'saudiVat' && !historical
       ? encodeZatcaQr({
           sellerName: seller.nameArabic!,
           vatNumber: seller.vatNumber!,
@@ -262,8 +267,9 @@ export async function finalizeInvoice(
         })
       : undefined
 
+  const series = historical && profile.taxMode === 'saudiVat' ? 'PAST' : 'INV'
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const invoiceNumber = await allocateInvoiceNumber(issuedAt, profile, req)
+    const invoiceNumber = await allocateInvoiceNumber(issuedAt, profile, series, req)
     let invoice: Invoice
     try {
       invoice = await payload.create({
@@ -272,7 +278,7 @@ export async function finalizeInvoice(
         data: {
           invoiceNumber,
           idempotencyKey: input.idempotencyKey,
-          invoiceType: expectedType,
+          invoiceType,
           countryCode: profile.countryCode,
           currencyCode: profile.currencyCode,
           currencyMinorUnitDigits: profile.minorUnitDigits,
@@ -318,20 +324,56 @@ export async function finalizeInvoice(
   throw new Error('Unable to allocate a unique invoice number.')
 }
 
+const oldestInvoiceFirst = ['issuedAt', 'invoiceNumber']
+const newestInvoiceFirst = oldestInvoiceFirst.map((field) => `-${field}`)
+
+function invoiceSearchFilter(search?: string): Where | undefined {
+  const query = search?.trim()
+  return query
+    ? { or: [{ invoiceNumber: { contains: query } }, { externalReference: { contains: query } }] }
+    : undefined
+}
+
 export async function getInvoices(search?: string, limit = 100): Promise<Invoice[]> {
   const payload = await getPayload({ config })
-  const query = search?.trim()
   const result = await payload.find({
     collection: 'invoices',
     limit,
-    sort: '-issuedAt',
-    where: query
-      ? {
-          or: [{ invoiceNumber: { contains: query } }, { externalReference: { contains: query } }],
-        }
-      : undefined,
+    sort: newestInvoiceFirst,
+    where: invoiceSearchFilter(search),
   })
   return result.docs
+}
+
+export async function getAdjacentInvoiceIds(invoice: Pick<Invoice, 'issuedAt' | 'invoiceNumber'>, search?: string) {
+  const payload = await getPayload({ config })
+  const searchFilter = invoiceSearchFilter(search)
+  const { issuedAt, invoiceNumber } = invoice
+
+  async function findAdjacent(operator: 'less_than' | 'greater_than', sort: string[]) {
+    const adjacent: Where = {
+      or: [
+        { issuedAt: { [operator]: issuedAt } },
+        { and: [{ issuedAt: { equals: issuedAt } }, { invoiceNumber: { [operator]: invoiceNumber } }] },
+      ],
+    }
+    const result = await payload.find({
+      collection: 'invoices',
+      depth: 0,
+      limit: 1,
+      pagination: false,
+      select: { id: true },
+      sort,
+      where: searchFilter ? { and: [adjacent, searchFilter] } : adjacent,
+    })
+    return result.docs[0]?.id ?? null
+  }
+
+  const [older, newer] = await Promise.all([
+    findAdjacent('less_than', newestInvoiceFirst),
+    findAdjacent('greater_than', oldestInvoiceFirst),
+  ])
+  return { older, newer }
 }
 
 export async function getInvoice(id: string): Promise<Invoice | null> {

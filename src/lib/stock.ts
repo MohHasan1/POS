@@ -1,7 +1,9 @@
 import type { Invoice, Product } from '@/payload-types'
 import { z } from 'zod'
 
-export const baseStockUnit = 'piece'
+import { pieceDefinition, stockUnitDefinitionIdSchema } from './stock-unit-definitions'
+
+export const baseStockUnit = pieceDefinition.id
 export const generatedCodePrefix = 'QP-'
 export const maxStockAmount = 99_999_999_999
 export const maxStockPieces = 1_000_000_000
@@ -12,26 +14,31 @@ export type StockLevel = (typeof stockLevels)[number]
 export const stockUnitKeySchema = z.union([z.literal(baseStockUnit), z.uuid()])
 const optionalText = (length: number) => z.string().trim().max(length).optional()
 
-export const stockUnitSizeSchema = z.object({
-  name: z.string().trim().min(1).max(60),
-  pieces: z.int().min(1).max(100_000),
-})
-
 export const stockSettingsSchema = z.object({
   productId: z.uuid(),
   trackStock: z.boolean(),
   lowStockThreshold: z.int().min(0).max(maxStockPieces).optional(),
-  units: z.array(stockUnitSizeSchema.extend({
+  units: z.array(z.object({
     key: stockUnitKeySchema,
+    definitionId: stockUnitDefinitionIdSchema.optional(),
     buy: z.boolean(),
     sell: z.boolean(),
     priceMinor: z.int().min(0).max(100_000_000).optional(),
     fallbackCostMinor: z.int().min(0).max(maxStockAmount).nullable().optional(),
+    customBuyingPriceMinor: z.int().min(0).max(maxStockAmount).nullable().optional(),
+    useCustomBuyingPrice: z.boolean().optional(),
     externalCode: optionalText(80),
   })).min(1).max(30),
 })
 
 const paymentAccount = z.enum(['cash', 'bank'])
+const purchaseLine = z.object({
+  productId: z.uuid(),
+  unitKey: stockUnitKeySchema,
+  quantity: z.int().min(1).max(maxPurchaseQuantity),
+  excludedVatMinor: z.int().min(0).max(maxStockAmount).optional(),
+})
+const purchaseMoneySchema = z.int().min(0).max(maxStockAmount)
 export const stockPurchaseSchema = z.object({
   id: z.uuid(),
   supplierId: z.uuid().optional(),
@@ -39,19 +46,18 @@ export const stockPurchaseSchema = z.object({
   dueDate: z.iso.date().optional(),
   reference: optionalText(120),
   note: optionalText(500),
-  items: z.array(z.object({
-    productId: z.uuid(),
-    unitKey: stockUnitKeySchema,
-    quantity: z.int().min(1).max(maxPurchaseQuantity),
-    unitPriceMinor: z.int().min(0).max(maxStockAmount),
-    excludedVatMinor: z.int().min(0).max(maxStockAmount).optional(),
-  })).min(1).max(100),
+  items: z.array(purchaseLine.extend({ unitPriceMinor: purchaseMoneySchema })).min(1).max(100),
   paymentMode: z.enum(['paid', 'partial', 'later']),
   paidMinor: z.int().min(0).max(maxStockAmount).optional(),
   paymentAccount: paymentAccount.optional(),
   bankName: optionalText(120),
   transactionReference: optionalText(120),
 })
+
+export const checkoutPurchaseSchema = stockPurchaseSchema.extend({
+  items: z.array(purchaseLine.extend({ lineTotalMinor: purchaseMoneySchema })).min(1).max(100),
+}).refine(({ items }) => items.every(({ lineTotalMinor, excludedVatMinor }) => (excludedVatMinor ?? 0) <= lineTotalMinor),
+  'Purchase VAT cannot be greater than the line total.')
 
 export const stockCountSchema = z.object({
   id: z.uuid(),
@@ -64,8 +70,14 @@ export const stockCountSchema = z.object({
 
 export type StockSettingsInput = z.input<typeof stockSettingsSchema>
 export type StockPurchaseInput = z.input<typeof stockPurchaseSchema>
+export type CheckoutPurchaseInput = z.input<typeof checkoutPurchaseSchema>
 export type StockCountInput = z.input<typeof stockCountSchema>
 type StockProduct = Pick<Product, 'id' | 'trackStock' | 'stockUnits' | 'priceMinor'>
+export type ProductStockUnit = NonNullable<Product['stockUnits']>[number]
+
+export function stockUnitDefinitionId(definition: ProductStockUnit['definition']) {
+  return typeof definition === 'string' ? definition : definition?.id
+}
 
 export function stockUnitIdentity(productId: string, unitKey: string) {
   return productId + ':' + unitKey
@@ -77,9 +89,10 @@ export function stockRestockHref(productId: string) {
 
 export function stockUnits(product: StockProduct) {
   const base = product.stockUnits?.find(({ key }) => key === baseStockUnit)
-  const units = product.trackStock && product.stockUnits?.length
+  const units: ProductStockUnit[] = product.trackStock && product.stockUnits?.length
     ? product.stockUnits
-    : [{ key: baseStockUnit, name: 'Piece', pieces: 1, buy: false, sell: true, externalCode: base?.externalCode, fallbackCostMinor: null }]
+    : [{ key: baseStockUnit, name: pieceDefinition.name, pieces: 1, definition: pieceDefinition.id,
+        buy: false, sell: true, externalCode: base?.externalCode, fallbackCostMinor: null }]
   const firstSellable = units.find(({ sell }) => sell)?.key
   return units.map((unit) => ({
     ...unit,
@@ -126,10 +139,27 @@ export function proportionalStockCost(cost: number, numerator: number, denominat
   return Number((amount * 2n + BigInt(denominator)) / (2n * BigInt(denominator)))
 }
 
-export function purchaseAmounts(quantity: number, priceMinor: number, excludedVatMinor: number) {
-  const totalMinor = checkedStockAmount(quantity * priceMinor)
+export function allocatedPurchaseCost(totalMinor: number, pieces: number, previouslyUsed: number, used: number) {
+  return proportionalStockCost(totalMinor, previouslyUsed + used, pieces) - proportionalStockCost(totalMinor, previouslyUsed, pieces)
+}
+
+type PurchasePrice = { quantity: number; unitPriceMinor: number; lineTotalMinor?: number | null }
+
+export function purchaseLineTotal({ quantity, unitPriceMinor, lineTotalMinor }: PurchasePrice) {
+  return lineTotalMinor ?? quantity * unitPriceMinor
+}
+
+export function purchaseAmounts(quantity: number, priceMinor: number, excludedVatMinor: number, lineTotalMinor?: number | null) {
+  const totalMinor = checkedStockAmount(purchaseLineTotal({ quantity, unitPriceMinor: priceMinor, lineTotalMinor }))
   if (excludedVatMinor > totalMinor) throw new Error('Purchase VAT cannot be greater than the line total.')
   return { totalMinor, costMinor: totalMinor - excludedVatMinor }
+}
+
+export function checkoutPurchaseLot(onHand: number, purchased: number, salePieces: number, reservedSoFar: number) {
+  const reserved = Math.min(purchased, salePieces - reservedSoFar)
+  const excess = purchased - reserved
+  const availableExcess = Math.min(excess, Math.max(0, onHand - reservedSoFar + excess))
+  return { reserved, remainingPieces: reserved + availableExcess }
 }
 
 type StockSaleLine = { productId?: string; quantityMilliunits: number; piecesPerUnit?: number }

@@ -2,15 +2,17 @@ import config from '@payload-config'
 import { getPayload, type Payload, type Where } from 'payload'
 
 import {
-  baseStockUnit, checkedStockAmount, generatedCodePrefix, proportionalStockCost, stockCountFallback, stockCountSchema, stockSettingsSchema,
-  type StockCountInput, type StockSettingsInput,
+  baseStockUnit, checkedStockAmount, generatedCodePrefix, proportionalStockCost, stockCountFallback, stockCountSchema,
+  stockSettingsSchema, stockUnitDefinitionId, type ProductStockUnit, type StockCountInput, type StockSettingsInput,
 } from '@/lib/stock'
-import type { StockPurchase } from '@/payload-types'
+import type { Product, StockPurchase } from '@/payload-types'
+import { stockUnitDefinitionIdentity } from '@/lib/stock-unit-definitions'
 import { getTrackedProduct, prepareStockMovement, saveStockMovement, withStockTransaction } from './stock-ledger'
+import { requireActiveStockUnitDefinition } from './stock-unit-definitions'
 
 const pageSize = 20
 
-export async function saveStockSettings(input: StockSettingsInput) {
+export async function saveStockSettings(input: StockSettingsInput): Promise<Product> {
   const settings = stockSettingsSchema.parse(input)
   return withStockTransaction(async (req) => {
     const { payload } = req
@@ -20,22 +22,49 @@ export async function saveStockSettings(input: StockSettingsInput) {
     }
     const seen = new Set<string>()
     const former = new Map(product.stockUnits?.map((unit) => [unit.key, unit]))
-    const units = settings.units.map((unit) => {
+    const assignedDefinitions = new Set<string>()
+    const legacySizes = new Set<string>()
+    for (const { key } of settings.units) {
+      const previous = former.get(key)
+      if (!previous) continue
+      const id = stockUnitDefinitionId(previous.definition)
+      if (id) assignedDefinitions.add(id)
+      else legacySizes.add(stockUnitDefinitionIdentity(previous.name, previous.pieces))
+    }
+    const units: ProductStockUnit[] = []
+    for (const { definitionId, externalCode: rawCode, ...unit } of settings.units) {
       if (seen.has(unit.key)) throw new Error('Each unit can only be configured once.')
       seen.add(unit.key)
       const previous = former.get(unit.key)
-      if ((previous && previous.pieces !== unit.pieces) || (unit.key === baseStockUnit && unit.pieces !== 1)) {
-        throw new Error('Create another unit to change the number of pieces in an existing pack.')
+      const previousDefinition = stockUnitDefinitionId(previous?.definition)
+      if (previous && definitionId && definitionId !== previousDefinition) {
+        throw new Error('Remove the existing unit and add a different unit to change its size.')
       }
-      const externalCode = unit.externalCode?.toUpperCase() || null
+      if (!previous && !definitionId && unit.key !== baseStockUnit) throw new Error('Choose a unit from the unit catalog.')
+      const selected = previous ? null : await requireActiveStockUnitDefinition(definitionId ?? baseStockUnit, req)
+      if (selected) {
+        if (assignedDefinitions.has(selected.id) || legacySizes.has(selected.identity)) {
+          throw new Error('This product already uses that unit.')
+        }
+        assignedDefinitions.add(selected.id)
+      }
+      const { name, pieces } = (previous ?? selected)!
+      if (unit.key === baseStockUnit && pieces !== 1) throw new Error('The base unit must contain one piece.')
+      const customBuyingPriceMinor = unit.customBuyingPriceMinor === undefined ? previous?.customBuyingPriceMinor : unit.customBuyingPriceMinor
+      const useCustomBuyingPrice = unit.useCustomBuyingPrice ?? previous?.useCustomBuyingPrice ?? false
+      if (useCustomBuyingPrice && customBuyingPriceMinor == null) {
+        throw new Error('Enter a custom buying price or turn off the override.')
+      }
+      const externalCode = rawCode?.toUpperCase() || null
       if (externalCode?.startsWith(generatedCodePrefix)) throw new Error('Use a manufacturer code outside the reserved QP- prefix.')
-      return { ...unit, id: previous?.id, externalCode }
-    })
+      units.push({ ...unit, id: previous?.id, definition: previousDefinition ?? selected?.id, name, pieces,
+        externalCode, customBuyingPriceMinor, useCustomBuyingPrice })
+    }
     const sellUnit = units.find(({ sell }) => sell)
     if (settings.trackStock && (!sellUnit || !units.some(({ buy }) => buy))) {
       throw new Error('Enable at least one unit for purchases and one for sales.')
     }
-    if (settings.trackStock && units.some(({ sell, priceMinor }) => sell && priceMinor === undefined)) {
+    if (settings.trackStock && units.some(({ sell, priceMinor }) => sell && priceMinor == null)) {
       throw new Error('Set a price for each sellable unit.')
     }
     const codes = units.flatMap(({ externalCode }) => externalCode ? [externalCode] : [])
@@ -57,7 +86,7 @@ export async function saveStockSettings(input: StockSettingsInput) {
       collection: 'products', id: product.id, req, depth: 0,
       data: {
         trackStock: settings.trackStock, lowStockThreshold: settings.lowStockThreshold ?? null,
-        priceMinor: settings.trackStock ? sellUnit!.priceMinor : product.priceMinor,
+        priceMinor: settings.trackStock ? sellUnit?.priceMinor ?? product.priceMinor : product.priceMinor,
         stockUnits: units,
       },
     })
@@ -157,5 +186,14 @@ export async function getStockPurchase(id: string) {
   const record = await payload.findByID({ collection: 'stock-purchases', id, depth: 0, disableErrors: true })
   if (!record) return null
   const [purchase] = await getPurchaseBalances(payload, [record])
+  return purchase
+}
+
+export async function getCheckoutStockPurchase(invoiceId: string) {
+  const payload = await getPayload({ config })
+  const { docs: [purchase] } = await payload.find({
+    collection: 'stock-purchases', depth: 0, limit: 1, pagination: false, select: { number: true },
+    where: { checkoutInvoice: { equals: invoiceId } },
+  })
   return purchase
 }

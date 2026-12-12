@@ -9,6 +9,7 @@ import { getDictionary } from '@/lib/localization'
 import { getDocumentMarket, marketLocale } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import { requirePosAccess } from '@/lib/require-pos-access'
+import { purchaseLineTotal } from '@/lib/stock'
 import { getShopSettings } from '@/services/settings'
 import { getStockPurchase } from '@/services/stock'
 
@@ -18,6 +19,7 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
   const [{ dictionary, locale }, purchase, settings] = await Promise.all([getDictionary(), getStockPurchase(id), getShopSettings()])
   if (!purchase) notFound()
   const { record, account, paid, remaining } = purchase
+  const invoiceId = typeof record.checkoutInvoice === 'string' ? record.checkoutInvoice : record.checkoutInvoice?.id
   const market = getDocumentMarket(record)
   const displayLocale = marketLocale(market, locale)
   const copy = dictionary.stock
@@ -27,6 +29,7 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
     <div className="report-print mx-auto max-w-5xl space-y-4">
       <div className="no-print flex flex-wrap justify-end gap-2">
         <Link href="/stock/purchases" className={buttonVariants({ variant: 'outline' })}>{copy.purchases}</Link>
+        {invoiceId && <Link href={`/invoices/${encodeURIComponent(invoiceId)}`} className={buttonVariants({ variant: 'outline' })}>{copy.linkedSale}</Link>}
         {account && <Link className={buttonVariants({ variant: 'outline' })} href={`/money/we-owe?record=${encodeURIComponent(account.recordNumber)}`}>{copy.payable}</Link>}
         <PrintButton label={copy.printPurchase} documentTitle={record.number} />
       </div>
@@ -55,8 +58,8 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
               <TableCell>{row.unitName}</TableCell>
               <TableCell className="text-right tabular-nums">{row.quantity}</TableCell>
               <TableCell className="text-right tabular-nums">{row.quantity * row.piecesPerUnit}</TableCell>
-              <TableCell className="text-right tabular-nums">{money(row.unitPriceMinor)}</TableCell>
-              <TableCell className="text-right tabular-nums">{money(row.quantity * row.unitPriceMinor)}</TableCell>
+              <TableCell className="text-right tabular-nums">{row.lineTotalMinor != null && row.quantity * row.unitPriceMinor !== row.lineTotalMinor && '≈ '}{money(row.unitPriceMinor)}</TableCell>
+              <TableCell className="text-right tabular-nums">{money(purchaseLineTotal(row))}</TableCell>
             </TableRow>
           ))}</TableBody>
         </Table>

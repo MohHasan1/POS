@@ -16,6 +16,8 @@ import { marketLocale, type MarketProfile } from '@/lib/market'
 import { decimalToMinor, formatMoney, minorToDecimal } from '@/lib/money'
 import type { CashSaleReview } from '@/services/cash-sale-review'
 
+import { CashInvoiceLink } from './CashInvoiceLink'
+
 const pageSize = 20
 type ReviewMode = keyof CashSaleReview
 
@@ -87,7 +89,9 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
         </DialogHeader>
         {receipt ? (
           <form onSubmit={confirm} className="space-y-4">
-            <p className="font-medium">{receipt.invoiceNumber} · {money(receipt.totalMinor)}</p>
+            <p className="font-medium">
+              <CashInvoiceLink invoiceId={receipt.id}>{receipt.invoiceNumber}</CashInvoiceLink> · {money(receipt.totalMinor)}
+            </p>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="bank-received-date">{dictionary.paymentDate}</Label>
@@ -125,7 +129,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
                       {legacy && <TableCell><Checkbox checked={selected.includes(sale.id)} disabled={saving}
                         aria-label={sale.invoiceNumber} onCheckedChange={(checked) =>
                           setSelected((previous) => checked ? [...previous, sale.id] : previous.filter((id) => id !== sale.id))} /></TableCell>}
-                      <TableCell>{sale.invoiceNumber}</TableCell>
+                      <TableCell><CashInvoiceLink invoiceId={sale.id}>{sale.invoiceNumber}</CashInvoiceLink></TableCell>
                       <TableCell>{formatMarketDateTime(sale.issuedAt, market, dateLocale)}</TableCell>
                       <TableCell className="text-right tabular-nums">{money(sale.totalMinor)}</TableCell>
                       {!legacy && <TableCell><Button size="sm" variant="outline" onClick={() => { setReceipt(sale); setError('') }}>{copy.confirmReceipt}</Button></TableCell>}

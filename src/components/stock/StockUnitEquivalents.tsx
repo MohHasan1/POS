@@ -1,5 +1,6 @@
 import type { Dictionary } from '@/lib/localization'
 import { stockUnits } from '@/lib/stock'
+import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 import { cn } from '@/lib/utils'
 import type { Product } from '@/payload-types'
 
@@ -23,7 +24,7 @@ export function StockUnitEquivalents({ product, dictionary, locale, includeSingl
       {units.map(({ key, name, pieces }) => {
         const whole = Math.floor(absolute / pieces)
         const loose = absolute % pieces
-        const packs = `${count.format(whole)} × ${name}`
+        const packs = `${count.format(whole)} × ${stockUnitLabel(name, pieces, copy.pieces)}`
         const loosePieces = `${count.format(loose)} ${(loose === 1 ? copy.piece : copy.pieces).toLocaleLowerCase(locale)}`
         const quantity = loose ? `${packs} + ${loosePieces}` : packs
 

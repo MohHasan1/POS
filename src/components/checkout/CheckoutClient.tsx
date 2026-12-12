@@ -37,6 +37,7 @@ import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import { dateInputToISOString, formatMarketDate, todayDateInput } from '@/lib/calendar'
 import { estimateCartCosts, type CheckoutStockCosts } from '@/lib/checkout-cost'
+import { previewCheckoutPurchase } from '@/lib/checkout-purchase-preview'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { localizedName, marketLocale, normalizedTranslations, type MarketProfile, type SecondaryLanguage } from '@/lib/market'
 import { decimalToMinor, formatMoney, minorToDecimal } from '@/lib/money'
@@ -48,16 +49,19 @@ import {
 } from '@/lib/pos-types'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
 import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine, maxAdjustedSubtotalMinor } from '@/lib/vat'
-import { findScan, stockSalePiecesByProduct, stockShortages, stockUnits } from '@/lib/stock'
+import { findScan, stockSalePiecesByProduct, stockShortages, stockUnits, type CheckoutPurchaseInput } from '@/lib/stock'
+import { stockUnitLabel, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import type { MoneyPerson } from '@/payload-types'
 
-import type { CartItem } from './checkout-cart'
+import { updateCartItemPricing, type CartItem } from './checkout-cart'
 import { CheckoutCustomProductDialog } from './CheckoutCustomProductDialog'
+import { CheckoutLineTotals } from './CheckoutLineTotals'
 import { CheckoutProductList } from './CheckoutProductList'
 import { CheckoutProductNames } from './CheckoutProductNames'
+import { CheckoutPurchaseDialog, CheckoutPurchaseSummary } from './CheckoutPurchaseDialog'
 import { CheckoutQuickRestock } from './CheckoutQuickRestock'
 import { CheckoutTotalAdjustment } from './CheckoutTotalAdjustment'
-import { CheckoutBuyingEstimate, CheckoutCostValue, sellingPriceLabel } from './CheckoutUnitPrices'
+import { CheckoutBuyingPrice, CheckoutCostValue, sellingPriceLabel } from './CheckoutUnitPrices'
 
 function itemSecondaryName(item: CartItem, language: SecondaryLanguage) {
   return localizedName(
@@ -85,6 +89,7 @@ export function CheckoutClient({
   secondaryLanguage,
   settingsReady,
   stockCosts,
+  stockUnitDefinitions,
 }: {
   autoTranslateProducts: boolean
   buyingEstimates?: ProductBuyingEstimates
@@ -101,12 +106,14 @@ export function CheckoutClient({
   secondaryLanguage: SecondaryLanguage
   settingsReady: boolean
   stockCosts?: CheckoutStockCosts
+  stockUnitDefinitions: StockUnitDefinitionSummary[]
 }) {
   const router = useRouter()
   const [search, setSearch] = useState('')
   const [scanError, setScanError] = useState(false)
   const [deductHistoricalStock, setDeductHistoricalStock] = useState(false)
   const [cart, setCart] = useState<CartItem[]>([])
+  const [purchaseDraft, setPurchaseDraft] = useState<CheckoutPurchaseInput | null>(null)
   const [invoiceType, setInvoiceType] = useState<'sales' | 'simplified' | 'standard'>(
     market.taxMode === 'none' ? 'sales' : 'simplified',
   )
@@ -148,7 +155,8 @@ export function CheckoutClient({
       .some((value) => value!.toLocaleLowerCase().includes(query)),
   )
   const historical = saleMode === 'historical'
-  const unadjustedLines = cart.map((item) => calculateLine(item))
+  const purchase = historical ? null : purchaseDraft
+  const unadjustedLines = cart.map((item) => calculateLine(item, item.lineSubtotalMinor))
   const originalSubtotalMinor = unadjustedLines.reduce((sum, item) => sum + item.netMinor, 0)
   const canAdjustTotal = originalSubtotalMinor > 0
   const parsedSubtotal = canAdjustTotal && adjustedSubtotal !== null ? decimalToMinor(adjustedSubtotal, market) : null
@@ -156,7 +164,12 @@ export function CheckoutClient({
   const invalidAdjustedTotal = canAdjustTotal && adjustedSubtotal !== null && adjustedSubtotalMinor === null
   const calculated = applyInvoiceSubtotal(unadjustedLines, adjustedSubtotalMinor ?? undefined)
   const deductFromStock = !historical || deductHistoricalStock
-  const cartCosts = stockCosts ? estimateCartCosts(stockCosts, cart, deductFromStock) : []
+  const requestedStock = stockSalePiecesByProduct(cart)
+  const stockPreview = previewCheckoutPurchase(products, stockCosts, requestedStock, purchase)
+  const cartCosts = stockPreview.costs ? estimateCartCosts(stockPreview.costs, cart, deductFromStock) : []
+  const invalidPurchase = purchase?.items.some(({ productId, unitKey }) => !requestedStock.has(productId) ||
+    !products.some((product) => product.id === productId && product.active && product.trackStock &&
+      stockUnits(product).some(({ key, buy }) => key === unitKey && buy)))
   const totals = calculateInvoiceTotals(calculated)
   const showPaymentAccount = !historical && !settlement.enabled && totals.totalMinor > 0
   const cartQuantityMilliunits = cart.reduce((total, item) => total + item.quantityMilliunits * (item.piecesPerUnit ?? 1), 0)
@@ -164,8 +177,7 @@ export function CheckoutClient({
     maximumFractionDigits: 3,
   }).format(cartQuantityMilliunits / 1000)
   const uniqueProductCount = new Set(cart.map((item) => item.productId ?? item.key)).size
-  const shortages = deductFromStock ? stockShortages(products, cart) : []
-  const requestedStock = stockSalePiecesByProduct(cart)
+  const shortages = deductFromStock ? stockShortages(stockPreview.products, cart) : []
   const moneyLocale = marketLocale(market, locale)
   const historicalDateLabel =
     historical && saleDate
@@ -255,7 +267,7 @@ export function CheckoutClient({
       const existing = current.find((item) => item.key === key)
       if (existing) {
         return current.map((item) =>
-          item.key === key ? { ...item, quantityMilliunits: item.quantityMilliunits + quantityMilliunits } : item,
+          item.key === key ? updateCartItemPricing(item, { quantityMilliunits: item.quantityMilliunits + quantityMilliunits }) : item,
         )
       }
       return [
@@ -288,7 +300,7 @@ export function CheckoutClient({
   }
 
   function updateItem(key: string, changes: Partial<CartItem>) {
-    setCart((current) => current.map((item) => (item.key === key ? { ...item, ...changes } : item)))
+    setCart((current) => current.map((item) => item.key === key ? updateCartItemPricing(item, changes) : item))
   }
 
   function updateQuantity(key: string, delta: number) {
@@ -301,7 +313,7 @@ export function CheckoutClient({
       current
         .map((item) =>
           item.key === key
-            ? { ...item, quantityMilliunits: item.quantityMilliunits + delta }
+            ? updateCartItemPricing(item, { quantityMilliunits: item.quantityMilliunits + delta })
             : item,
         )
         .filter((item) => item.quantityMilliunits > 0),
@@ -340,7 +352,7 @@ export function CheckoutClient({
   }
 
   function finalize() {
-    if (invalidAdjustedTotal) return
+    if (invalidAdjustedTotal || invalidPurchase) return
     const parsedSettlement = saleSettlementInput(settlement, totals, market, dictionary)
     if (parsedSettlement.error) {
       setError(parsedSettlement.error)
@@ -356,6 +368,7 @@ export function CheckoutClient({
         descriptionBangla: item.productId ? undefined : item.descriptionBangla,
         descriptionArabic: item.productId ? undefined : item.descriptionArabic,
         unitPriceMinor: item.unitPriceMinor,
+        lineSubtotalMinor: item.lineSubtotalMinor,
         quantityMilliunits: item.quantityMilliunits,
         vatCategory: item.productId ? undefined : item.vatCategory,
         priceIncludesVat: item.productId ? undefined : item.priceIncludesVat,
@@ -384,6 +397,7 @@ export function CheckoutClient({
             buyer: invoiceType === 'standard' ? buyer : undefined,
             items,
             settlement: parsedSettlement.settlement,
+            purchase: purchase ?? undefined,
           })
       if (!result.ok || !result.data) {
         setError(result.ok ? 'Unable to open the saved invoice.' : result.error)
@@ -446,6 +460,7 @@ export function CheckoutClient({
               secondaryLanguage={secondaryLanguage}
               onAddCustom={addCustom}
               onAddProduct={addProduct}
+              stockUnitDefinitions={stockUnitDefinitions}
             />
           </div>
           {scanError && <p role="status" className="mt-1 text-xs text-destructive">{dictionary.stock.invalidCode}</p>}
@@ -550,6 +565,7 @@ export function CheckoutClient({
             const buyingEstimate = item.productId && item.stockUnitKey
               ? buyingEstimates?.[item.productId]?.[item.stockUnitKey]
               : undefined
+            const showBuyingEstimate = tracked && buyingEstimates && !stockPreview.added.has(item.productId ?? '')
             const vat = market.taxMode === 'saudiVat'
             const priceLabel = stockCosts ? sellingPriceLabel(dictionary, vat, item.priceIncludesVat && line.vatRateBps > 0) : dictionary.price
             return (
@@ -570,7 +586,9 @@ export function CheckoutClient({
                   <div className="min-w-0 flex-1">
                     <CheckoutProductNames english={item.descriptionEnglish} secondary={itemSecondaryName(item, secondaryLanguage)}
                       language={secondaryLanguage} className="text-sm" />
-                    {item.stockUnitName && <p className="text-xs text-muted-foreground">{item.stockUnitName}</p>}
+                    {item.stockUnitName && <p className="text-xs text-muted-foreground">
+                      {stockUnitLabel(item.stockUnitName, item.piecesPerUnit ?? 1, dictionary.stock.pieces)}
+                    </p>}
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {restockProduct?.trackStock && stockUnits(restockProduct).some(({ buy }) => buy) && (
@@ -592,12 +610,12 @@ export function CheckoutClient({
                 </div>
                 {stockCosts && (
                   <div className="space-y-1 text-xs tabular-nums">
-                    {tracked && buyingEstimates
-                      ? <CheckoutBuyingEstimate inline estimate={buyingEstimate} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />
-                      : <CheckoutCostValue inline cost={unitCost} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />}
+                    {showBuyingEstimate
+                      ? <CheckoutBuyingPrice inline estimate={buyingEstimate} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />
+                      : <CheckoutCostValue inline asBuying cost={unitCost} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />}
                     {cost && line.netMinor < cost.amountMinor && (
                       <div className="flex flex-wrap items-baseline gap-x-2">
-                        {tracked && buyingEstimates && (
+                        {showBuyingEstimate && (
                           <CheckoutCostValue inline cost={unitCost} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />
                         )}
                         <span className="ml-auto font-medium text-amber-800 dark:text-amber-300">{dictionary.stock.belowCost}</span>
@@ -608,7 +626,7 @@ export function CheckoutClient({
                 <div className="grid grid-cols-[1fr_auto] items-end gap-3">
                   <div>
                     <Label className="text-xs leading-snug" htmlFor={`price-${item.key}`}>
-                      {priceLabel} ({market.currencyCode})
+                      {priceLabel} · {dictionary.checkoutPerUnit} ({market.currencyCode})
                     </Label>
                     <Input
                       id={`price-${item.key}`}
@@ -679,26 +697,11 @@ export function CheckoutClient({
                     </Button>
                   </div>
                 </div>
-                {market.taxMode === 'saudiVat' ? <div className="grid grid-cols-3 gap-2 rounded-md bg-muted/40 p-2 text-xs tabular-nums">
-                  <span>
-                    <span className="block text-muted-foreground">
-                      {dictionary.priceExcludingVat}
-                    </span>
-                    <span className="font-medium text-foreground">{formatMoney(line.netMinor, market, moneyLocale)}</span>
-                  </span>
-                  <span className="text-center">
-                    <span className="block text-muted-foreground">{dictionary.vat}</span>
-                    <span className="font-medium text-foreground">{formatMoney(line.vatMinor, market, moneyLocale)}</span>
-                  </span>
-                  <span className="text-right">
-                    <span className="block text-muted-foreground">
-                      {dictionary.priceIncludingVat}
-                    </span>
-                    <span className="font-semibold text-foreground">
-                      {formatMoney(line.totalMinor, market, moneyLocale)}
-                    </span>
-                  </span>
-                </div> : <div className="flex justify-between rounded-md bg-muted/40 p-2 text-xs tabular-nums"><span>{dictionary.total}</span><strong>{formatMoney(line.totalMinor, market, moneyLocale)}</strong></div>}
+                <CheckoutLineTotals key={`${item.unitPriceMinor}:${item.quantityMilliunits}`} line={line}
+                  adjusted={item.lineSubtotalMinor !== undefined} dictionary={dictionary} market={market} locale={moneyLocale}
+                  onChange={(subtotal) => updateItem(item.key, {
+                    lineSubtotalMinor: subtotal === calculateLine(item).netMinor ? undefined : subtotal,
+                  })} />
               </div>
             )
           })}
@@ -792,6 +795,11 @@ export function CheckoutClient({
             value={employeeId}
           />
 
+          {!historical && <CheckoutPurchaseDialog cart={cart} products={products} requestedPieces={requestedStock}
+            dictionary={dictionary} market={market} locale={moneyLocale} people={people} today={saleToday}
+            purchase={purchase} disabled={!settingsReady || pending} onChange={(draft) => { setPurchaseDraft(draft); setError('') }} />}
+          {invalidPurchase && <p role="alert" className="text-sm text-destructive">{dictionary.stock.purchaseNoLongerMatches}</p>}
+
           {!settingsReady && (
             <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
               Complete{' '}
@@ -820,6 +828,7 @@ export function CheckoutClient({
               !settingsReady ||
               cart.length === 0 ||
               pending ||
+              invalidPurchase ||
               (historical && !saleDate)
             }
             onClick={() => {
@@ -863,6 +872,7 @@ export function CheckoutClient({
               ).replace('{amount}', formatMoney(totals.totalMinor, market, moneyLocale))}
             </DialogDescription>
           </DialogHeader>
+          {purchase && <CheckoutPurchaseSummary purchase={purchase} dictionary={dictionary} market={market} locale={moneyLocale} />}
           {canAdjustTotal && <CheckoutTotalAdjustment dictionary={dictionary} market={market} locale={moneyLocale}
             originalMinor={originalSubtotalMinor} adjustedMinor={adjustedSubtotalMinor} totals={totals} value={adjustedSubtotal}
             disabled={pending} onChange={setAdjustedSubtotal} />}

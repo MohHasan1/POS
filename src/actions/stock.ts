@@ -16,6 +16,7 @@ async function saveStock<T>(save: () => Promise<T>) {
     revalidatePath('/checkout')
     revalidatePath('/historical-sales')
     revalidatePath('/products')
+    revalidatePath('/products/[id]', 'page')
     revalidatePath('/service-board')
     revalidatePath('/money/we-owe')
     revalidatePath('/expenses')

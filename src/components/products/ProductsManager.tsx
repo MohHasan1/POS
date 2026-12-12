@@ -29,6 +29,7 @@ import {
 import type { ProductSummary } from '@/lib/pos-types'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
 import { stockRestockHref } from '@/lib/stock'
+import type { StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 
 export function ProductsManager({
   buyingEstimates,
@@ -38,6 +39,7 @@ export function ProductsManager({
   market,
   secondaryLanguage,
   autoTranslateProducts,
+  stockUnitDefinitions,
 }: {
   buyingEstimates: ProductBuyingEstimates
   defaultPriceIncludesVat: boolean
@@ -46,6 +48,7 @@ export function ProductsManager({
   market: MarketProfile
   secondaryLanguage: SecondaryLanguage
   autoTranslateProducts: boolean
+  stockUnitDefinitions: StockUnitDefinitionSummary[]
 }) {
   const router = useRouter()
   const [search, setSearch] = useState('')
@@ -201,6 +204,7 @@ export function ProductsManager({
         secondaryLanguage={secondaryLanguage}
         autoTranslateProducts={autoTranslateProducts}
         product={editing}
+        stockUnitDefinitions={stockUnitDefinitions}
       />
     </section>
   )

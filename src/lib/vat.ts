@@ -20,7 +20,7 @@ export type CalculatedLine = CalculableLine & {
   vatRateBps: number
 }
 
-export function calculateLine(line: CalculableLine): CalculatedLine {
+export function calculateLine(line: CalculableLine, lineSubtotalMinor?: number): CalculatedLine {
   if (!Number.isSafeInteger(line.unitPriceMinor) || line.unitPriceMinor < 0) {
     throw new Error('Unit price must be a non-negative integer in minor units.')
   }
@@ -31,25 +31,15 @@ export function calculateLine(line: CalculableLine): CalculatedLine {
   const vatRateBps = VAT_RATES_BPS[line.vatCategory]
   const enteredMinor = Math.round((line.unitPriceMinor * line.quantityMilliunits) / 1000)
 
-  if (line.priceIncludesVat && vatRateBps > 0) {
-    const netMinor = Math.round((enteredMinor * 10_000) / (10_000 + vatRateBps))
-    return {
-      ...line,
-      vatRateBps,
-      netMinor,
-      vatMinor: enteredMinor - netMinor,
-      totalMinor: enteredMinor,
-    }
+  const includesVat = line.priceIncludesVat && vatRateBps > 0
+  const netMinor = includesVat ? Math.round((enteredMinor * 10_000) / (10_000 + vatRateBps)) : enteredMinor
+  const vatMinor = includesVat ? enteredMinor - netMinor : Math.round((netMinor * vatRateBps) / 10_000)
+  const calculated = { ...line, vatRateBps, netMinor, vatMinor, totalMinor: netMinor + vatMinor }
+  if (lineSubtotalMinor === undefined) return calculated
+  if (!Number.isSafeInteger(lineSubtotalMinor) || lineSubtotalMinor < 0 || lineSubtotalMinor > maxAdjustedSubtotalMinor) {
+    throw new Error('Enter a valid line total.')
   }
-
-  const vatMinor = Math.round((enteredMinor * vatRateBps) / 10_000)
-  return {
-    ...line,
-    vatRateBps,
-    netMinor: enteredMinor,
-    vatMinor,
-    totalMinor: enteredMinor + vatMinor,
-  }
+  return withLineSubtotal(calculated, lineSubtotalMinor)
 }
 
 export function calculateInvoiceTotals(lines: CalculatedLine[]) {
@@ -67,6 +57,12 @@ type LineTotals = Pick<CalculatedLine, 'netMinor' | 'vatMinor' | 'totalMinor' | 
 
 function roundRatio(numerator: bigint, denominator: bigint): bigint {
   return (numerator + denominator / 2n) / denominator
+}
+
+function withLineSubtotal<T extends LineTotals>(line: T, netMinor: number): T {
+  if (netMinor === line.netMinor) return line
+  const vatMinor = Number(roundRatio(BigInt(netMinor) * BigInt(line.vatRateBps), 10_000n))
+  return { ...line, netMinor, vatMinor, totalMinor: netMinor + vatMinor }
 }
 
 export const maxAdjustedSubtotalMinor = 99_999_999_999
@@ -90,10 +86,7 @@ export function applyInvoiceSubtotal<T extends LineTotals>(lines: T[], targetSub
     const next = roundRatio(originalThrough * target, original)
     const net = next - adjustedThrough
     adjustedThrough = next
-    const netMinor = Number(net)
-    if (netMinor === line.netMinor) return line
-    const vatMinor = Number(roundRatio(net * BigInt(line.vatRateBps), 10_000n))
-    return { ...line, netMinor, vatMinor, totalMinor: netMinor + vatMinor }
+    return withLineSubtotal(line, Number(net))
   })
 }
 

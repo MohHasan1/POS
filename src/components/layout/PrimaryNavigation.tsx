@@ -1,6 +1,6 @@
 'use client'
 
-import { Ellipsis, HandCoins, Settings } from 'lucide-react'
+import { Boxes, Ellipsis, HandCoins, Settings } from 'lucide-react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
@@ -24,7 +24,7 @@ export function PrimaryNavigation({
   marketProfile: MarketProfile
 }) {
   const pathname = usePathname()
-  const { primary, money, manage, records, settings } = getAppNavigation(dictionary, marketProfile)
+  const { primary, money, inventory, manage, records, settings } = getAppNavigation(dictionary, marketProfile)
 
   if (!marketConfigured) {
     const item = settings[0]
@@ -48,7 +48,7 @@ export function PrimaryNavigation({
   }
 
   return (
-    <nav aria-label="Primary" className="ml-auto flex min-w-0 items-center gap-1">
+    <nav aria-label="Primary" className="order-last flex w-full min-w-0 items-center justify-between gap-1 sm:order-none sm:ml-auto sm:w-auto sm:justify-start">
       {primary.map(({ href, icon: Icon, label }) => {
         const active = isActivePath(pathname, href)
         return (
@@ -65,12 +65,13 @@ export function PrimaryNavigation({
             )}
           >
             <Icon className="size-4" aria-hidden="true" />
-            <span className="hidden lg:inline">{label}</span>
+            <span className="hidden xl:inline">{label}</span>
           </Link>
         )
       })}
 
       <NavigationDropdown compactIcon={HandCoins} icon={Ellipsis} items={money} label={dictionary.money} />
+      <NavigationDropdown compactIcon={Boxes} icon={Ellipsis} items={inventory} label={dictionary.inventory} />
       <NavigationDropdown icon={Ellipsis} items={manage} label={dictionary.manage} />
       <NavigationDropdown icon={Ellipsis} items={records} label={dictionary.records} />
       <NavigationDropdown icon={Settings} items={settings} label={dictionary.settings} />

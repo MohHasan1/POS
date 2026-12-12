@@ -31,6 +31,8 @@ import * as migration_20261130_150500_stock_unit_fallback_cost from './20261130_
 import * as migration_20261202_060021_cash_handovers from './20261202_060021_cash_handovers';
 import * as migration_20261202_184951_cash_closing_review from './20261202_184951_cash_closing_review';
 import * as migration_20261203_093204_cash_movement_shift from './20261203_093204_cash_movement_shift';
+import * as migration_20261210_114740_shared_stock_units from './20261210_114740_shared_stock_units';
+import * as migration_20261211_134121_checkout_purchase from './20261211_134121_checkout_purchase';
 
 export const migrations = [
   {
@@ -196,6 +198,16 @@ export const migrations = [
   {
     up: migration_20261203_093204_cash_movement_shift.up,
     down: migration_20261203_093204_cash_movement_shift.down,
-    name: '20261203_093204_cash_movement_shift'
+    name: '20261203_093204_cash_movement_shift',
+  },
+  {
+    up: migration_20261210_114740_shared_stock_units.up,
+    down: migration_20261210_114740_shared_stock_units.down,
+    name: '20261210_114740_shared_stock_units',
+  },
+  {
+    up: migration_20261211_134121_checkout_purchase.up,
+    down: migration_20261211_134121_checkout_purchase.down,
+    name: '20261211_134121_checkout_purchase'
   },
 ];

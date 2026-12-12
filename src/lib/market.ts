@@ -31,7 +31,7 @@ export const MARKET_PROFILES: Record<CountryCode, MarketProfile> = {
     currencySymbol: 'SAR',
     defaultSecondaryLanguage: 'ar',
     documentLanguage: 'ar',
-    features: [],
+    features: ['historicalSales'],
     locale: 'en-SA',
     minorUnitDigits: 2,
     taxMode: 'saudiVat',

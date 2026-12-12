@@ -1,6 +1,10 @@
-import { proportionalStockCost } from './stock'
+import { allocatedPurchaseCost, proportionalStockCost } from './stock'
 
-type CostLot = { remainingPieces: number; remainingCostMinor: number }
+type CostLot = {
+  remainingPieces: number
+  remainingCostMinor: number
+  checkoutPurchase?: { costMinor: number; pieces: number; usedPieces: number }
+}
 
 export type CheckoutStockCosts = Record<string, {
   lots: CostLot[]
@@ -25,14 +29,18 @@ export function estimateStockCost(
     const lot = position.remainder ?? stock.lots[position.index]
     if (!lot) break
     const used = Math.min(remaining, lot.remainingPieces)
-    const usedCost = proportionalStockCost(lot.remainingCostMinor, used, lot.remainingPieces)
+    const purchase = lot.checkoutPurchase
+    const usedCost = purchase
+      ? allocatedPurchaseCost(purchase.costMinor, purchase.pieces, purchase.usedPieces, used)
+      : proportionalStockCost(lot.remainingCostMinor, used, lot.remainingPieces)
     cost += usedCost
     remaining -= used
     if (used === lot.remainingPieces) {
       position.index++
       position.remainder = undefined
     } else {
-      position.remainder = { remainingPieces: lot.remainingPieces - used, remainingCostMinor: lot.remainingCostMinor - usedCost }
+      position.remainder = { remainingPieces: lot.remainingPieces - used, remainingCostMinor: lot.remainingCostMinor - usedCost,
+        checkoutPurchase: purchase && { ...purchase, usedPieces: purchase.usedPieces + used } }
     }
   }
   if (!remaining) return { amountMinor: cost, source: 'stock' }

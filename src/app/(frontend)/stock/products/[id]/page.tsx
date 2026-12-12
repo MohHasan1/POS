@@ -11,11 +11,14 @@ import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
 import { getDictionary } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
+import { calculatedBuyingEstimate } from '@/lib/product-pricing'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { stockRestockHref } from '@/lib/stock'
 import { stockHref, stockQuery } from '@/lib/stock-query'
 import { getShopSettings, marketContextFromSettings } from '@/services/settings'
 import { getStockHistory, getStockProduct } from '@/services/stock'
+import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
+import { getConfiguredBuyingUnitPrices } from '@/services/product-pricing'
 
 export default async function StockProductPage({ params, searchParams }: {
   params: Promise<{ id: string }>; searchParams: Promise<{ page?: string }>
@@ -25,10 +28,16 @@ export default async function StockProductPage({ params, searchParams }: {
   const path = `/stock/products/${id}`
   await requirePosAccess(path, query)
   const { page } = stockQuery(query)
-  const [product, { dictionary, locale }, settings, history] = await Promise.all([
+  const [product, { dictionary, locale }, settings, history, definitions] = await Promise.all([
     getStockProduct(id), getDictionary(), getShopSettings(), getStockHistory({ product: id, page }),
+    getStockUnitDefinitions(),
   ])
   if (!product) notFound()
+  const pricing = (await getConfiguredBuyingUnitPrices([product])).get(id) ?? []
+  const estimates = Object.fromEntries(pricing.flatMap((unit) => {
+    const estimate = calculatedBuyingEstimate(unit)
+    return estimate ? [[unit.key, estimate]] : []
+  }))
   const { profile, secondaryLanguage, autoTranslateProducts } = marketContextFromSettings(settings)
   const numberLocale = marketLocale(profile, locale)
   const copy = dictionary.stock
@@ -72,7 +81,7 @@ export default async function StockProductPage({ params, searchParams }: {
             includeSinglePieceUnits className="space-y-0 text-base font-medium text-foreground sm:flex sm:flex-wrap sm:gap-x-5" />
         </section>
       )}
-      <StockSettingsForm dictionary={dictionary} market={profile} product={product} />
+      <StockSettingsForm dictionary={dictionary} market={profile} product={product} definitions={definitions} estimates={estimates} />
       {product.trackStock && <section className="space-y-3">
         <h2 className="text-lg font-semibold">{copy.history}</h2>
         <StockHistoryTable dictionary={dictionary} market={profile} rows={history.docs} />

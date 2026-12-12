@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { stockUnits } from '@/lib/stock'
+import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 import { getStockProduct } from '@/services/stock'
 
 export default async function StockLabelPage({ params, searchParams }: {
@@ -25,6 +26,7 @@ export default async function StockLabelPage({ params, searchParams }: {
   const unit = stockUnits(product).find(({ key }) => key === query.unit)
   if (!unit || (!unit.buy && !unit.sell)) notFound()
   const copy = dictionary.stock
+  const unitLabel = stockUnitLabel(unit.name, unit.pieces, copy.pieces)
   const format = query.format === 'qr' ? 'qr' : 'barcode'
   const copies = z.coerce.number().int().min(1).max(30).catch(1).parse(query.copies)
   return (
@@ -37,9 +39,9 @@ export default async function StockLabelPage({ params, searchParams }: {
           <Button type="submit" name="format" value="barcode" variant={format === 'barcode' ? 'secondary' : 'outline'}>{copy.barcode}</Button>
           <Button type="submit" name="format" value="qr" variant={format === 'qr' ? 'secondary' : 'outline'}>{copy.qr}</Button>
         </form>
-        <PrintButton label={copy.printLabel} documentTitle={product.nameEnglish + ' - ' + unit.name} />
+        <PrintButton label={copy.printLabel} documentTitle={product.nameEnglish + ' - ' + unitLabel} />
       </div>
-      <StockLabelDocument code={unit.code} name={product.nameEnglish} label={product.trackStock ? unit.name : ''} copies={copies} format={format} />
+      <StockLabelDocument code={unit.code} name={product.nameEnglish} label={product.trackStock ? unitLabel : ''} copies={copies} format={format} />
     </div>
   )
 }

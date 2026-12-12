@@ -8,6 +8,7 @@ import { localizedName, normalizedTranslations, type MarketProfile, type Seconda
 import type { ProductSummary } from '@/lib/pos-types'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
 import { stockUnits } from '@/lib/stock'
+import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 
 import { CheckoutProductNames } from './CheckoutProductNames'
 import { CheckoutUnitPrices } from './CheckoutUnitPrices'
@@ -66,7 +67,7 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
                 <span className="min-w-0">
                   {names}
                   {product.trackStock && <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-                    <span>{first.name}</span>{available}
+                    <span>{stockUnitLabel(first.name, first.pieces, copy.pieces)}</span>{available}
                   </span>}
                 </span>
                 {prices(first)}
@@ -86,7 +87,7 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
               {units.map((unit) => (
                 <Button key={unit.key} type="button" variant="outline" size="sm" onClick={() => onAdd(product, unit)}
                   className="h-auto max-w-full flex-col items-start gap-0.5 px-2.5 py-1.5 text-left whitespace-normal dark:bg-muted/35 dark:hover:bg-accent">
-                  <span className="font-semibold">{unit.name}</span>
+                  <span className="font-semibold">{stockUnitLabel(unit.name, unit.pieces, copy.pieces)}</span>
                   {prices(unit)}
                 </Button>
               ))}

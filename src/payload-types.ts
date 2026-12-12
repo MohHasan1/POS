@@ -85,6 +85,7 @@ export interface Config {
     'money-payments': MoneyPayment;
     'stock-purchases': StockPurchase;
     'stock-movements': StockMovement;
+    'stock-unit-definitions': StockUnitDefinition;
     'pos-security': PosSecurity;
     'pos-sessions': PosSession;
     'invoice-cost-overrides': InvoiceCostOverride;
@@ -118,6 +119,7 @@ export interface Config {
     'money-payments': MoneyPaymentsSelect<false> | MoneyPaymentsSelect<true>;
     'stock-purchases': StockPurchasesSelect<false> | StockPurchasesSelect<true>;
     'stock-movements': StockMovementsSelect<false> | StockMovementsSelect<true>;
+    'stock-unit-definitions': StockUnitDefinitionsSelect<false> | StockUnitDefinitionsSelect<true>;
     'pos-security': PosSecuritySelect<false> | PosSecuritySelect<true>;
     'pos-sessions': PosSessionsSelect<false> | PosSessionsSelect<true>;
     'invoice-cost-overrides': InvoiceCostOverridesSelect<false> | InvoiceCostOverridesSelect<true>;
@@ -299,10 +301,13 @@ export interface Product {
         key: string;
         name: string;
         pieces: number;
+        definition?: (string | null) | StockUnitDefinition;
         buy: boolean;
         sell: boolean;
         priceMinor?: number | null;
         fallbackCostMinor?: number | null;
+        customBuyingPriceMinor?: number | null;
+        useCustomBuyingPrice?: boolean | null;
         externalCode?: string | null;
         id?: string | null;
       }[]
@@ -318,6 +323,19 @@ export interface Product {
   vatCategory: 'standard' | 'zero' | 'exempt';
   priceIncludesVat: boolean;
   active: boolean;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-unit-definitions".
+ */
+export interface StockUnitDefinition {
+  id: string;
+  name: string;
+  pieces: number;
+  identity: string;
+  archived: boolean;
   updatedAt: string;
   createdAt: string;
 }
@@ -683,6 +701,7 @@ export interface StockPurchase {
   totalMinor: number;
   excludedVatMinor: number;
   directPaymentAccount?: ('cash' | 'bank') | null;
+  checkoutInvoice?: (string | null) | Invoice;
   items: {
     product: string | Product;
     productName: string;
@@ -692,6 +711,7 @@ export interface StockPurchase {
     piecesPerUnit: number;
     quantity: number;
     unitPriceMinor: number;
+    lineTotalMinor?: number | null;
     excludedVatMinor: number;
     id?: string | null;
   }[];
@@ -1002,6 +1022,10 @@ export interface PayloadLockedDocument {
         value: string | StockMovement;
       } | null)
     | ({
+        relationTo: 'stock-unit-definitions';
+        value: string | StockUnitDefinition;
+      } | null)
+    | ({
         relationTo: 'pos-security';
         value: string | PosSecurity;
       } | null)
@@ -1192,10 +1216,13 @@ export interface ProductsSelect<T extends boolean = true> {
         key?: T;
         name?: T;
         pieces?: T;
+        definition?: T;
         buy?: T;
         sell?: T;
         priceMinor?: T;
         fallbackCostMinor?: T;
+        customBuyingPriceMinor?: T;
+        useCustomBuyingPrice?: T;
         externalCode?: T;
         id?: T;
       };
@@ -1596,6 +1623,7 @@ export interface StockPurchasesSelect<T extends boolean = true> {
   totalMinor?: T;
   excludedVatMinor?: T;
   directPaymentAccount?: T;
+  checkoutInvoice?: T;
   items?:
     | T
     | {
@@ -1607,6 +1635,7 @@ export interface StockPurchasesSelect<T extends boolean = true> {
         piecesPerUnit?: T;
         quantity?: T;
         unitPriceMinor?: T;
+        lineTotalMinor?: T;
         excludedVatMinor?: T;
         id?: T;
       };
@@ -1642,6 +1671,19 @@ export interface StockMovementsSelect<T extends boolean = true> {
         costMinor?: T;
         id?: T;
       };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-unit-definitions_select".
+ */
+export interface StockUnitDefinitionsSelect<T extends boolean = true> {
+  id?: T;
+  name?: T;
+  pieces?: T;
+  identity?: T;
+  archived?: T;
   updatedAt?: T;
   createdAt?: T;
 }

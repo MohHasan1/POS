@@ -11,6 +11,7 @@ import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import type { BuyingUnitPrices, PurchasePricePoint } from '@/lib/product-pricing'
+import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 
 export function ProductBuyingChart({ units, chart, dictionary, market, locale }: {
   units: BuyingUnitPrices[]
@@ -27,6 +28,7 @@ export function ProductBuyingChart({ units, chart, dictionary, market, locale }:
   if (!unit) return null
 
   const points = chart[unit.key]
+  const unitName = ({ name, pieces }: BuyingUnitPrices) => stockUnitLabel(name, pieces, dictionary.stock.pieces)
   const priceLabel = market.taxMode === 'saudiVat' ? copy.buyingCostExVat : copy.buyingCost
   const money = (minor: number) => formatMoney(minor, market, locale)
   const shortDate = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', timeZone: market.timeZone })
@@ -39,14 +41,14 @@ export function ProductBuyingChart({ units, chart, dictionary, market, locale }:
         <div className="flex items-center gap-2">
           <Label htmlFor={selectId} className="text-xs text-muted-foreground">{copy.chartUnit}</Label>
           <Select value={unit.key} onValueChange={(key) => setSelected(key ?? undefined)}>
-            <SelectTrigger id={selectId}><SelectValue>{unit.name}</SelectValue></SelectTrigger>
+            <SelectTrigger id={selectId}><SelectValue>{unitName(unit)}</SelectValue></SelectTrigger>
             <SelectContent align="end" alignItemWithTrigger={false}>
-              {chartUnits.map(({ key, name }) => <SelectItem key={key} value={key}>{name}</SelectItem>)}
+              {chartUnits.map((choice) => <SelectItem key={choice.key} value={choice.key}>{unitName(choice)}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
       </div>
-      <ChartContainer className="h-64" role="group" aria-label={`${copy.buyingPriceHistory} · ${unit.name}`}>
+      <ChartContainer className="h-64" role="group" aria-label={`${copy.buyingPriceHistory} · ${unitName(unit)}`}>
         <LineChart data={points} margin={{ right: 14, top: 12 }} accessibilityLayer>
           <CartesianGrid vertical={false} strokeDasharray="3 3" className="stroke-border" />
           <XAxis dataKey="id" tickFormatter={(id: string) => tickLabels.get(id) ?? ''}

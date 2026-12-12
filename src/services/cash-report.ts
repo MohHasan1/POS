@@ -12,7 +12,7 @@ import type { CashLedger } from '@/payload-types'
 import { getCashOpening, type CashRequest } from './cash-postings'
 import { getPaymentSources } from './cash-payment-sources'
 import { cashOpeningOnDay, cashReportDay, dailyOpeningId, dailyOpeningSource, openingForFullDay, openingSnapshotSource, originalOpeningAmounts } from './cash-opening'
-import { addBalances, cashLedgerExcludingSalesVat, cashShiftTimes, summarizeCashActivity, usesRecordedBalance, type CashOpeningBalance, type PaymentSource } from './cash-report-ledger'
+import { addBalances, cashLedgerExcludingSalesVat, cashShiftTimes, receiptInvoiceId, summarizeCashActivity, usesRecordedBalance, type CashOpeningBalance, type PaymentSource } from './cash-report-ledger'
 import { areShopSettingsComplete, marketContextFromSettings } from './settings'
 
 const pageSize = 20
@@ -384,6 +384,7 @@ export async function getCashReport(
   const historyPage = requestedPage === 'all' ? rows : rows.slice((page - 1) * pageSize, page * pageSize)
   const history = historyPage.map((row) => ({
     ...row,
+    invoiceId: receiptInvoiceId(row.source, paymentSources),
     shift: handoverAt ? (rangeTime(row) < handoverAt ? 'morning' : 'evening') as CashWorkShift : null,
     canChangeShift: Boolean(handoverAt && handoverAt > dayStart) && cashMovementCanChangeShift(row),
     stockPurchasePayment: Boolean(row.source?.startsWith('stockPurchase:') ||

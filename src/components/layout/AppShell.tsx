@@ -25,7 +25,7 @@ export function AppShell({
   return (
     <div className="min-h-screen bg-muted/30 dark:bg-background">
       <header className="no-print sticky top-0 z-40 border-b bg-background dark:bg-card">
-        <div className="mx-auto flex h-14 max-w-[1600px] items-center gap-3 px-4">
+        <div className="mx-auto flex min-h-14 max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2 sm:h-14 sm:flex-nowrap sm:py-0">
           <Link
             href="/"
             aria-label={dictionary.appName}
@@ -46,7 +46,7 @@ export function AppShell({
             marketConfigured={marketConfigured}
             marketProfile={marketProfile}
           />
-          <NavQuickPreferences dictionary={dictionary} locale={locale} />
+          <NavQuickPreferences dictionary={dictionary} locale={locale} className={marketConfigured ? 'max-sm:ml-auto' : undefined} />
           <LockNowButton dictionary={dictionary} />
         </div>
       </header>

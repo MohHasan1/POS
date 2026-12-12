@@ -8,7 +8,7 @@ import { minorToDecimal } from '@/lib/money'
 import { DEFAULT_INVOICE_ADDRESS } from '@/lib/pos-types'
 import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine, invoiceLineAdjustmentMinor } from '@/lib/vat'
 import { decodeZatcaQr } from '@/lib/zatca-qr'
-import { finalizeInvoice } from '@/services/invoices'
+import { finalizeInvoice, getAdjacentInvoiceIds, getInvoices } from '@/services/invoices'
 
 const createdInvoiceIds: string[] = []
 
@@ -96,6 +96,33 @@ describe('invoice finalization', () => {
     assert.equal(invoice.buyer?.identification, null)
   })
 
+  it('finds adjacent invoices in list order, including matching issue times and filtered results', async () => {
+    const search = `navigation-${randomUUID()}`
+    async function createInvoice(time: string, externalReference: string) {
+      const invoice = await finalizeInvoice({
+        idempotencyKey: randomUUID(),
+        invoiceType: 'simplified',
+        items: [{
+          descriptionEnglish: 'Navigation fixture', unitPriceMinor: 1000, quantityMilliunits: 1000,
+          vatCategory: 'standard', priceIncludesVat: false,
+        }],
+      }, { issuedAt: new Date(`2026-01-07T${time}Z`), externalReference })
+      createdInvoiceIds.push(invoice.id)
+      return invoice
+    }
+
+    const middle = await createInvoice('10:00:00', `${search}-middle`)
+    const newest = await createInvoice('10:00:00', `${search}-newest`)
+    const unrelated = await createInvoice('09:30:00', randomUUID())
+    const oldest = await createInvoice('09:00:00', `${search}-oldest`)
+
+    assert.deepEqual((await getInvoices(search)).map(({ id }) => id), [newest.id, middle.id, oldest.id])
+    assert.deepEqual(await getAdjacentInvoiceIds(middle), { older: unrelated.id, newer: newest.id })
+    assert.deepEqual(await getAdjacentInvoiceIds(middle, search), { older: oldest.id, newer: newest.id })
+    assert.deepEqual(await getAdjacentInvoiceIds(newest, search), { older: middle.id, newer: null })
+    assert.deepEqual(await getAdjacentInvoiceIds(oldest, search), { older: null, newer: middle.id })
+  })
+
   it('apportions adjustments across mixed tax lines and keeps free items free', () => {
     const lines = [
       calculateLine({ unitPriceMinor: 10_000, quantityMilliunits: 1_000, vatCategory: 'standard', priceIncludesVat: false }),
@@ -119,6 +146,26 @@ describe('invoice finalization', () => {
     assert.deepEqual(calculateInvoiceTotals(increased), {
       subtotalMinor: 1_131, vatMinor: 170, totalMinor: 1_301,
     })
+  })
+
+  it('records an exact line subtotal and recalculates VAT without adjusting other lines', async () => {
+    const invoice = await finalizeInvoice({
+      idempotencyKey: randomUUID(),
+      invoiceType: 'simplified',
+      items: [
+        { descriptionEnglish: 'Bundle offer', quantityMilliunits: 3_000, unitPriceMinor: 1_000,
+          lineSubtotalMinor: 1_501, priceIncludesVat: true, vatCategory: 'standard' },
+        { descriptionEnglish: 'Separate item', quantityMilliunits: 1_000, unitPriceMinor: 250,
+          priceIncludesVat: false, vatCategory: 'exempt' },
+      ],
+    })
+    createdInvoiceIds.push(invoice.id)
+    assert.deepEqual(invoice.items.map(({ quantityMilliunits, unitPriceMinor, netMinor, vatMinor, totalMinor }) =>
+      [quantityMilliunits, unitPriceMinor, netMinor, vatMinor, totalMinor]),
+    [[3_000, 1_000, 1_501, 225, 1_726], [1_000, 250, 250, 0, 250]])
+    assert.equal(invoiceLineAdjustmentMinor(invoice.items[0]), -1_274)
+    assert.equal(invoice.totalMinor, 1_976)
+    assert.equal(decodeZatcaQr(invoice.qrPayload!).total, '19.76')
   })
 
   it('defaults a missing standard-invoice address to Riyadh, Saudi Arabia', async () => {

@@ -10,9 +10,9 @@ import type { ActionResult } from './products'
 import type { FinalizeInvoiceInput } from '@/lib/pos-types'
 import type { SaleSettlementInput } from '@/lib/money-types'
 import { saleSettlementSchema } from '@/lib/sale-settlement-validation'
-import { stockUnitKeySchema } from '@/lib/stock'
+import { checkoutPurchaseSchema, stockUnitKeySchema, type CheckoutPurchaseInput } from '@/lib/stock'
 import { maxAdjustedSubtotalMinor } from '@/lib/vat'
-import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
+import { finalizeCheckoutSale } from '@/services/checkout-sale'
 
 const optionalText = z.string().trim().max(500).optional()
 const checkoutSchema = z.object({
@@ -40,6 +40,7 @@ const checkoutSchema = z.object({
         descriptionBangla: optionalText,
         descriptionArabic: optionalText,
         unitPriceMinor: z.number().int().min(0).max(100_000_000),
+        lineSubtotalMinor: z.number().int().min(0).max(maxAdjustedSubtotalMinor).optional(),
         quantityMilliunits: z.number().int().min(1).max(100_000_000),
         vatCategory: z.enum(['standard', 'zero', 'exempt']).optional(),
         priceIncludesVat: z.boolean().optional(),
@@ -55,12 +56,14 @@ const checkoutSchema = z.object({
     )
     .min(1, 'Add at least one item.'),
   settlement: saleSettlementSchema.optional(),
+  purchase: checkoutPurchaseSchema.optional(),
 }).refine(({ cashAccount, settlement }) => cashAccount || settlement, 'Select Cash or Bank to record this sale.')
 
 export type CheckoutSaleInput = FinalizeInvoiceInput & {
   bankPending?: boolean
   cashAccount?: CashAccount
   settlement?: SaleSettlementInput
+  purchase?: CheckoutPurchaseInput
 }
 
 export async function finalizeInvoiceAction(
@@ -71,15 +74,24 @@ export async function finalizeInvoiceAction(
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
 
   try {
-    const { bankPending, cashAccount, settlement, ...invoiceInput } = parsed.data
-    const { invoice } = await finalizeInvoiceWithSettlement(
+    const { bankPending, cashAccount, settlement, purchase, ...invoiceInput } = parsed.data
+    const { invoice } = await finalizeCheckoutSale(
       invoiceInput as FinalizeInvoiceInput,
       { bankPending, cashAccount },
       settlement,
+      purchase,
     )
     revalidatePath('/')
     revalidatePath('/invoices')
     revalidatePath('/money/owed-to-us')
+    if (purchase) {
+      revalidatePath('/checkout')
+      revalidatePath('/stock/purchases')
+      revalidatePath('/money/we-owe')
+      revalidatePath('/expenses/stock-purchases')
+      revalidatePath('/products')
+      revalidatePath('/products/[id]', 'page')
+    }
     revalidatePath('/reports')
     revalidatePath('/reports/cash')
     revalidatePath('/service-board')

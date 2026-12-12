@@ -9,15 +9,17 @@ import { requirePosAccess } from '@/lib/require-pos-access'
 import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { getProducts } from '@/services/products'
 import { getShopSettings, marketContextFromSettings } from '@/services/settings'
+import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
 
 export const metadata: Metadata = { title: 'Products' }
 
 export default async function ProductsPage() {
   await requirePosAccess('/products')
-  const [{ dictionary }, products, settings] = await Promise.all([
+  const [{ dictionary }, products, settings, stockUnitDefinitions] = await Promise.all([
     getDictionary(),
     getProducts(true),
     getShopSettings(),
+    getStockUnitDefinitions(),
   ])
   const market = marketContextFromSettings(settings)
   const buyingEstimates = await getProductBuyingEstimates(products)
@@ -45,6 +47,7 @@ export default async function ProductsPage() {
         market={market.profile}
         secondaryLanguage={market.secondaryLanguage}
         autoTranslateProducts={market.autoTranslateProducts}
+        stockUnitDefinitions={stockUnitDefinitions}
       />
     </div>
   )

@@ -59,6 +59,7 @@ import type {
 import { cn } from '@/lib/utils'
 import { calculateLine } from '@/lib/vat'
 import { stockShortages, stockUnits } from '@/lib/stock'
+import { stockUnitLabel, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import { StockSaleWarning } from '@/components/stock/StockSaleWarning'
 import type { MoneyPerson } from '@/payload-types'
 
@@ -198,6 +199,7 @@ function CreateServiceDialog({
   onOpenChange,
   open,
   view,
+  stockUnitDefinitions,
 }: {
   autoTranslateProducts: boolean
   defaultPriceIncludesVat: boolean
@@ -205,6 +207,7 @@ function CreateServiceDialog({
   onOpenChange: (open: boolean) => void
   open: boolean
   view: ServiceBoardView
+  stockUnitDefinitions: StockUnitDefinitionSummary[]
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -222,6 +225,7 @@ function CreateServiceDialog({
           autoTranslateProducts={autoTranslateProducts}
           onDone={() => onOpenChange(false)}
           product={null}
+          stockUnitDefinitions={stockUnitDefinitions}
         />
       </DialogContent>
     </Dialog>
@@ -242,6 +246,7 @@ export function ServiceBoardClient({
   todayDate,
   view,
   salesThroughDate,
+  stockUnitDefinitions,
 }: {
   allProducts: ProductSummary[]
   autoTranslateProducts: boolean
@@ -256,6 +261,7 @@ export function ServiceBoardClient({
   todayDate: string
   view: ServiceBoardView
   salesThroughDate: SalesPeriodMetric
+  stockUnitDefinitions: StockUnitDefinitionSummary[]
 }) {
   const router = useRouter()
   const [manageOpen, setManageOpen] = useState(false)
@@ -797,6 +803,7 @@ export function ServiceBoardClient({
         open={createServiceOpen}
         onOpenChange={setCreateServiceOpen}
         view={view}
+        stockUnitDefinitions={stockUnitDefinitions}
       />
 
       <Dialog
@@ -818,6 +825,7 @@ export function ServiceBoardClient({
                 const product = visibleProducts.find((candidate) => candidate.id === row.productId)!
                 const units = product.trackStock ? stockUnits(product).filter(({ key, sell }) =>
                   sell && !saleRows.some((other) => other.id !== row.id && other.productId === row.productId && other.unitKey === key)) : []
+                const unitItems = units.map((unit) => ({ value: unit.key, label: stockUnitLabel(unit.name, unit.pieces, dictionary.stock.pieces) }))
                 return (
                   <div
                     key={row.id}
@@ -829,14 +837,14 @@ export function ServiceBoardClient({
                         {secondaryProductName(product, view.secondaryLanguage)}
                       </p>
                       {!!units.length && (
-                        <Select value={row.unitKey} onValueChange={(key) => {
+                        <Select items={unitItems} value={row.unitKey} onValueChange={(key) => {
                           const unit = units.find((candidate) => candidate.key === key)
                           if (unit) updateSaleRow(row.id, { unitKey: unit.key, price: minorToDecimal(unit.priceMinor, view.market) })
                         }}>
                           <SelectTrigger aria-label={dictionary.stock.unit} className="mt-1 w-full">
-                            <SelectValue>{units.find(({ key }) => key === row.unitKey)?.name}</SelectValue>
+                            <SelectValue />
                           </SelectTrigger>
-                          <SelectContent>{units.map((unit) => <SelectItem key={unit.key} value={unit.key}>{unit.name}</SelectItem>)}</SelectContent>
+                          <SelectContent>{unitItems.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                         </Select>
                       )}
                     </div>

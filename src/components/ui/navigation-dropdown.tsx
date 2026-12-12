@@ -40,10 +40,10 @@ export function NavigationDropdown({
           activeItem ? 'bg-muted text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
         )}
       >
-        {CompactIcon && <CompactIcon className="size-4 lg:hidden" aria-hidden="true" />}
-        <Icon className={cn('size-4', CompactIcon && 'hidden lg:block')} aria-hidden="true" />
-        <span className="hidden lg:inline">{label}</span>
-        <ChevronDown className="hidden size-3 lg:block" aria-hidden="true" />
+        {CompactIcon && <CompactIcon className="size-4 xl:hidden" aria-hidden="true" />}
+        <Icon className={cn('size-4', CompactIcon && 'hidden xl:block')} aria-hidden="true" />
+        <span className="hidden xl:inline">{label}</span>
+        <ChevronDown className="hidden size-3 xl:block" aria-hidden="true" />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner sideOffset={6} align="end" className="z-50 outline-none">

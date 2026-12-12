@@ -6,10 +6,12 @@ import { getPayload } from 'payload'
 
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { estimateCartCosts, estimateStockCost } from '@/lib/checkout-cost'
+import { previewCheckoutPurchase } from '@/lib/checkout-purchase-preview'
 import { MARKET_PROFILES } from '@/lib/market'
 import { findScan, stockSalePiecesByProduct, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getCheckoutStockCosts } from '@/services/checkout-costs'
+import { finalizeCheckoutSale } from '@/services/checkout-sale'
 import { dailyOpeningId } from '@/services/cash-opening'
 import { getCashReport, getExpenseCashLinks } from '@/services/cash-report'
 import { finalizeInvoice, findByIdempotencyKey } from '@/services/invoices'
@@ -22,12 +24,18 @@ import { updateShopSettings } from '@/services/settings'
 import { adjustStockCount, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, saveStockSettings } from '@/services/stock'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
 import { getDailyStockPayments } from '@/services/stock-payments'
+import { createStockUnitDefinition, getStockUnitDefinitions, setStockUnitDefinitionArchived } from '@/services/stock-unit-definitions'
 
 describe('retail stock and supplier purchases', () => {
   const products: string[] = []
   const people: string[] = []
   const boardColumns: string[] = []
   const pack = randomUUID()
+
+  async function getPackDefinition() {
+    return (await getStockUnitDefinitions()).find(({ name, pieces }) => name === 'Pack of 10' && pieces === 10)
+      ?? createStockUnitDefinition({ name: 'Pack of 10', pieces: 10 })
+  }
 
   async function configure(country: 'BD' | 'SA') {
     await updateShopSettings({
@@ -47,9 +55,10 @@ describe('retail stock and supplier purchases', () => {
   }
 
   async function enable(productId: string, packOnly = false) {
+    const definition = await getPackDefinition()
     return saveStockSettings({ productId, trackStock: true, lowStockThreshold: 2, units: [
-      { key: 'piece', name: 'Piece', pieces: 1, buy: true, sell: !packOnly, priceMinor: 12_000, fallbackCostMinor: 4_000, externalCode: '248001' },
-      { key: pack, name: 'Pack of 10', pieces: 10, buy: true, sell: true, priceMinor: 95_000, fallbackCostMinor: 40_000, externalCode: '248010' },
+      { key: 'piece', definitionId: 'piece', buy: true, sell: !packOnly, priceMinor: 12_000, fallbackCostMinor: 4_000, externalCode: '248001' },
+      { key: pack, definitionId: definition.id, buy: true, sell: true, priceMinor: 95_000, fallbackCostMinor: 40_000, externalCode: '248010' },
     ] })
   }
 
@@ -104,7 +113,7 @@ describe('retail stock and supplier purchases', () => {
 
     const priced = await saveStockSettings({
       productId: created.id, trackStock: true,
-      units: [{ key: 'piece', name: 'Piece', pieces: 1, buy: true, sell: true, priceMinor: 14_000, fallbackCostMinor: 7_000 }],
+      units: [{ key: 'piece', definitionId: 'piece', buy: true, sell: true, priceMinor: 14_000, fallbackCostMinor: 7_000 }],
     })
     assert.deepEqual([priced.priceMinor, priced.unitCostMinor ?? null], [14_000, null])
     assert.equal(stockUnits(priced)[0].fallbackCostMinor, 7_000)
@@ -142,18 +151,132 @@ describe('retail stock and supplier purchases', () => {
     assert.equal((await getStockProduct(product.id))?.stockOnHand, 1)
   })
 
-  it('creates a named pack unit and deducts physical pieces at checkout', async () => {
+  it('atomically buys and sells with exact totals and uses the new lot before older stock', async () => {
+    const market = await configure('SA')
+    const product = await enable((await newProduct('Buy for checkout')).id)
+    const older = await postStockPurchase({ id: randomUUID(), paymentMode: 'paid', paymentAccount: 'cash', items: [
+      { productId: product.id, unitKey: 'piece', quantity: 5, unitPriceMinor: 2_000 },
+    ] })
+    const items = [{ productId: product.id, stockUnitKey: 'piece', quantityMilliunits: 2_000, unitPriceMinor: 12_000 }]
+    const draft = { id: randomUUID(), paymentMode: 'paid' as const, paymentAccount: 'cash' as const,
+      items: [{ productId: product.id, unitKey: 'piece', quantity: 3, lineTotalMinor: 11_500, excludedVatMinor: 1_500 }] }
+    const stocked = (await getStockProduct(product.id))!
+    const cart = items.map((item) => ({ ...item, piecesPerUnit: 1 }))
+    const preview = previewCheckoutPurchase([stocked], await getCheckoutStockCosts([stocked]), stockSalePiecesByProduct(cart), draft)
+    assert.equal(estimateCartCosts(preview.costs!, cart)[0]?.amountMinor, 6_667)
+    assert.equal(preview.products[0].stockOnHand, 8)
+    assert.equal(await getStockPurchase(draft.id), null)
+
+    const invoiceInput = { idempotencyKey: randomUUID(), invoiceType: 'simplified' as const, items }
+    const before = await getBusinessReport({ period: 'today' })
+    const cashBefore = await getCashReport({ period: 'today' }, market, 1)
+    const [result, retry] = await Promise.all([
+      finalizeCheckoutSale(invoiceInput, { cashAccount: 'cash' }, undefined, draft),
+      finalizeCheckoutSale(invoiceInput, { cashAccount: 'cash' }, undefined, draft),
+    ])
+    assert.equal(retry.invoice.id, result.invoice.id)
+    assert.equal(retry.purchase?.id, draft.id)
+    assert.equal(result.purchase?.checkoutInvoice, result.invoice.id)
+    assert.equal(result.purchase?.items[0].lineTotalMinor, 11_500)
+    assert.equal(result.invoice.items[0].cost?.totalCostMinor, 6_667)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, 6)
+    const { docs: movements } = await getStockHistory({ product: product.id, page: 1 })
+    const olderLot = movements.find(({ purchase }) => (typeof purchase === 'string' ? purchase : purchase?.id) === older.id)
+    const newLot = movements.find(({ purchase }) => (typeof purchase === 'string' ? purchase : purchase?.id) === draft.id)
+    assert.deepEqual([olderLot?.remainingPieces, newLot?.remainingPieces, newLot?.remainingCostMinor], [5, 1, 3_333])
+
+    const after = await getBusinessReport({ period: 'today' })
+    assert.equal(after.summary.directCostMinor - before.summary.directCostMinor, 6_667)
+    assert.equal(after.summary.operatingProfitMinor - before.summary.operatingProfitMinor, 24_000 - 6_667)
+    const cashAfter = await getCashReport({ period: 'today' }, market, 1)
+    assert.equal(cashAfter.activity.breakdown.stockPurchasesPaid.cashMinor - cashBefore.activity.breakdown.stockPurchasesPaid.cashMinor, -11_500)
+    assert.equal((await getRestockPrices([stocked]))[stockUnitIdentity(product.id, 'piece')], 3_833)
+    assert.equal((await getProductBuyingEstimates([stocked]))[product.id].piece.amountMinor, 2_500)
+  })
+
+  it('reserves mixed purchase units for the sale ahead of old shortages and rolls back on payment failure', async () => {
+    const market = await configure('BD')
+    const product = await enable((await newProduct('Stock below zero')).id)
+    const supplier = await newPerson('Checkout supplier')
+    const customer = await newPerson('Checkout customer')
+    const older = await finalizeInvoice({ idempotencyKey: randomUUID(), invoiceType: 'sales', items: [
+      { productId: product.id, stockUnitKey: 'piece', quantityMilliunits: 5_000, unitPriceMinor: 12_000 },
+    ] }, { cashAccount: 'cash' })
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, -5)
+    const draft = { id: randomUUID(), paymentMode: 'partial' as const, paymentAccount: 'bank' as const, paidMinor: 20_000,
+      supplierId: supplier.id, bankName: 'Bank', transactionReference: 'STOCK-SALE-BD', items: [
+        { productId: product.id, unitKey: 'piece', quantity: 3, lineTotalMinor: 9_000 },
+        { productId: product.id, unitKey: pack, quantity: 1, lineTotalMinor: 40_000 },
+      ] }
+    const input = { idempotencyKey: randomUUID(), invoiceType: 'sales' as const, items: [
+      { productId: product.id, stockUnitKey: pack, quantityMilliunits: 1_000, unitPriceMinor: 95_000 },
+      { productId: product.id, stockUnitKey: 'piece', quantityMilliunits: 2_000, unitPriceMinor: 12_000 },
+    ] }
+    const settlement = { personId: customer.id, accountIdempotencyKey: randomUUID() }
+    await assert.rejects(finalizeCheckoutSale(input, {}, { ...settlement, initialPayment: {
+      amountMinor: 120_000, paymentMethod: 'cash', idempotencyKey: randomUUID(),
+    } }, draft), /less than/)
+    assert.equal(await getStockPurchase(draft.id), null)
+    assert.equal(await findByIdempotencyKey(input.idempotencyKey), null)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, -5)
+
+    const before = await getCashReport({ period: 'today' }, market, 1)
+    const paid = await finalizeCheckoutSale(input, {}, settlement, draft)
+    assert.deepEqual(paid.invoice.items.map((item) => item.cost?.totalCostMinor), [37_000, 8_000])
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, -4)
+    assert.equal((await findByIdempotencyKey(older.idempotencyKey))?.items[0].cost?.totalCostMinor, older.items[0].cost?.totalCostMinor)
+    assert.equal(paid.account?.originalAmountMinor, 119_000)
+    assert.equal((await getStockPurchase(draft.id))?.remaining, 29_000)
+    const after = await getCashReport({ period: 'today' }, market, 1)
+    assert.equal(after.activity.breakdown.stockPurchasesPaid.bankMinor - before.activity.breakdown.stockPurchasesPaid.bankMinor, -20_000)
+    assert.equal(after.activity.breakdown.salesReceived.bankMinor - before.activity.breakdown.salesReceived.bankMinor, 0)
+
+    const deferred = { ...draft, id: randomUUID(), paymentMode: 'later' as const, paidMinor: undefined, paymentAccount: undefined,
+      items: [{ productId: product.id, unitKey: 'piece', quantity: 6, lineTotalMinor: 10_004 }] }
+    const onePiece = { ...input.items[1], quantityMilliunits: 1_000, piecesPerUnit: 1 }
+    const negative = (await getStockProduct(product.id))!
+    const deferredPreview = previewCheckoutPurchase([negative], await getCheckoutStockCosts([negative]), stockSalePiecesByProduct([onePiece]), deferred)
+    assert.equal(estimateCartCosts(deferredPreview.costs!, [onePiece])[0]?.amountMinor, 1_667)
+    const deferredSale = await finalizeCheckoutSale({ ...input, idempotencyKey: randomUUID(), items: [onePiece] },
+      { cashAccount: 'cash' }, undefined, deferred)
+    assert.equal(deferredSale.invoice.items[0].cost?.totalCostMinor, 1_667)
+    assert.equal((await getStockPurchase(deferred.id))?.remaining, 10_004)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, 1)
+    const { docs: history } = await getStockHistory({ product: product.id, page: 1 })
+    assert.equal(history.reduce((pieces, row) => pieces + row.remainingPieces, 0), 1)
+    const afterDeferred = await getCashReport({ period: 'today' }, market, 1)
+    assert.deepEqual(afterDeferred.activity.breakdown.stockPurchasesPaid, after.activity.breakdown.stockPurchasesPaid)
+  })
+
+  it('shares fixed packs across products with separate prices and barcodes and keeps archived units usable', async () => {
     await configure('SA')
     const input = {
       nameEnglish: 'Checkout dozen fixture', priceMinor: 2400, priceIncludesVat: false,
       vatCategory: 'zero' as const, trackStock: true,
     }
-    await assert.rejects(createProduct({ ...input, initialStockUnit: { name: 'Dozen', pieces: 1.5 } }))
-    const product = await createProduct({ ...input, initialStockUnit: { name: ' Dozen ', pieces: 12 } })
+    await assert.rejects(createStockUnitDefinition({ name: 'Pack', pieces: 1.5 }))
+    const definition = await createStockUnitDefinition({ name: ' Pack ', pieces: 12 })
+    const large = await createStockUnitDefinition({ name: 'Pack', pieces: 13 })
+    await assert.rejects(createStockUnitDefinition({ name: 'pack', pieces: 12 }), /already exists/)
+    const product = await createProduct({ ...input, initialStockUnitId: definition.id })
     products.push(product.id)
+    const other = await createProduct({ ...input, nameEnglish: 'Another pack product', priceMinor: 3000, initialStockUnitId: definition.id })
+    products.push(other.id)
     const [unit] = stockUnits(product)
+    const [otherUnit] = stockUnits(other)
     assert.notEqual(unit.key, 'piece')
-    assert.deepEqual([unit.name, unit.pieces, unit.priceMinor, unit.buy, unit.sell], ['Dozen', 12, 2400, true, true])
+    assert.notEqual(unit.key, otherUnit.key)
+    assert.notEqual(unit.code, otherUnit.code)
+    assert.equal(otherUnit.priceMinor, 3000)
+    assert.deepEqual([unit.definition, unit.name, unit.pieces, unit.priceMinor, unit.buy, unit.sell], [definition.id, 'Pack', 12, 2400, true, true])
+    const row = { key: unit.key, definitionId: definition.id, buy: true, sell: true, priceMinor: 2400 }
+    const update = (units: (typeof row)[]) => saveStockSettings({ productId: product.id, trackStock: true, units })
+    await assert.rejects(update([{ ...row, definitionId: large.id }]), /different unit/)
+    await assert.rejects(update([row, { ...row, key: randomUUID() }]), /already uses/)
+    await setStockUnitDefinitionArchived(definition.id, true)
+    assert(!(await getStockUnitDefinitions()).some(({ id }) => id === definition.id))
+    await assert.rejects(createProduct({ ...input, initialStockUnitId: definition.id }), /active unit/)
+    await update([row])
     const invoice = await finalizeInvoice({
       idempotencyKey: randomUUID(), invoiceType: 'simplified',
       items: [{ productId: product.id, stockUnitKey: unit.key, quantityMilliunits: 2000, unitPriceMinor: unit.priceMinor }],
@@ -165,8 +288,9 @@ describe('retail stock and supplier purchases', () => {
   it('costs each configured unit independently and preserves recorded history after deleting a unit', async () => {
     await configure('SA')
     const product = await newProduct('Unit fallback price fixture')
-    const piece = { key: 'piece', name: 'Piece', pieces: 1, buy: true, sell: true, priceMinor: 300, fallbackCostMinor: 170 }
-    const boxed = { key: pack, name: 'Box of ten', pieces: 10, buy: true, sell: true, priceMinor: 2_800, fallbackCostMinor: 1_001 }
+    const box = await createStockUnitDefinition({ name: 'Box of ten', pieces: 10 })
+    const piece = { key: 'piece', definitionId: 'piece', buy: true, sell: true, priceMinor: 300, fallbackCostMinor: 170 }
+    const boxed = { key: pack, definitionId: box.id, buy: true, sell: true, priceMinor: 2_800, fallbackCostMinor: 1_001 }
     const settings = { productId: product.id, trackStock: true, units: [piece, boxed] }
     const configured = await saveStockSettings(settings)
     await assert.rejects(saveStockSettings({ ...settings, trackStock: false }), /cannot be turned off/)
@@ -212,8 +336,8 @@ describe('retail stock and supplier purchases', () => {
     await assert.rejects(enable(other.id), /already assigned/)
 
     const updated = await saveStockSettings({ productId: product.id, trackStock: true, units: [
-      { key: 'piece', name: 'Piece', pieces: 1, buy: true, sell: true, priceMinor: 13_000, externalCode: '248001' },
-      { key: pack, name: 'Pack of 10', pieces: 10, buy: true, sell: true, priceMinor: 97_000, externalCode: '248010' },
+      { key: 'piece', definitionId: 'piece', buy: true, sell: true, priceMinor: 13_000, externalCode: '248001' },
+      { key: pack, definitionId: (await getPackDefinition()).id, buy: true, sell: true, priceMinor: 97_000, externalCode: '248010' },
     ] })
     assert.equal(updated.priceMinor, 13_000)
     assert.deepEqual(stockUnits(updated).filter(({ sell }) => sell).map(({ priceMinor }) => priceMinor), [13_000, 97_000])
@@ -298,7 +422,7 @@ describe('retail stock and supplier purchases', () => {
     assert.deepEqual(sale.items.map((item) => item.stock?.pieces), [10, 2])
     const selling = await getProductSellingHistory(product)
     assert.deepEqual(selling.units.find(({ key }) => key === pack), {
-      key: pack, name: 'Pack of 10', minMinor: 95_000, maxMinor: 95_000, averageMinor: 95_000,
+      key: pack, name: 'Pack of 10', piecesPerUnit: 10, minMinor: 95_000, maxMinor: 95_000, averageMinor: 95_000,
       netMinor: 95_000, quantityMilliunits: 1_000,
     })
     assert(selling.recent.every(({ invoiceId }) => invoiceId === sale.id))
@@ -404,12 +528,14 @@ describe('retail stock and supplier purchases', () => {
     const market = await configure('BD')
     const product = await enable((await newProduct('Mixed purchase prices')).id)
     const dozen = randomUUID()
+    const definition = await createStockUnitDefinition({ name: 'Dozen', pieces: 12 })
     const configured = await saveStockSettings({
       productId: product.id,
       trackStock: true,
       units: [
-        ...stockUnits(product).map((unit) => ({ ...unit, externalCode: unit.externalCode ?? undefined })),
-        { key: dozen, name: 'Dozen', pieces: 12, buy: false, sell: true, priceMinor: 12_000 },
+        ...stockUnits(product).map((unit) => ({ ...unit, externalCode: unit.externalCode ?? undefined,
+          useCustomBuyingPrice: unit.useCustomBuyingPrice ?? undefined })),
+        { key: dozen, definitionId: definition.id, buy: false, sell: true, priceMinor: 12_000 },
       ],
     })
     const buy = (unitKey: string, quantity: number, unitPriceMinor: number, supplierDate?: string) =>
@@ -423,7 +549,7 @@ describe('retail stock and supplier purchases', () => {
     const buying = await getProductBuyingHistory(configured)
     assert.deepEqual(buying.units.find(({ key }) => key === 'piece'), {
       key: 'piece', name: 'Piece', pieces: 1,
-      observed: { minMinor: 400, maxMinor: 600, averageMinor: 550 }, allPurchasesMinor: 501,
+      observed: { minMinor: 400, maxMinor: 600, averageMinor: 550 }, allPurchasesMinor: 501, fallbackMinor: 4_000,
     })
     assert.equal(buying.chart.piece[0].number, first.number)
     assert.equal(buying.chart.piece[0].date, dateInputToISOString(date, market))
@@ -441,6 +567,44 @@ describe('retail stock and supplier purchases', () => {
     await postStockPurchase({ id: randomUUID(), paymentMode: 'paid',
       items: [{ productId: free.id, unitKey: 'piece', quantity: 1, unitPriceMinor: 0 }] })
     assert.deepEqual((await getProductBuyingEstimates([free]))[free.id].piece, { amountMinor: 0, source: 'sameUnit' })
+  })
+
+  it('uses the custom buying price for display while retaining actual invoice costs and profit', async () => {
+    await configure('SA')
+    const product = await createProduct({
+      nameEnglish: 'Buying price fixture', priceMinor: 5_000, priceIncludesVat: false, vatCategory: 'standard', trackStock: true,
+    })
+    products.push(product.id)
+    const save = (useCustomBuyingPrice: boolean, customBuyingPriceMinor?: number) => saveStockSettings({
+      productId: product.id, trackStock: true, units: [{
+        key: 'piece', definitionId: 'piece', buy: true, sell: true, priceMinor: 5_000, fallbackCostMinor: 700,
+        useCustomBuyingPrice, customBuyingPriceMinor,
+      }],
+    })
+    const buyingPrice = async (current: typeof product) => (await getProductBuyingEstimates([current]))[product.id].piece
+    assert.equal(await buyingPrice(product), undefined)
+    await assert.rejects(save(true), /custom buying price/)
+    const withFallback = await save(false)
+    assert.deepEqual(await buyingPrice(withFallback), { amountMinor: 700, source: 'configured' })
+    const withOverride = await save(true, 0)
+    assert.deepEqual(await buyingPrice(withOverride), { amountMinor: 0, source: 'custom' })
+    await postStockPurchase({ id: randomUUID(), paymentMode: 'paid', paymentAccount: 'cash', items: [{
+      productId: product.id, unitKey: 'piece', quantity: 2, unitPriceMinor: 1_150, excludedVatMinor: 300,
+    }] })
+    const manual = (await getStockProduct(product.id))!
+    assert.deepEqual(await buyingPrice(manual), { amountMinor: 0, source: 'custom' })
+    assert.equal((await getRestockPrices([manual]))[stockUnitIdentity(product.id, 'piece')], 1_150)
+    const before = await getBusinessReport({ period: 'today' })
+    const sale = await finalizeInvoice({ idempotencyKey: randomUUID(), invoiceType: 'simplified', items: [{
+      productId: product.id, stockUnitKey: 'piece', quantityMilliunits: 1_000, unitPriceMinor: 5_000,
+    }] })
+    assert.equal(sale.items[0].cost?.totalCostMinor, 1_000)
+    const after = await getBusinessReport({ period: 'today' })
+    assert.equal(after.summary.directCostMinor - before.summary.directCostMinor, 1_000)
+    assert.equal(after.summary.operatingProfitMinor - before.summary.operatingProfitMinor, 4_000)
+    const automatic = await save(false)
+    assert.equal(stockUnits(automatic)[0].customBuyingPriceMinor, 0)
+    assert.deepEqual(await buyingPrice(automatic), { amountMinor: 1_000, source: 'sameUnit' })
   })
 
   it('counts full, delayed, and partial stock payments on their Dhaka payment dates', async (test) => {

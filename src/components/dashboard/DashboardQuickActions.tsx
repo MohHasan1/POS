@@ -22,9 +22,10 @@ function QuickActionLink({ item, primary }: { item: NavigationItem; primary?: bo
 }
 
 export function DashboardQuickActions({ dictionary, market }: { dictionary: Dictionary; market: MarketProfile }) {
-  const { primary, money, manage, records, settings } = getAppNavigation(dictionary, market)
+  const { primary, money, inventory, manage, records, settings } = getAppNavigation(dictionary, market)
   const groups = [
     { label: dictionary.money, items: money },
+    { label: dictionary.inventory, items: inventory },
     { label: dictionary.manage, items: manage },
     { label: dictionary.records, items: records },
     { label: dictionary.settings, items: settings },
@@ -36,7 +37,7 @@ export function DashboardQuickActions({ dictionary, market }: { dictionary: Dict
       <div className="grid gap-2 sm:grid-cols-3">
         {primary.map((item) => <QuickActionLink key={item.href} item={item} primary />)}
       </div>
-      <div className="grid grid-cols-2 items-start gap-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-3 xl:grid-cols-5">
         {groups.map(({ label, items }) => (
           <Card key={label}>
             <CardHeader className="px-3 py-2.5"><CardTitle className="text-sm">{label}</CardTitle></CardHeader>

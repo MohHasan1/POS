@@ -11,15 +11,19 @@ import { Label } from '@/components/ui/label'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { decimalToMinor, minorToDecimal } from '@/lib/money'
-import { baseStockUnit, stockUnits } from '@/lib/stock'
+import type { BuyingEstimate } from '@/lib/product-pricing'
+import { baseStockUnit, stockUnitDefinitionId, stockUnits } from '@/lib/stock'
+import type { StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import type { Product } from '@/payload-types'
 
 import { PrintStockLabel, StockUnitSettings, type StockUnitDraft } from './StockUnitSettings'
 
-export function StockSettingsForm({ dictionary, market, product }: {
+export function StockSettingsForm({ dictionary, market, product, definitions, estimates }: {
   dictionary: Dictionary
   market: MarketProfile
   product: Product
+  definitions: StockUnitDefinitionSummary[]
+  estimates: Record<string, BuyingEstimate>
 }) {
   const router = useRouter()
   const copy = dictionary.stock
@@ -30,10 +34,12 @@ export function StockSettingsForm({ dictionary, market, product }: {
       ? stockUnits({ ...product, trackStock: true })
       : stockUnits(product).map((unit) => ({ ...unit, buy: true }))
     return configured.map((unit) => ({
-      ...unit,
-      name: unit.key === baseStockUnit && !product.stockUnits?.length ? copy.piece : unit.name,
+      key: unit.key, name: unit.name, pieces: unit.pieces, buy: unit.buy, sell: unit.sell,
+      definitionId: stockUnitDefinitionId(unit.definition),
       price: minorToDecimal(unit.priceMinor, market),
       fallback: unit.fallbackCostMinor == null ? '' : minorToDecimal(unit.fallbackCostMinor, market),
+      customBuyingPrice: unit.customBuyingPriceMinor == null ? '' : minorToDecimal(unit.customBuyingPriceMinor, market),
+      useCustomBuyingPrice: unit.useCustomBuyingPrice ?? false,
       externalCode: unit.externalCode ?? '',
     }))
   })
@@ -55,10 +61,12 @@ export function StockSettingsForm({ dictionary, market, product }: {
       return
     }
 
-    const rows = units.map(({ price, fallback, ...unit }) => ({
-      ...unit,
+    const rows = units.map(({ key, definitionId, buy, sell, externalCode, price, fallback, customBuyingPrice, useCustomBuyingPrice }) => ({
+      key, definitionId, buy, sell, externalCode,
       priceMinor: decimalToMinor(price, market) ?? undefined,
       fallbackCostMinor: decimalToMinor(fallback, market),
+      useCustomBuyingPrice,
+      customBuyingPriceMinor: decimalToMinor(customBuyingPrice, market),
     }))
     const form = event.currentTarget
     const missingPrice = track && rows.find(({ sell, priceMinor }) => sell && priceMinor === undefined)
@@ -72,6 +80,13 @@ export function StockSettingsForm({ dictionary, market, product }: {
     if (invalidFallback) {
       setError(copy.invalidFallbackPrice)
       form.querySelector<HTMLInputElement>('#stock-fallback-price-' + invalidFallback.key)?.focus()
+      return
+    }
+    const invalidCustom = track && rows.find(({ useCustomBuyingPrice, customBuyingPriceMinor }) =>
+      useCustomBuyingPrice && customBuyingPriceMinor === null)
+    if (invalidCustom) {
+      setError(copy.invalidCustomBuyingPrice)
+      form.querySelector<HTMLInputElement>('#stock-custom-price-' + invalidCustom.key)?.focus()
       return
     }
 
@@ -105,8 +120,8 @@ export function StockSettingsForm({ dictionary, market, product }: {
           </Label>}
         </div>
       </section>
-      {track ? <StockUnitSettings dictionary={dictionary} currency={market.currencyCode} product={product}
-        units={units} onChange={changeUnits} /> : (
+      {track ? <StockUnitSettings dictionary={dictionary} market={market} product={product}
+        units={units} definitions={definitions} estimates={estimates} onChange={changeUnits} /> : (
         <div className="flex flex-wrap items-end gap-3">
           <Label className="grid gap-1.5">{copy.externalCode}
             <Input value={units.find(({ key }) => key === baseStockUnit)?.externalCode ?? ''} maxLength={80}

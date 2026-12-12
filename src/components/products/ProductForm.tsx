@@ -23,6 +23,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { Dictionary } from '@/lib/localization'
+import { StockUnitDefinitionSelect } from '@/components/stock/StockUnitDefinitionSelect'
+import { pieceDefinition, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import { decimalToMinor, minorToDecimal } from '@/lib/money'
 import {
   localizedName,
@@ -48,6 +50,7 @@ export type ProductFormProps = {
   market: MarketProfile
   secondaryLanguage: SecondaryLanguage
   autoTranslateProducts: boolean
+  stockUnitDefinitions?: StockUnitDefinitionSummary[]
 }
 
 export function ProductForm({
@@ -59,10 +62,12 @@ export function ProductForm({
   market,
   secondaryLanguage,
   autoTranslateProducts,
+  stockUnitDefinitions = [pieceDefinition],
 }: ProductFormProps) {
   const router = useRouter()
   const [nameEnglish, setNameEnglish] = useState(product?.nameEnglish ?? '')
   const [trackStock, setTrackStock] = useState(false)
+  const [initialStockUnitId, setInitialStockUnitId] = useState<string>(pieceDefinition.id)
   const initialTranslations = normalizedTranslations(product?.translations, {
     ar: product?.nameArabic,
     bn: product?.nameBangla,
@@ -177,6 +182,7 @@ export function ProductForm({
       vatCategory: String(formData.get('vatCategory')) as ProductSummary['vatCategory'],
       priceIncludesVat: includesVat,
       trackStock: product ? undefined : trackStock,
+      initialStockUnitId: !product && trackStock ? initialStockUnitId : undefined,
     }
 
     startTransition(async () => {
@@ -288,13 +294,17 @@ export function ProductForm({
         </div>
       </div>
       {!product && (
-        <Label className="flex items-start gap-2">
-          <Checkbox checked={trackStock} onCheckedChange={(checked) => setTrackStock(checked === true)} />
-          <span>
-            {dictionary.stock.track}
-            <span className="mt-1 block text-xs font-normal text-muted-foreground">{dictionary.stock.newTrackingHint}</span>
-          </span>
-        </Label>
+        <div className="space-y-3">
+          <Label className="flex items-start gap-2">
+            <Checkbox checked={trackStock} onCheckedChange={(checked) => setTrackStock(checked === true)} />
+            <span>
+              {dictionary.stock.track}
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">{dictionary.stock.newTrackingHint}</span>
+            </span>
+          </Label>
+          {trackStock && <StockUnitDefinitionSelect dictionary={dictionary} units={stockUnitDefinitions}
+            label={dictionary.stock.unit} value={initialStockUnitId} onChange={setInitialStockUnitId} />}
+        </div>
       )}
       {product && market.taxMode === 'saudiVat' && (
         <label className="flex items-center gap-2 text-sm">

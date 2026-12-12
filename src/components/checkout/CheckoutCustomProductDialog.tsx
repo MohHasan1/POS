@@ -17,6 +17,8 @@ import type { MarketProfile, SecondaryLanguage } from '@/lib/market'
 import { decimalToMinor } from '@/lib/money'
 import type { ProductSummary } from '@/lib/pos-types'
 import { stockUnits } from '@/lib/stock'
+import { pieceDefinition, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
+import { StockUnitDefinitionSelect } from '@/components/stock/StockUnitDefinitionSelect'
 import {
   ProductTranslationError,
   shouldAutoTranslateProductName,
@@ -31,6 +33,7 @@ export function CheckoutCustomProductDialog({
   market,
   secondaryLanguage,
   autoTranslateProducts,
+  stockUnitDefinitions,
   onAddCustom,
   onAddProduct,
 }: {
@@ -39,6 +42,7 @@ export function CheckoutCustomProductDialog({
   market: MarketProfile
   secondaryLanguage: SecondaryLanguage
   autoTranslateProducts: boolean
+  stockUnitDefinitions: StockUnitDefinitionSummary[]
   onAddCustom: (item: CartItem) => void
   onAddProduct: (product: ProductSummary, unit: ReturnType<typeof stockUnits>[number], quantityMilliunits: number) => void
 }) {
@@ -50,6 +54,7 @@ export function CheckoutCustomProductDialog({
   const [includesVat, setIncludesVat] = useState(defaultPriceIncludesVat)
   const [saveToCatalog, setSaveToCatalog] = useState(true)
   const [trackStock, setTrackStock] = useState(false)
+  const [initialStockUnitId, setInitialStockUnitId] = useState<string>(pieceDefinition.id)
   const stockItem = saveToCatalog && trackStock
   const [error, setError] = useState('')
   const [translationMessage, setTranslationMessage] = useState('')
@@ -173,10 +178,7 @@ export function CheckoutCustomProductDialog({
           vatCategory: base.vatCategory,
           priceIncludesVat: base.priceIncludesVat,
           trackStock: stockItem,
-          initialStockUnit: stockItem ? {
-            name: String(formData.get('unitName') || ''),
-            pieces: Number(formData.get('piecesPerUnit')),
-          } : undefined,
+          initialStockUnitId: stockItem ? initialStockUnitId : undefined,
         })
         if (!result.ok || !result.data) {
           setError(result.ok ? 'Unable to save the product.' : result.error)
@@ -193,6 +195,7 @@ export function CheckoutCustomProductDialog({
       setIncludesVat(defaultPriceIncludesVat)
       setSaveToCatalog(true)
       setTrackStock(false)
+      setInitialStockUnitId(pieceDefinition.id)
       setOpen(false)
       setError('')
     })
@@ -320,18 +323,8 @@ export function CheckoutCustomProductDialog({
                 {dictionary.stock.tracked}
               </Label>
             )}
-            {stockItem && (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Label className="grid gap-1.5">
-                  {dictionary.stock.unitName}
-                  <Input name="unitName" defaultValue={dictionary.stock.piece} maxLength={60} required />
-                </Label>
-                <Label className="grid gap-1.5">
-                  {dictionary.stock.piecesPerUnit}
-                  <Input name="piecesPerUnit" type="number" min={1} max={100_000} step={1} defaultValue={1} required />
-                </Label>
-              </div>
-            )}
+            {stockItem && <StockUnitDefinitionSelect dictionary={dictionary} units={stockUnitDefinitions}
+              label={dictionary.stock.unit} value={initialStockUnitId} onChange={setInitialStockUnitId} />}
             {!saveToCatalog && market.taxMode === 'saudiVat' && (
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox checked={includesVat} onCheckedChange={setIncludesVat} />

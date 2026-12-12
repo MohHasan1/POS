@@ -1,14 +1,13 @@
-import { formatMarketDateTime } from '@/lib/calendar'
 import { getDocumentMarket, localizedName, normalizedTranslations } from '@/lib/market'
 import { formatMoney, formatQuantity } from '@/lib/money'
 import { invoiceLineAdjustmentMinor } from '@/lib/vat'
 import type { Invoice } from '@/payload-types'
 
+import { InvoiceDocumentHeader } from './InvoiceDocumentHeader'
+
 type InvoiceItem = Invoice['items'][number]
 
-type InvoiceBodyProps =
-  | { invoice: Invoice; qrDataURL: string; standard: false }
-  | { invoice: Invoice; qrDataURL?: string; standard: true }
+type InvoiceBodyProps = { invoice: Invoice; qrDataURL?: string; standard: boolean }
 
 function vatLabel(category: InvoiceItem['vatCategory'], rateBps: number) {
   if (category === 'exempt') return 'Exempt / معفى'
@@ -39,9 +38,6 @@ function taxTreatment(category: InvoiceItem['vatCategory']) {
 export function InvoiceBody({ invoice, qrDataURL, standard }: InvoiceBodyProps) {
   const market = getDocumentMarket(invoice)
   const money = (minor: number) => formatMoney(minor, market, market.locale, true)
-  const title = standard
-    ? { arabic: 'فاتورة ضريبية', english: 'Tax Invoice' }
-    : { arabic: 'فاتورة ضريبية مبسطة', english: 'Simplified Tax Invoice' }
   const vatBreakdown = invoice.items.reduce<
     Record<string, { net: number; total: number; vat: number }>
   >((groups, item) => {
@@ -57,45 +53,7 @@ export function InvoiceBody({ invoice, qrDataURL, standard }: InvoiceBodyProps) 
 
   return (
     <article className="invoice-page border p-6 shadow-sm sm:p-8">
-      <header className="border-b-2 border-black pb-4">
-        <div className="grid grid-cols-2 items-start gap-6 text-sm font-semibold">
-          <p dir="ltr">{invoice.seller.nameEnglish}</p>
-          <p className="text-right" dir="rtl">
-            {invoice.seller.nameArabic}
-          </p>
-        </div>
-
-        <div className="mt-4 text-center">
-          <h1 className="text-2xl font-bold" dir="rtl">
-            {title.arabic}
-          </h1>
-          <p className="mt-1 text-lg font-semibold" dir="ltr">
-            {title.english}
-          </p>
-        </div>
-
-        <dl className="mt-4 grid gap-x-8 gap-y-2 text-xs sm:grid-cols-2">
-          <div>
-            <dt className="font-semibold">
-              <span dir="ltr">Invoice number</span> / <span dir="rtl">رقم الفاتورة</span>
-            </dt>
-            <dd className="mt-0.5 tabular-nums" dir="ltr">
-              {invoice.invoiceNumber}
-            </dd>
-          </div>
-          <div className="sm:text-right">
-            <dt className="font-semibold">
-              <span dir="ltr">Issue date and time</span> / <span dir="rtl">تاريخ ووقت الإصدار</span>
-            </dt>
-            <dd className="mt-0.5 tabular-nums" dir="ltr">
-              {formatMarketDateTime(invoice.issuedAt, market, 'en-SA')} (KSA)
-            </dd>
-            <dd className="mt-0.5" dir="rtl">
-              {formatMarketDateTime(invoice.issuedAt, market, 'ar-SA')} (بتوقيت السعودية)
-            </dd>
-          </div>
-        </dl>
-      </header>
+      <InvoiceDocumentHeader invoice={invoice} market={market} standard={standard} />
 
       <section className="border-b py-4 text-xs" aria-labelledby="seller-heading">
         <h2 id="seller-heading" className="mb-2 text-sm font-bold">
@@ -378,7 +336,7 @@ export function InvoiceBody({ invoice, qrDataURL, standard }: InvoiceBodyProps) 
           <p dir="ltr">All amounts are in Saudi Riyals (SAR).</p>
           <p dir="rtl">جميع المبالغ بالريال السعودي.</p>
         </div>
-        {qrDataURL && (
+        {invoice.entrySource !== 'paperBackfill' && qrDataURL && (
           <figure className="shrink-0 text-center">
             {/* The QR is an embedded data URL and must retain its exact printed dimensions. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}

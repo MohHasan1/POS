@@ -8,6 +8,7 @@ import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import type { RecentProductSale, SellingUnitPrices } from '@/lib/product-pricing'
 import { stockUnits } from '@/lib/stock'
+import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 import type { Product } from '@/payload-types'
 
 export function ProductSellingDetails({ product, units, recent, dictionary, market, locale }: {
@@ -37,9 +38,9 @@ export function ProductSellingDetails({ product, units, recent, dictionary, mark
         <div className="space-y-2">
           <h3 className="text-sm font-medium">{currentPriceLabel}</h3>
           <dl className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {saleUnits.map(({ key, name, priceMinor }) => (
+            {saleUnits.map(({ key, name, pieces, priceMinor }) => (
               <div key={key} className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-md bg-muted/50 px-3 py-2">
-                <dt className="text-sm text-muted-foreground">{product.trackStock ? name : copy.saleUnit}</dt>
+                <dt className="text-sm text-muted-foreground">{product.trackStock ? stockUnitLabel(name, pieces, dictionary.stock.pieces) : copy.saleUnit}</dt>
                 <dd className="text-sm font-medium tabular-nums">{money(priceMinor)}</dd>
               </div>
             ))}
@@ -61,9 +62,9 @@ export function ProductSellingDetails({ product, units, recent, dictionary, mark
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {units.map(({ key, name, quantityMilliunits, minMinor, maxMinor, averageMinor, netMinor }) => (
+                  {units.map(({ key, name, piecesPerUnit, quantityMilliunits, minMinor, maxMinor, averageMinor, netMinor }) => (
                     <TableRow key={key}>
-                      <TableCell className="font-medium">{name ?? unrecorded}</TableCell>
+                      <TableCell className="font-medium">{name ? stockUnitLabel(name, piecesPerUnit ?? 1, dictionary.stock.pieces) : unrecorded}</TableCell>
                       <TableCell className="text-right tabular-nums">{quantity.format(quantityMilliunits / 1_000)}</TableCell>
                       <TableCell className="text-right tabular-nums">{money(minMinor)}</TableCell>
                       <TableCell className="text-right tabular-nums">{money(maxMinor)}</TableCell>
@@ -87,7 +88,7 @@ export function ProductSellingDetails({ product, units, recent, dictionary, mark
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {recent.map(({ id, invoiceId, invoiceNumber, issuedAt, unitName, quantityMilliunits, netMinor }) => (
+                  {recent.map(({ id, invoiceId, invoiceNumber, issuedAt, unitName, piecesPerUnit, quantityMilliunits, netMinor }) => (
                     <TableRow key={id}>
                       <TableCell>{formatMarketDate(issuedAt, market, locale)}</TableCell>
                       <TableCell>
@@ -95,7 +96,7 @@ export function ProductSellingDetails({ product, units, recent, dictionary, mark
                           {invoiceNumber}
                         </Link>
                       </TableCell>
-                      <TableCell>{unitName ?? unrecorded}</TableCell>
+                      <TableCell>{unitName ? stockUnitLabel(unitName, piecesPerUnit ?? 1, dictionary.stock.pieces) : unrecorded}</TableCell>
                       <TableCell className="text-right tabular-nums">{quantity.format(quantityMilliunits / 1_000)}</TableCell>
                       <TableCell className="text-right tabular-nums">{money(netMinor)}</TableCell>
                     </TableRow>

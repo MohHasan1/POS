@@ -11,6 +11,7 @@ import { cashMovementLabels, cashSummaryHref } from '@/lib/cash-summary-view'
 import type { Dictionary } from '@/lib/localization'
 import type { CashReport } from '@/services/cash-report'
 
+import { CashInvoiceLink } from './CashInvoiceLink'
 import { CashMovementShiftDialog } from './CashMovementShiftDialog'
 
 export function CashMovementHistory({ cash, filter, dictionary, moneyLocale, date, money, onSaved }: {
@@ -46,25 +47,35 @@ export function CashMovementHistory({ cash, filter, dictionary, moneyLocale, dat
               </TableRow>
             </TableHeader>
             <TableBody>
-              {activity.history.map((row) => (
-                <TableRow key={row.id}>
-                  <TableCell>{date(row.effectiveAt)}</TableCell>
-                  <TableCell>
-                    <div>{row.stockPurchasePayment ? copy.stockPurchasesPaid : labels[row.kind]}</div>
-                    {row.note && <p className="max-w-sm text-xs text-muted-foreground wrap-anywhere whitespace-normal">{row.note}</p>}
-                  </TableCell>
-                  {view.handoverAt && <TableCell>{row.shift ? shiftNames[row.shift] : '—'}</TableCell>}
-                  <TableCell className="text-right tabular-nums">{row.cashMinor ? money(row.cashMinor) : '—'}</TableCell>
-                  <TableCell className="text-right tabular-nums">{row.bankMinor ? money(row.bankMinor) : '—'}</TableCell>
-                  {showActions && (
-                    <TableCell className="text-right">
-                      {row.canChangeShift && (
-                        <Button variant="outline" size="sm" onClick={() => setMovement(row)}>{copy.changeShift}</Button>
+              {activity.history.map((row) => {
+                const invoiceNumber = row.source?.startsWith('sale:') ? row.note : null
+                return (
+                  <TableRow key={row.id}>
+                    <TableCell>{date(row.effectiveAt)}</TableCell>
+                    <TableCell>
+                      <div>{row.stockPurchasePayment ? copy.stockPurchasesPaid : labels[row.kind]}</div>
+                      {(row.note || row.invoiceId) && (
+                        <p className="flex max-w-sm flex-wrap gap-x-2 text-xs text-muted-foreground wrap-anywhere whitespace-normal">
+                          {row.note && !invoiceNumber && <span>{row.note}</span>}
+                          {row.invoiceId ? (
+                            <CashInvoiceLink invoiceId={row.invoiceId}>{invoiceNumber || dictionary.viewPrintInvoice}</CashInvoiceLink>
+                          ) : invoiceNumber}
+                        </p>
                       )}
                     </TableCell>
-                  )}
-                </TableRow>
-              ))}
+                    {view.handoverAt && <TableCell>{row.shift ? shiftNames[row.shift] : '—'}</TableCell>}
+                    <TableCell className="text-right tabular-nums">{row.cashMinor ? money(row.cashMinor) : '—'}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.bankMinor ? money(row.bankMinor) : '—'}</TableCell>
+                    {showActions && (
+                      <TableCell className="text-right">
+                        {row.canChangeShift && (
+                          <Button variant="outline" size="sm" onClick={() => setMovement(row)}>{copy.changeShift}</Button>
+                        )}
+                      </TableCell>
+                    )}
+                  </TableRow>
+                )
+              })}
             </TableBody>
           </Table>
         </Card>

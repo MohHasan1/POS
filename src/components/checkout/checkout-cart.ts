@@ -10,9 +10,18 @@ export type CartItem = {
   descriptionBangla?: string
   descriptionArabic: string
   unitPriceMinor: number
+  lineSubtotalMinor?: number
   unitCostMinor?: number | null
   quantityMilliunits: number
   vatCategory: ProductSummary['vatCategory']
   priceIncludesVat: boolean
   translations?: Array<{ language: string; name: string }>
+}
+
+export function updateCartItemPricing(item: CartItem, changes: Partial<CartItem>): CartItem {
+  const updated = { ...item, ...changes }
+  if (updated.quantityMilliunits !== item.quantityMilliunits || updated.unitPriceMinor !== item.unitPriceMinor) {
+    updated.lineSubtotalMinor = undefined
+  }
+  return updated
 }

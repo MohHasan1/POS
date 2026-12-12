@@ -4,7 +4,9 @@ import { notFound } from 'next/navigation'
 import QRCode from 'qrcode'
 import { cache } from 'react'
 
+import { InvoiceBody } from '@/components/invoices/InvoiceBody'
 import { InvoiceCashCalculator } from '@/components/invoices/InvoiceCashCalculator'
+import { InvoiceNavigation } from '@/components/invoices/InvoiceNavigation'
 import { InvoicePaymentMethod } from '@/components/invoices/InvoicePaymentMethod'
 import { PrintButton } from '@/components/invoices/PrintButton'
 import { SimplifiedInvoiceTemplate } from '@/components/invoices/SimplifiedInvoiceTemplate'
@@ -19,12 +21,13 @@ import { formatMoney } from '@/lib/money'
 import { summarizeInvoicePayment } from '@/lib/money-accounts'
 import { cn } from '@/lib/utils'
 import { getInvoiceSaleReceipt } from '@/services/cash-sale-review'
-import { getInvoice } from '@/services/invoices'
+import { getAdjacentInvoiceIds, getInvoice } from '@/services/invoices'
 import { getInvoiceMoneyAccount } from '@/services/money'
+import { getCheckoutStockPurchase } from '@/services/stock'
 
 const getPageInvoice = cache(getInvoice)
 
-type InvoicePageProps = { params: Promise<{ id: string }> }
+type InvoicePageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string | string[] }> }
 
 export async function generateMetadata({ params }: InvoicePageProps): Promise<Metadata> {
   if (!(await readPosAccess()).unlocked) return { title: 'Invoice' }
@@ -33,18 +36,25 @@ export async function generateMetadata({ params }: InvoicePageProps): Promise<Me
   return { title: { absolute: invoice?.invoiceNumber || 'Invoice' } }
 }
 
-export default async function InvoicePage({ params }: InvoicePageProps) {
+export default async function InvoicePage({ params, searchParams }: InvoicePageProps) {
   const { id } = await params
-  await requirePosAccess(`/invoices/${encodeURIComponent(id)}`)
-  const [invoice, { dictionary, locale }, moneyAccount, saleReceipt] = await Promise.all([
-    getPageInvoice(id),
+  const query = await searchParams
+  const search = (Array.isArray(query.q) ? query.q[0] : query.q)?.trim()
+  await requirePosAccess(`/invoices/${encodeURIComponent(id)}`, query)
+  const invoice = await getPageInvoice(id)
+  if (!invoice) notFound()
+
+  const [{ dictionary, locale }, moneyAccount, saleReceipt, adjacent, stockPurchase] = await Promise.all([
     getDictionary(),
     getInvoiceMoneyAccount(id),
     getInvoiceSaleReceipt(id),
+    getAdjacentInvoiceIds(invoice, search),
+    getCheckoutStockPurchase(id),
   ])
-  if (!invoice) notFound()
 
-  const qrDataURL = invoice.qrPayload
+  const invoiceMarket = getDocumentMarket(invoice)
+  const saudiPastSale = invoice.entrySource === 'paperBackfill' && invoiceMarket.taxMode === 'saudiVat'
+  const qrDataURL = !saudiPastSale && invoice.qrPayload
     ? await QRCode.toDataURL(invoice.qrPayload, {
         errorCorrectionLevel: 'M',
         margin: 1,
@@ -52,14 +62,15 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
       })
     : undefined
   const customerInvoice =
-    invoice.invoiceType === 'sales' ? (
+    saudiPastSale ? (
+      <InvoiceBody invoice={invoice} standard={false} />
+    ) : invoice.invoiceType === 'sales' ? (
       <SalesInvoiceTemplate invoice={invoice} />
     ) : invoice.invoiceType === 'simplified' ? (
       <SimplifiedInvoiceTemplate invoice={invoice} qrDataURL={qrDataURL || ''} />
     ) : (
       <StandardInvoiceTemplate invoice={invoice} qrDataURL={qrDataURL} />
     )
-  const invoiceMarket = getDocumentMarket(invoice)
   const { status: paymentStatus, paidMinor, remainingMinor } = summarizeInvoicePayment(
     invoice, moneyAccount?.account, moneyAccount?.paidMinor, Boolean(saleReceipt),
   )
@@ -71,17 +82,20 @@ export default async function InvoicePage({ params }: InvoicePageProps) {
 
   return (
     <div className="space-y-4">
-      <div className="no-print flex flex-wrap justify-end gap-2">
-        <Link href="/checkout" className={cn(buttonVariants({ variant: 'outline' }))}>
-          {dictionary.returnToCheckout}
-        </Link>
-        <Link href="/service-board" className={cn(buttonVariants({ variant: 'outline' }))}>
-          {dictionary.returnToServiceBoard}
-        </Link>
-        <PrintButton
-          documentTitle={invoice.invoiceNumber}
-          label={dictionary.print}
-        />
+      <div className="no-print flex flex-wrap justify-between gap-2">
+        <InvoiceNavigation {...adjacent} search={search} dictionary={dictionary} />
+        <div className="ml-auto flex flex-wrap justify-end gap-2">
+          {stockPurchase && <Link href={`/stock/purchases/${encodeURIComponent(stockPurchase.id)}`} className={buttonVariants({ variant: 'outline' })}>
+            {dictionary.stock.linkedPurchase} · {stockPurchase.number}
+          </Link>}
+          <Link href="/checkout" className={cn(buttonVariants({ variant: 'outline' }))}>
+            {dictionary.returnToCheckout}
+          </Link>
+          <Link href="/service-board" className={cn(buttonVariants({ variant: 'outline' }))}>
+            {dictionary.returnToServiceBoard}
+          </Link>
+          <PrintButton documentTitle={invoice.invoiceNumber} label={dictionary.print} />
+        </div>
       </div>
       {invoice.entrySource === 'paperBackfill' && (
         <section className="no-print rounded-lg bg-amber-100 px-4 py-3 text-amber-950 dark:bg-amber-950 dark:text-amber-200">

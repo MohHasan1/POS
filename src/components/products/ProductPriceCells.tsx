@@ -3,8 +3,9 @@ import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import type { ProductSummary } from '@/lib/pos-types'
-import type { ProductBuyingEstimates } from '@/lib/product-pricing'
+import { buyingPriceSourceLabel, type ProductBuyingEstimates } from '@/lib/product-pricing'
 import { stockUnits } from '@/lib/stock'
+import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 
 export function ProductPriceCells({ product, estimates, market, dictionary }: {
   product: ProductSummary
@@ -28,23 +29,23 @@ export function ProductPriceCells({ product, estimates, market, dictionary }: {
     <>
       <TableCell>
         <div className="space-y-2">
-          {units.map(({ key, name, priceMinor }) => (
+          {units.map(({ key, name, pieces, priceMinor }) => (
             <div key={key}>
               <p className="tabular-nums">{money(priceMinor)}</p>
-              <p className="text-xs text-muted-foreground">{name}</p>
+              <p className="text-xs text-muted-foreground">{stockUnitLabel(name, pieces, dictionary.stock.pieces)}</p>
             </div>
           ))}
         </div>
       </TableCell>
       <TableCell>
         <div className="space-y-2">
-          {units.map(({ key, name }) => {
+          {units.map(({ key, name, pieces }) => {
             const estimate = estimates?.[key]
             return (
               <div key={key}>
                 <p className="tabular-nums">{estimate ? money(estimate.amountMinor) : '—'}</p>
                 <p className="text-xs text-muted-foreground">
-                  {name} · {estimate ? copy[estimate.source === 'configured' ? 'fallbackBuyingCost' : estimate.source] : copy.noPurchases}
+                  {stockUnitLabel(name, pieces, dictionary.stock.pieces)}{estimate && ` · ${buyingPriceSourceLabel(copy, estimate.source)}`}
                 </p>
               </div>
             )

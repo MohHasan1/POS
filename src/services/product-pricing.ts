@@ -24,7 +24,8 @@ async function* productPurchases(ids: string[]) {
         sort: ['-postedAt', '-id'],
         select: {
           number: true, supplierDate: true, postedAt: true,
-          items: { product: true, unitKey: true, unitName: true, piecesPerUnit: true, quantity: true, unitPriceMinor: true, excludedVatMinor: true },
+          items: { product: true, unitKey: true, unitName: true, piecesPerUnit: true, quantity: true,
+            unitPriceMinor: true, lineTotalMinor: true, excludedVatMinor: true },
         },
       })
       for (const record of result.docs) {
@@ -35,22 +36,27 @@ async function* productPurchases(ids: string[]) {
   }
 }
 
-export async function getProductBuyingEstimates(products: Product[]): Promise<ProductBuyingEstimates> {
+export async function getConfiguredBuyingUnitPrices(products: Product[]) {
   const tracked = products.filter(({ trackStock }) => trackStock)
-  if (!tracked.length) return {}
+  if (!tracked.length) return new Map<string, ReturnType<BuyingPriceHistory['prices']>>()
   const histories = new Map(tracked.map(({ id }) => [id, new BuyingPriceHistory()]))
   for await (const { items } of productPurchases([...histories.keys()])) {
     for (const row of items) {
       const id = productId(row.product)
       const history = id && histories.get(id)
       if (!history) continue
-      const { costMinor } = purchaseAmounts(row.quantity, row.unitPriceMinor, row.excludedVatMinor)
+      const { costMinor } = purchaseAmounts(row.quantity, row.unitPriceMinor, row.excludedVatMinor, row.lineTotalMinor)
       history.add(row.unitKey, row.piecesPerUnit, row.quantity, costMinor)
     }
   }
-  return Object.fromEntries(tracked.map((product) => [
-    product.id,
-    Object.fromEntries(histories.get(product.id)!.prices(product).flatMap((unit) => {
+  return new Map(tracked.map((product) => [product.id, histories.get(product.id)!.prices(product)]))
+}
+
+export async function getProductBuyingEstimates(products: Product[]): Promise<ProductBuyingEstimates> {
+  const prices = await getConfiguredBuyingUnitPrices(products)
+  return Object.fromEntries(Array.from(prices, ([id, units]) => [
+    id,
+    Object.fromEntries(units.flatMap((unit) => {
       const estimate = preferredBuyingEstimate(unit)
       return estimate ? [[unit.key, estimate]] : []
     })),
@@ -65,7 +71,7 @@ export async function getProductBuyingHistory(product: Product) {
     for await (const purchase of productPurchases([product.id])) {
       for (const [index, row] of purchase.items.entries()) {
         if (productId(row.product) !== product.id) continue
-        const { costMinor } = purchaseAmounts(row.quantity, row.unitPriceMinor, row.excludedVatMinor)
+        const { costMinor } = purchaseAmounts(row.quantity, row.unitPriceMinor, row.excludedVatMinor, row.lineTotalMinor)
         const priceMinor = history.add(row.unitKey, row.piecesPerUnit, row.quantity, costMinor)
         if (!purchasedUnits.has(row.unitKey)) {
           purchasedUnits.set(row.unitKey, { key: row.unitKey, name: row.unitName, pieces: row.piecesPerUnit })
@@ -98,6 +104,7 @@ export async function getProductSellingHistory(product: Product): Promise<{
   const payload = await getPayload({ config })
   const summaries = new Map<string, {
     name?: string
+    piecesPerUnit?: number
     history: PriceHistory
     netMinor: number
     quantityMilliunits: number
@@ -110,7 +117,7 @@ export async function getProductSellingHistory(product: Product): Promise<{
       where: { 'items.product': { equals: product.id } },
       select: {
         invoiceNumber: true, issuedAt: true,
-        items: { product: true, quantityMilliunits: true, netMinor: true, stock: { unitKey: true, unitName: true } },
+        items: { product: true, quantityMilliunits: true, netMinor: true, stock: { unitKey: true, unitName: true, piecesPerUnit: true } },
       },
     })
     for (const invoice of result.docs) {
@@ -118,7 +125,8 @@ export async function getProductSellingHistory(product: Product): Promise<{
         if (productId(row.product) !== product.id) continue
         const key = row.stock?.unitKey || 'unrecorded'
         const unitName = row.stock?.unitKey ? row.stock.unitName || undefined : undefined
-        const summary = summaries.get(key) ?? { name: unitName, history: new PriceHistory(1_000), netMinor: 0, quantityMilliunits: 0 }
+        const piecesPerUnit = row.stock?.piecesPerUnit ?? undefined
+        const summary = summaries.get(key) ?? { name: unitName, piecesPerUnit, history: new PriceHistory(1_000), netMinor: 0, quantityMilliunits: 0 }
         summary.history.add(row.netMinor, row.quantityMilliunits)
         summary.netMinor += row.netMinor
         summary.quantityMilliunits += row.quantityMilliunits
@@ -129,6 +137,7 @@ export async function getProductSellingHistory(product: Product): Promise<{
           invoiceNumber: invoice.invoiceNumber,
           issuedAt: invoice.issuedAt,
           unitName,
+          piecesPerUnit,
           quantityMilliunits: row.quantityMilliunits,
           netMinor: row.netMinor,
         })
@@ -138,7 +147,8 @@ export async function getProductSellingHistory(product: Product): Promise<{
   }
   return {
     units: Array.from(summaries, ([key, row]) => ({
-      key, name: row.name, netMinor: row.netMinor, quantityMilliunits: row.quantityMilliunits, ...row.history.range()!,
+      key, name: row.name, piecesPerUnit: row.piecesPerUnit, netMinor: row.netMinor,
+      quantityMilliunits: row.quantityMilliunits, ...row.history.range()!,
     })),
     recent,
   }

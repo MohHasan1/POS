@@ -24,6 +24,7 @@ export const StockPurchases: CollectionConfig = {
     { name: 'totalMinor', type: 'number', required: true },
     { name: 'excludedVatMinor', type: 'number', required: true },
     { name: 'directPaymentAccount', type: 'select', options: ['cash', 'bank'] },
+    { name: 'checkoutInvoice', type: 'relationship', relationTo: 'invoices', unique: true },
     {
       name: 'items',
       type: 'array',
@@ -38,6 +39,7 @@ export const StockPurchases: CollectionConfig = {
         { name: 'piecesPerUnit', type: 'number', required: true },
         { name: 'quantity', type: 'number', required: true },
         { name: 'unitPriceMinor', type: 'number', required: true },
+        { name: 'lineTotalMinor', type: 'number', min: 0 },
         { name: 'excludedVatMinor', type: 'number', required: true },
       ],
     },

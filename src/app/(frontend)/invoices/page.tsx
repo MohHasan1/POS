@@ -28,10 +28,11 @@ export const metadata: Metadata = { title: 'Invoices' }
 export default async function InvoicesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string }>
+  searchParams: Promise<{ q?: string | string[] }>
 }) {
-  await requirePosAccess('/invoices', await searchParams)
-  const { q = '' } = await searchParams
+  const query = await searchParams
+  await requirePosAccess('/invoices', query)
+  const q = (Array.isArray(query.q) ? query.q[0] : query.q)?.trim() ?? ''
   const [{ dictionary, locale }, invoices, { profile }] = await Promise.all([
     getDictionary(),
     getInvoices(q),
@@ -95,7 +96,8 @@ export default async function InvoicesPage({
                 <TableCell className="text-right tabular-nums">{formatMoney(invoice.totalMinor, market, dateLocale)}</TableCell>
                 <TableCell><Badge variant={payment.status === 'unpaid' ? 'destructive' : 'secondary'} className={payment.status === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : payment.status === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}>{paymentLabel}</Badge>{payment.remainingMinor > 0 && <p className="mt-1 text-xs tabular-nums text-muted-foreground">{formatMoney(payment.remainingMinor, market, dateLocale)}</p>}</TableCell>
                 <TableCell className="text-right">
-                  <Link href={`/invoices/${invoice.id}`} className={cn(buttonVariants({ size: 'sm', variant: 'outline' }))}>{dictionary.open}</Link>
+                  <Link href={{ pathname: `/invoices/${encodeURIComponent(invoice.id)}`, query: q ? { q } : undefined }}
+                    className={cn(buttonVariants({ size: 'sm', variant: 'outline' }))}>{dictionary.open}</Link>
                 </TableCell>
               </TableRow>
             })}

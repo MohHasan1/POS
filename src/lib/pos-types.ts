@@ -42,6 +42,7 @@ export type CheckoutItemInput = {
   stockUnitKey?: string
   quantityMilliunits: number
   unitPriceMinor: number
+  lineSubtotalMinor?: number
   vatCategory?: Product['vatCategory']
   translations?: Array<{ language: string; name: string }>
 }

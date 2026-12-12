@@ -7,17 +7,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
+import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 
 import type { PurchaseChoice } from './StockPurchasePicker'
 
 type PurchaseFields = { quantity: string; price: string; vat: string }
 export type PurchaseDraft = PurchaseChoice & PurchaseFields
 
-export function StockPurchaseLine({ dictionary, market, row, total, units, onChange, onRemove, onUnitChange }: {
+export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, units, onChange, onRemove, onUnitChange }: {
   dictionary: Dictionary
   market: MarketProfile
   row: PurchaseDraft
   total?: number
+  exactTotal?: boolean
   units: PurchaseChoice[]
   onChange: (patch: Partial<PurchaseFields>) => void
   onRemove?: () => void
@@ -25,6 +27,7 @@ export function StockPurchaseLine({ dictionary, market, row, total, units, onCha
 }) {
   const copy = dictionary.stock
   const unitId = 'restock-unit-' + row.key
+  const unitLabel = (unit: PurchaseChoice['unit']) => stockUnitLabel(unit.name, unit.pieces, copy.pieces)
   return (
     <div className="space-y-3 rounded-lg bg-muted/30 p-3">
       <div className="flex items-start justify-between gap-2">
@@ -41,16 +44,17 @@ export function StockPurchaseLine({ dictionary, market, row, total, units, onCha
             const choice = units.find(({ key }) => key === selected)
             if (choice && choice.key !== row.key) onUnitChange(choice)
           }}>
-            <SelectTrigger id={unitId} className="w-full"><SelectValue>{row.unit.name}</SelectValue></SelectTrigger>
+            <SelectTrigger id={unitId} className="w-full"><SelectValue>{unitLabel(row.unit)}</SelectValue></SelectTrigger>
             <SelectContent align="start" alignItemWithTrigger={false}>
-              {units.map(({ key, unit }) => <SelectItem value={key} key={key}>{unit.name}</SelectItem>)}
+              {units.map(({ key, unit }) => <SelectItem value={key} key={key}>{unitLabel(unit)}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
         <Label className="grid gap-1.5">{dictionary.quantity}
-          <Input type="number" min={1} step={1} value={row.quantity} required onChange={(event) => onChange({ quantity: event.target.value })} />
+          <Input id={`restock-quantity-${row.key}`} type="number" min={1} step={1} value={row.quantity} required
+            onChange={(event) => onChange({ quantity: event.target.value })} />
         </Label>
-        <Label className="grid gap-1.5 leading-snug">{copy.buyingPriceForUnit.replace('{unit}', () => row.unit.name)}
+        <Label className="grid gap-1.5 leading-snug">{exactTotal ? copy.totalBuyingPrice : copy.buyingPriceForUnit.replace('{unit}', () => unitLabel(row.unit))}
           <Input inputMode="decimal" value={row.price} required placeholder="0.00" onChange={(event) => onChange({ price: event.target.value })} />
         </Label>
         {market.taxMode === 'saudiVat' && (
@@ -58,10 +62,10 @@ export function StockPurchaseLine({ dictionary, market, row, total, units, onCha
             <Input inputMode="decimal" value={row.vat} placeholder="0.00" onChange={(event) => onChange({ vat: event.target.value })} />
           </Label>
         )}
-        <div className="self-end">
+        {!exactTotal && <div className="self-end">
           <p className="text-xs text-muted-foreground">{dictionary.total}</p>
           <p className="font-semibold tabular-nums">{total === undefined ? '—' : formatMoney(total, market, market.locale)}</p>
-        </div>
+        </div>}
       </div>
     </div>
   )

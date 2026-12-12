@@ -2,7 +2,7 @@ import type { CheckoutCost } from '@/lib/checkout-cost'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
-import type { BuyingEstimate } from '@/lib/product-pricing'
+import { buyingPriceSourceLabel, type BuyingEstimate } from '@/lib/product-pricing'
 
 function costLabel(dictionary: Dictionary, showsVat: boolean, source: CheckoutCost['source']) {
   const copy = dictionary.stock
@@ -12,27 +12,34 @@ function costLabel(dictionary: Dictionary, showsVat: boolean, source: CheckoutCo
 }
 
 export function sellingPriceLabel(dictionary: Dictionary, showsVat: boolean, includesVat: boolean) {
-  if (!showsVat) return dictionary.stock.sellingPrice
-  return includesVat ? dictionary.stock.sellingPriceIncVat : dictionary.stock.sellingPriceExVat
+  const copy = dictionary.productDetails
+  return showsVat ? `${copy.selling} · ${includesVat ? copy.inclVat : copy.exclVat}` : copy.selling
 }
 
-export function CheckoutCostValue({ cost, dictionary, market, moneyLocale, inline }: {
+function buyingPriceLabel(dictionary: Dictionary, market: MarketProfile) {
+  const copy = dictionary.productDetails
+  return market.taxMode === 'saudiVat' ? `${copy.buying} · ${copy.exclVat}` : copy.buying
+}
+
+export function CheckoutCostValue({ cost, dictionary, market, moneyLocale, inline, asBuying }: {
   cost?: CheckoutCost
   dictionary: Dictionary
   market: MarketProfile
   moneyLocale: string
   inline?: boolean
+  asBuying?: boolean
 }) {
-  if (!cost) return <span className="text-muted-foreground">{dictionary.stock.costUnavailable}</span>
+  if (!cost && !asBuying) return <span className="text-muted-foreground">{dictionary.stock.costUnavailable}</span>
+  const label = asBuying ? buyingPriceLabel(dictionary, market) : costLabel(dictionary, market.taxMode === 'saudiVat', cost!.source)
   return (
     <span className={inline ? 'inline-flex flex-wrap items-baseline gap-x-2' : 'block'}>
-      <span className="block text-muted-foreground">{costLabel(dictionary, market.taxMode === 'saudiVat', cost.source)}</span>
-      <span className="block font-medium">{formatMoney(cost.amountMinor, market, moneyLocale)}</span>
+      <span className="block text-muted-foreground">{label}</span>
+      <span className="block font-medium">{cost ? formatMoney(cost.amountMinor, market, moneyLocale) : '—'}</span>
     </span>
   )
 }
 
-export function CheckoutBuyingEstimate({ estimate, dictionary, market, moneyLocale, inline }: {
+export function CheckoutBuyingPrice({ estimate, dictionary, market, moneyLocale, inline }: {
   estimate?: BuyingEstimate
   dictionary: Dictionary
   market: MarketProfile
@@ -40,17 +47,16 @@ export function CheckoutBuyingEstimate({ estimate, dictionary, market, moneyLoca
   inline?: boolean
 }) {
   const copy = dictionary.productDetails
-  const title = market.taxMode === 'saudiVat' ? copy.buyingEstimateExVat : copy.buyingEstimate
-  const source = estimate && copy[estimate.source === 'configured' ? 'fallbackBuyingCost' : estimate.source]
+  const source = estimate && buyingPriceSourceLabel(copy, estimate.source)
   return (
     <span className={inline ? 'inline-flex flex-wrap items-baseline gap-x-2' : 'block'}>
-      <span className="block text-muted-foreground">{title}</span>
+      <span className="block text-muted-foreground">{buyingPriceLabel(dictionary, market)}</span>
       {estimate ? (
         <span className="block font-medium">
           {formatMoney(estimate.amountMinor, market, moneyLocale)}
           <span className="font-normal text-muted-foreground"> · {source}</span>
         </span>
-      ) : <span className="block text-muted-foreground">{copy.noPurchases}</span>}
+      ) : <span className="block text-muted-foreground">—</span>}
     </span>
   )
 }
@@ -72,8 +78,8 @@ export function CheckoutUnitPrices({ buying, cost, dictionary, includesVat, mark
       {showCost && (
         <span className="min-w-0">
           {buying
-            ? <CheckoutBuyingEstimate estimate={buying.estimate} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />
-            : <CheckoutCostValue cost={cost} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />}
+            ? <CheckoutBuyingPrice estimate={buying.estimate} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />
+            : <CheckoutCostValue asBuying cost={cost} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />}
         </span>
       )}
       <span className="min-w-0">

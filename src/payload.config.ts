@@ -24,6 +24,7 @@ import { PosSecurity, PosSessions } from './collections/PosAccess'
 import { Products } from './collections/Products'
 import { ReceiptVouchers } from './collections/ReceiptVouchers'
 import { StockMovements, StockPurchases } from './collections/Stock'
+import { StockUnitDefinitions } from './collections/StockUnitDefinitions'
 import { Supplies, SupplyPurchases, SupplyUsages } from './collections/Supplies'
 import { Users } from './collections/Users'
 import { ShopSettings } from './globals/ShopSettings'
@@ -76,6 +77,7 @@ export default buildConfig({
     MoneyPayments,
     StockPurchases,
     StockMovements,
+    StockUnitDefinitions,
     PosSecurity,
     PosSessions,
     InvoiceCostOverrides,

@@ -13,22 +13,24 @@ import type { CashAccount } from '@/lib/cash'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { decimalToMinor, formatMoney, minorToDecimal } from '@/lib/money'
-import { purchaseAmounts, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
-import type { MoneyPerson, Product } from '@/payload-types'
+import type { ProductSummary } from '@/lib/pos-types'
+import { checkoutPurchaseSchema, purchaseAmounts, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity, type CheckoutPurchaseInput } from '@/lib/stock'
+import type { MoneyPerson } from '@/payload-types'
 
 import { StockPurchaseLine, type PurchaseDraft } from './StockPurchaseLine'
 import { StockPurchasePayment, type PurchasePaymentMode } from './StockPurchasePayment'
-import { StockPurchasePicker, type PurchaseChoice } from './StockPurchasePicker'
+import { StockPurchasePicker, type PurchaseChoice, type PurchaseProduct } from './StockPurchasePicker'
 
-function parseRow(row: PurchaseDraft, market: MarketProfile) {
+function parseRow(row: PurchaseDraft, market: MarketProfile, exactTotal: boolean) {
   const quantity = Number(row.quantity)
-  const unitPriceMinor = decimalToMinor(row.price, market)
+  const priceMinor = decimalToMinor(row.price, market)
   const excludedVatMinor = market.taxMode === 'saudiVat' && row.vat.trim() ? decimalToMinor(row.vat, market) : 0
-  if (!Number.isInteger(quantity) || quantity < 1 || unitPriceMinor === null || excludedVatMinor === null) return null
+  if (!Number.isInteger(quantity) || quantity < 1 || priceMinor === null || excludedVatMinor === null) return null
   try {
     return {
-      productId: row.product.id, unitKey: row.unit.key, quantity, unitPriceMinor, excludedVatMinor,
-      ...purchaseAmounts(quantity, unitPriceMinor, excludedVatMinor),
+      line: { productId: row.product.id, unitKey: row.unit.key, quantity, excludedVatMinor },
+      priceMinor,
+      ...purchaseAmounts(quantity, priceMinor, excludedVatMinor, exactTotal ? priceMinor : undefined),
     }
   } catch {
     return null
@@ -43,43 +45,81 @@ type QuickRestockOptions = {
   onSavingChange: (saving: boolean) => void
 }
 
-export function StockPurchaseForm({ dictionary, market, people, prices, products, initialProductId, today, quickRestock }: {
+type CheckoutPurchaseOptions = {
+  saved: CheckoutPurchaseInput | null
+  requestedPieces: ReadonlyMap<string, number>
+  preferredUnits: ReadonlyMap<string, string>
+  onCancel: () => void
+  onSave: (purchase: CheckoutPurchaseInput) => void
+}
+
+export function StockPurchaseForm({ dictionary, market, people, prices, products, initialProductId, today, quickRestock, checkout }: {
   dictionary: Dictionary; market: MarketProfile; people: MoneyPerson[]; prices: Record<string, number>
-  products: Product[]; initialProductId?: string; today: string; quickRestock?: QuickRestockOptions
+  products: ProductSummary[]; initialProductId?: string; today: string; quickRestock?: QuickRestockOptions
+  checkout?: CheckoutPurchaseOptions
 }) {
   const router = useRouter()
   const copy = dictionary.stock
-  const choices = products.flatMap((product) => stockUnits(product).filter(({ buy }) => buy)
-    .map((unit) => ({ key: stockUnitIdentity(product.id, unit.key), product, unit })))
+  const purchaseProducts = products.flatMap((product) => {
+    const choices = stockUnits(product).filter(({ buy }) => buy)
+      .map((unit) => ({ key: stockUnitIdentity(product.id, unit.key), product, unit }))
+    return choices.length ? [{ product, choices }] : []
+  })
+  const choices = purchaseProducts.flatMap((product) => product.choices)
+  const saved = checkout?.saved
   const [rows, setRows] = useState<PurchaseDraft[]>(() => {
+    if (saved) return saved.items.flatMap((item) => {
+      const choice = choices.find(({ key }) => key === stockUnitIdentity(item.productId, item.unitKey))
+      return choice ? [{ ...choice, quantity: String(item.quantity), price: minorToDecimal(item.lineTotalMinor, market),
+        vat: item.excludedVatMinor ? minorToDecimal(item.excludedVatMinor, market) : '' }] : []
+    })
     const productChoices = choices.filter(({ product }) => product.id === initialProductId)
-    const choice = productChoices.find(({ unit }) => unit.key === quickRestock?.preferredUnitKey) ?? productChoices[0]
+    const preferred = initialProductId ? checkout?.preferredUnits.get(initialProductId) : undefined
+    const choice = productChoices.find(({ unit }) => unit.key === (preferred ?? quickRestock?.preferredUnitKey)) ?? productChoices[0]
     if (!choice) return []
     const quantity = quickRestock
       ? suggestedPurchaseQuantity(quickRestock.requestedPieces - (choice.product.stockOnHand ?? 0), choice.unit.pieces)
       : 1
     return [draft(choice, String(quantity))]
   })
-  const [id] = useState(() => crypto.randomUUID())
-  const [mode, setMode] = useState<PurchasePaymentMode | null>(null)
-  const [supplierId, setSupplierId] = useState('')
-  const [account, setAccount] = useState<CashAccount>('cash')
+  const [id] = useState(() => saved?.id ?? crypto.randomUUID())
+  const [mode, setMode] = useState<PurchasePaymentMode | null>(saved?.paymentMode ?? null)
+  const [supplierId, setSupplierId] = useState(saved?.supplierId ?? '')
+  const [account, setAccount] = useState<CashAccount>(saved?.paymentAccount ?? 'cash')
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
-  const parsedRows = rows.map((row) => parseRow(row, market))
+  const parsedRows = rows.map((row) => parseRow(row, market, Boolean(checkout)))
   const total = parsedRows.reduce((value, row) => value + (row?.totalMinor ?? 0), 0)
   const cost = parsedRows.reduce((value, row) => value + (row?.costMinor ?? 0), 0)
   const money = (minor: number) => formatMoney(minor, market, market.locale)
 
   function draft(choice: PurchaseChoice, quantity = '1'): PurchaseDraft {
+    if (checkout) return { ...choice,
+      quantity: String(suggestedPurchaseQuantity(checkout.requestedPieces.get(choice.product.id) ?? 0, choice.unit.pieces)), price: '', vat: '' }
     const price = prices[choice.key]
     return { ...choice, quantity, price: price === undefined ? '' : minorToDecimal(price, market), vat: '' }
   }
 
   function add(choice: PurchaseChoice) {
+    if (checkout && rows.some(({ key }) => key === choice.key)) {
+      document.getElementById(`restock-quantity-${choice.key}`)?.focus()
+      return
+    }
     setRows((previous) => previous.some(({ key }) => key === choice.key)
       ? previous.map((row) => row.key === choice.key ? { ...row, quantity: String((Number(row.quantity) || 0) + 1) } : row)
       : [...previous, draft(choice)])
+  }
+
+  function selectProduct(option: PurchaseProduct) {
+    const available = option.choices.filter((choice) => !rows.some(({ key }) => key === choice.key))
+    const preferred = checkout?.preferredUnits.get(option.product.id)
+    const unused = available.find(({ unit }) => unit.key === preferred) ?? available[0]
+    if (unused) {
+      add(unused)
+      return
+    }
+    const first = rows.find(({ product }) => product.id === option.product.id)
+    if (first) document.getElementById(`restock-quantity-${first.key}`)?.focus()
   }
 
   function update(key: string, patch: Partial<Pick<PurchaseDraft, 'quantity' | 'price' | 'vat'>>) {
@@ -97,15 +137,30 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
     const text = (field: string) => String(fields.get(field) ?? '').trim() || undefined
     const paidMinor = mode === 'partial' ? decimalToMinor(text('paid') ?? '', market) : undefined
     if (paidMinor === null) { setError(copy.invalidRows); return }
+    const payment = {
+      id, paymentMode: mode, paidMinor, paymentAccount: mode === 'later' ? undefined : account,
+      supplierId: supplierId || undefined, dueDate: text('dueDate'), bankName: text('bankName'),
+      transactionReference: text('transactionReference'),
+    }
+    if (checkout) {
+      if ((mode === 'partial' && (!paidMinor || paidMinor >= total)) || (mode === 'later' && !total)) {
+        setError(copy.invalidPurchasePayment)
+        return
+      }
+      const result = checkoutPurchaseSchema.safeParse({
+        ...payment, items: items.map(({ line, priceMinor }) => ({ ...line, lineTotalMinor: priceMinor })),
+      })
+      if (!result.success) { setError(copy.invalidRows); return }
+      checkout.onSave(result.data)
+      return
+    }
     setError('')
     quickRestock?.onSavingChange(true)
     startTransition(async () => {
       try {
         const result = await postStockPurchaseAction({
-          id, items, paymentMode: mode, paidMinor, paymentAccount: mode === 'later' ? undefined : account,
-          supplierId: supplierId || undefined, supplierDate: quickRestock ? today : text('supplierDate'), dueDate: text('dueDate'),
-          reference: text('reference'), note: text('note'), bankName: text('bankName'),
-          transactionReference: text('transactionReference'),
+          ...payment, items: items.map(({ line, priceMinor }) => ({ ...line, unitPriceMinor: priceMinor })),
+          supplierDate: quickRestock ? today : text('supplierDate'), reference: text('reference'), note: text('note'),
         })
         if (!result.ok) { setError(result.error); return }
         if (quickRestock) quickRestock.onSaved()
@@ -123,11 +178,11 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
   return (
     <form onSubmit={submit} className="space-y-4">
       <section className="space-y-3 rounded-xl bg-card p-4 shadow-sm">
-        {!quickRestock && <StockPurchasePicker dictionary={dictionary} choices={choices} onAdd={add} />}
+        {!quickRestock && <StockPurchasePicker dictionary={dictionary} options={purchaseProducts} onSelect={selectProduct} onScan={add} />}
         {!rows.length && <p className="text-sm text-muted-foreground">{copy.restockHint}</p>}
         {rows.map((row, index) => (
           <StockPurchaseLine key={row.key} dictionary={dictionary} market={market} row={row}
-            total={parsedRows[index]?.totalMinor}
+            total={parsedRows[index]?.totalMinor} exactTotal={Boolean(checkout)}
             units={choices.filter((choice) => choice.product.id === row.product.id &&
               (choice.key === row.key || !rows.some(({ key }) => key === choice.key)))}
             onChange={(patch) => update(row.key, patch)}
@@ -141,20 +196,26 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
         </div>
       </section>
       <StockPurchasePayment account={account} dictionary={dictionary} mode={mode} onAccountChange={setAccount}
-        onModeChange={setMode} people={people} supplierId={supplierId} onSupplierChange={setSupplierId} today={today} total={total} />
-      {!quickRestock && <section className="grid gap-3 rounded-xl bg-card p-4 shadow-sm sm:grid-cols-2">
+        onModeChange={setMode} people={people} supplierId={supplierId} onSupplierChange={setSupplierId} today={today} total={total}
+        defaults={saved ? {
+          paid: saved.paidMinor == null ? undefined : minorToDecimal(saved.paidMinor, market),
+          dueDate: saved.dueDate, bankName: saved.bankName, transactionReference: saved.transactionReference,
+        } : undefined} />
+      {!quickRestock && !checkout && <section className="grid gap-3 rounded-xl bg-card p-4 shadow-sm sm:grid-cols-2">
         <Label className="grid gap-1.5">{copy.supplierDate}<Input name="supplierDate" type="date" defaultValue={today} max={today} /></Label>
         <Label className="grid gap-1.5">{copy.supplierReference}<Input name="reference" maxLength={120} /></Label>
         <Label className="grid gap-1.5 sm:col-span-2">{dictionary.note}<Textarea name="note" maxLength={500} /></Label>
       </section>}
       <div className="space-y-2">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <p className="text-sm text-muted-foreground">{copy.postedHint}</p>
+        {!checkout && <p className="text-sm text-muted-foreground">{copy.postedHint}</p>}
         <div className="flex gap-2">
-          {quickRestock
-            ? <Button type="button" variant="cancel" onClick={quickRestock.onCancel} disabled={pending}>{dictionary.cancel}</Button>
+          {checkout || quickRestock
+            ? <Button type="button" variant="cancel" onClick={checkout?.onCancel ?? quickRestock?.onCancel} disabled={pending}>{dictionary.cancel}</Button>
             : <Link href="/stock/purchases" className={buttonVariants({ variant: 'cancel' })}>{dictionary.cancel}</Link>}
-          <Button variant="success" type="submit" disabled={pending || !rows.length}>{pending ? dictionary.saving : dictionary.save}</Button>
+          <Button variant="success" type="submit" disabled={pending || !rows.length}>
+            {checkout ? copy.addPurchaseToSale : pending ? dictionary.saving : dictionary.save}
+          </Button>
         </div>
       </div>
     </form>

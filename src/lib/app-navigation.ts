@@ -13,6 +13,7 @@ import {
   PackagePlus,
   ReceiptCent,
   ReceiptText,
+  Ruler,
   Settings,
   ShoppingCart,
   UsersRound,
@@ -42,12 +43,18 @@ export function getAppNavigation(dictionary: Dictionary, market: MarketProfile) 
     { href: '/money/owed-to-us', icon: ArrowDownLeft, label: dictionary.owedToUs },
     { href: '/money/we-owe', icon: ArrowUpRight, label: dictionary.weOwe },
   ]
-  const manage: NavigationItem[] = [
+  const inventory: NavigationItem[] = [
     { href: '/products', icon: Boxes, label: dictionary.products },
     { href: '/stock', icon: Warehouse, label: dictionary.stock.title },
     { href: '/stock/restock', icon: PackagePlus, label: dictionary.stock.restock },
+    { href: '/stock/units', icon: Ruler, label: dictionary.stock.unitCatalog },
+  ]
+  const manage: NavigationItem[] = [
     { href: '/employees', icon: UsersRound, label: dictionary.employees },
     { href: '/people', icon: ContactRound, label: dictionary.people },
+    { href: '/expenses', icon: ReceiptCent, label: dictionary.expenses },
+    { href: '/payroll', icon: WalletCards, label: dictionary.payroll },
+    { href: '/supplies', icon: Package, label: dictionary.supplyTracker.title },
     ...(marketSupports(market, 'historicalSales')
       ? [{ href: '/historical-sales', icon: History, label: dictionary.recordPastSale }]
       : []),
@@ -56,14 +63,11 @@ export function getAppNavigation(dictionary: Dictionary, market: MarketProfile) 
     { href: '/invoices', icon: FileText, label: dictionary.invoices },
     { href: '/reports', icon: ChartNoAxesCombined, label: dictionary.reports },
     { href: '/reports/cash', icon: Banknote, label: dictionary.cashSummaryTitle },
-    { href: '/expenses', icon: ReceiptCent, label: dictionary.expenses },
-    { href: '/payroll', icon: WalletCards, label: dictionary.payroll },
-    { href: '/supplies', icon: Package, label: dictionary.supplyTracker.title },
   ]
   const settings: NavigationItem[] = [
     { href: '/business', icon: Building2, label: dictionary.businessInformation },
     { href: '/settings', icon: Settings, label: dictionary.settings },
   ]
 
-  return { primary, money, manage, records, settings }
+  return { primary, money, inventory, manage, records, settings }
 }
