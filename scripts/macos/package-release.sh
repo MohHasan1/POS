@@ -1,6 +1,18 @@
 #!/bin/bash
 set -euo pipefail
 
+app_name="QuickPOS"
+bundle_id="com.quickpos.desktop"
+artifact_name="QuickPOS"
+if [[ "${1:-}" == "--live" && "$#" -eq 1 ]]; then
+  app_name="QuickPOS Live"
+  bundle_id="com.quickpos.desktop.live"
+  artifact_name="QuickPOS-Live"
+elif [[ "$#" -ne 0 ]]; then
+  printf 'Usage: %s [--live]\n' "$0" >&2
+  exit 1
+fi
+
 if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
   echo "Build the QuickPOS Mac installer on an Apple Silicon Mac." >&2
   exit 1
@@ -46,7 +58,7 @@ DATABASE_ADAPTER=sqlite DATABASE_URL="file:$scratch/build.db" \
   NEXT_TELEMETRY_DISABLED=1 QUICKPOS_SCHEMA_PUSH=0 QUICKPOS_MAC_BUILD=1 pnpm build
 
 image="$scratch/image"
-app="$image/QuickPOS.app"
+app="$image/$app_name.app"
 resources="$app/Contents/Resources"
 server="$resources/server"
 mkdir -p "$app/Contents/MacOS" "$resources/runtime" "$server/.next"
@@ -72,8 +84,9 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <dict>
   <key>CFBundleExecutable</key><string>QuickPOS</string>
   <key>CFBundleIconFile</key><string>QuickPOS.icns</string>
-  <key>CFBundleIdentifier</key><string>com.quickpos.desktop</string>
-  <key>CFBundleName</key><string>QuickPOS</string>
+  <key>CFBundleIdentifier</key><string>$bundle_id</string>
+  <key>CFBundleName</key><string>$app_name</string>
+  <key>CFBundleDisplayName</key><string>$app_name</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$bundle_version</string>
   <key>CFBundleVersion</key><string>$bundle_version</string>
@@ -118,8 +131,8 @@ codesign --force --sign - "$resources/runtime/node"
 codesign --force --sign - "$app"
 codesign --verify --deep --strict "$app"
 
-name="QuickPOS-$version-mac-arm64.dmg"
-hdiutil create -fs HFS+ -format UDZO -volname "QuickPOS" -srcfolder "$image" "$scratch/$name"
+name="$artifact_name-$version-mac-arm64.dmg"
+hdiutil create -fs HFS+ -format UDZO -volname "$app_name" -srcfolder "$image" "$scratch/$name"
 hdiutil verify "$scratch/$name"
 
 output="$repository/dist/macos"

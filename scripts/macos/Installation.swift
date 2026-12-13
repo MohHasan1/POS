@@ -13,6 +13,24 @@ struct LauncherError: LocalizedError {
 }
 
 struct Installation {
+    enum Profile: String {
+        case standard, live
+
+        init?(bundleIdentifier: String?) {
+            switch bundleIdentifier {
+            case "com.quickpos.desktop": self = .standard
+            case "com.quickpos.desktop.live": self = .live
+            default: return nil
+            }
+        }
+
+        var appName: String { self == .live ? "QuickPOS Live" : "QuickPOS" }
+        var defaultPort: Int { self == .live ? 3211 : 3210 }
+
+        // Cookies are shared across ports, so each profile needs its own browser host.
+        var browserHost: String { self == .live ? "localhost" : "127.0.0.1" }
+    }
+
     struct Configuration: Codable {
         let port: Int
     }
@@ -25,6 +43,7 @@ struct Installation {
     let root: URL
     let resources: URL
     let version: String
+    let profile: Profile
 
     var server: URL { resources.appendingPathComponent("server", isDirectory: true) }
     var node: URL { resources.appendingPathComponent("runtime/node") }
@@ -51,7 +70,7 @@ struct Installation {
     func readPort() throws -> Int {
         let url = root.appendingPathComponent("config.json")
         if !files.fileExists(atPath: url.path) {
-            try writeJSON(Configuration(port: 3210), to: url)
+            try writeJSON(Configuration(port: profile.defaultPort), to: url)
         }
 
         guard let config = try? JSONDecoder().decode(Configuration.self, from: Data(contentsOf: url)),

@@ -101,15 +101,16 @@ final class QuickPOSLauncher: NSObject, NSApplicationDelegate {
     }
 
     private func appMenu(keyEquivalents: Bool = true) -> NSMenu {
-        let menu = NSMenu(title: "QuickPOS")
-        let browser = menu.addItem(withTitle: "Open QuickPOS", action: #selector(openQuickPOS),
+        let appName = server.installation.profile.appName
+        let menu = NSMenu(title: appName)
+        let browser = menu.addItem(withTitle: "Open \(appName)", action: #selector(openQuickPOS),
                                    keyEquivalent: keyEquivalents ? "o" : "")
         browser.target = self
         let logs = menu.addItem(withTitle: "Open Logs", action: #selector(openLogs), keyEquivalent: "")
         logs.target = self
         if keyEquivalents {
             menu.addItem(.separator())
-            let quit = menu.addItem(withTitle: "Quit QuickPOS", action: #selector(quit), keyEquivalent: "q")
+            let quit = menu.addItem(withTitle: "Quit \(appName)", action: #selector(quit), keyEquivalent: "q")
             quit.target = self
         }
         return menu
@@ -126,7 +127,7 @@ final class QuickPOSLauncher: NSObject, NSApplicationDelegate {
 
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "QuickPOS stopped"
+        alert.messageText = "\(server.installation.profile.appName) stopped"
         alert.informativeText = message
         alert.alertStyle = .warning
         alert.addButton(withTitle: "Open Logs")
@@ -142,20 +143,24 @@ enum QuickPOS {
     static func main() {
         umask(0o077)
         let headless = CommandLine.arguments.contains("--headless")
+        guard let profile = Installation.Profile(bundleIdentifier: Bundle.main.bundleIdentifier),
+              let resources = Bundle.main.resourceURL else {
+            fputs("QuickPOS must run from its application bundle.\n", stderr)
+            exit(1)
+        }
+
         let root: URL
         if headless, let testDirectory = ProcessInfo.processInfo.environment["QUICKPOS_MAC_TEST_DATA_DIR"] {
             root = URL(fileURLWithPath: testDirectory, isDirectory: true)
         } else {
             root = FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Application Support/QuickPOS", isDirectory: true)
+                .appendingPathComponent("Library/Application Support", isDirectory: true)
+                .appendingPathComponent(profile.appName, isDirectory: true)
         }
 
-        guard let resources = Bundle.main.resourceURL else {
-            fputs("QuickPOS must run from its application bundle.\n", stderr)
-            exit(1)
-        }
         let installation = Installation(root: root, resources: resources,
-                                        version: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "unknown")
+                                        version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown",
+                                        profile: profile)
         let app = NSApplication.shared
         let launcher = QuickPOSLauncher(installation: installation, headless: headless)
         app.setActivationPolicy(headless ? .prohibited : .regular)

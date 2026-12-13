@@ -57,6 +57,7 @@ final class LocalServer {
             "PAYLOAD_SECRET": secret,
             "PORT": String(port),
             "QUICKPOS_DESKTOP": "1",
+            "QUICKPOS_DESKTOP_PROFILE": installation.profile.rawValue,
             "QUICKPOS_MEDIA_DIR": installation.media.path,
             "QUICKPOS_MIGRATE_ON_STARTUP": "1",
             "QUICKPOS_SCHEMA_PUSH": "0",
@@ -97,8 +98,9 @@ final class LocalServer {
                    health.app == "QuickPOS", health.status == "ok", health.database == "ready",
                    process.isRunning {
                     try Task.checkCancellation()
-                    readyURL = url
-                    installation.log("QuickPOS \(installation.version) is ready at \(url.absoluteString).")
+                    let browserURL = Self.url(port, host: installation.profile.browserHost)
+                    readyURL = browserURL
+                    installation.log("\(installation.profile.appName) \(installation.version) is ready at \(browserURL.absoluteString).")
                     return
                 }
             }
@@ -200,8 +202,8 @@ final class LocalServer {
         }
     }
 
-    private static func url(_ port: Int) -> URL {
-        URL(string: "http://127.0.0.1:\(port)/")!
+    private static func url(_ port: Int, host: String = "127.0.0.1") -> URL {
+        URL(string: "http://\(host):\(port)/")!
     }
 
     private static func portIsAvailable(_ port: Int) -> Bool {

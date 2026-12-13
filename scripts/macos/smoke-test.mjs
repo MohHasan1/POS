@@ -15,6 +15,12 @@ assert(appPath, 'Provide the path to a copied QuickPOS.app.')
 
 const temporary = mkdtempSync(join(tmpdir(), 'QuickPOS smoke '))
 const application = resolve(appPath)
+const bundleID = execFileSync('/usr/bin/plutil', [
+  '-extract', 'CFBundleIdentifier', 'raw', '-o', '-', join(application, 'Contents/Info.plist'),
+], { encoding: 'utf8' }).trim()
+assert(['com.quickpos.desktop', 'com.quickpos.desktop.live'].includes(bundleID))
+const isLive = bundleID === 'com.quickpos.desktop.live'
+const host = isLive ? 'localhost' : '127.0.0.1'
 const binary = join(application, 'Contents/MacOS/QuickPOS')
 const runtime = join(application, 'Contents/Resources/runtime/node')
 const live = new Set()
@@ -65,7 +71,7 @@ function launch(directory) {
     processHandle,
     exited,
     async ready(port) {
-      const url = 'http://127.0.0.1:' + port
+      const url = `http://${host}:${port}`
       const timeout = Date.now() + 125_000
       while (!stdout.includes(url + '/') && Date.now() < timeout) {
         if (!live.has(processHandle)) break
@@ -136,8 +142,22 @@ try {
   const build = await fetch(url + '/api/quickpos/health').then((response) => response.json())
   assert.equal(build.app, 'QuickPOS')
   assert.equal(build.database, 'ready')
+  assert.equal(build.invoices, 0)
+  assert.equal(build.products, 0)
   const business = await fetch(url + '/business')
-  assert(business.ok && (await business.text()).includes('Business Information'))
+  assert(business.ok)
+  const businessPage = await business.text()
+  assert(businessPage.includes('Business Information'))
+  if (isLive) {
+    assert(businessPage.includes('aria-label="QuickPOS Live"'))
+    const language = await fetch(url + '/api/quickpos/locale', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-QuickPOS-Locale': '1' },
+      body: JSON.stringify({ locale: 'bn' }),
+    })
+    assert(language.ok)
+    assert.equal((await language.json()).dictionary.appName, 'QuickPOS Live')
+  }
 
   const manifest = await fetch(url + '/manifest.webmanifest').then((response) => response.json())
   assert.equal(manifest.name, 'QuickPOS')

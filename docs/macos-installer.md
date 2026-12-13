@@ -10,6 +10,17 @@ The local Mac build targets Apple Silicon on macOS 14 or later. It opens QuickPO
 
 Packaging downloads a pinned Apple Silicon Node.js archive and verifies its SHA-256 before bundling it. Set `QUICKPOS_MAC_NODE_ARCHIVE` to the absolute path of that archive to reuse it. The build writes a `.dmg.sha256` file alongside the disk image. The app is ad-hoc signed for a personal build created on your Mac. Apple Developer ID signing and notarization are needed for the client distribution workflow.
 
+## Run QuickPOS Live beside an existing installation
+
+Run `pnpm package:mac:live` and drag **QuickPOS Live.app** from the resulting disk image into **Applications**. Keep **QuickPOS.app** for access to your existing records. QuickPOS Live starts with a fresh database and shows **QuickPOS Live** in its navigation.
+
+| App | Browser address | Data folder |
+| --- | --- | --- |
+| QuickPOS | `http://127.0.0.1:3210` | `~/Library/Application Support/QuickPOS/data` |
+| QuickPOS Live | `http://localhost:3211` | `~/Library/Application Support/QuickPOS Live/data` |
+
+You can open both apps and use Historical Sales to enter the old records you want in Live. To update Live, quit it and replace **QuickPOS Live.app** with a newer Live build. Its data, logs, and backups are stored under `~/Library/Application Support/QuickPOS Live`.
+
 ## Daily use and upgrades
 
 QuickPOS opens at `http://127.0.0.1:3210`. Open the Mac app again to reopen the browser page. **QuickPOS → Open Logs** opens the startup and server logs. Use **QuickPOS → Quit QuickPOS** to stop the server, or choose **Quit** on the Dock icon. Closing a browser tab leaves the server running.

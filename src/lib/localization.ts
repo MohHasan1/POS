@@ -24,7 +24,8 @@ export async function saveLocale(locale: Locale) {
 }
 
 export function dictionaryForLocale(locale: Locale): Dictionary {
-  return locale === 'bn' ? bn : en
+  const dictionary = locale === 'bn' ? bn : en
+  return process.env.QUICKPOS_DESKTOP_PROFILE === 'live' ? { ...dictionary, appName: 'QuickPOS Live' } : dictionary
 }
 
 export async function getDictionary(): Promise<{ dictionary: Dictionary; locale: Locale }> {
