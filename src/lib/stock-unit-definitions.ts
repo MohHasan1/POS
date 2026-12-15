@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { Dictionary } from './localization'
+
 export const pieceDefinition = { id: 'piece', name: 'Piece', pieces: 1, archived: false } as const
 export const stockUnitDefinitionIdSchema = z.union([z.literal(pieceDefinition.id), z.uuid()])
 export const stockUnitDefinitionSchema = z.object({
@@ -15,4 +17,8 @@ export function stockUnitDefinitionIdentity(name: string, pieces: number) {
 
 export function stockUnitLabel(name: string, pieces: number, piecesLabel: string) {
   return pieces === 1 ? name : `${name} (${pieces} ${piecesLabel.toLocaleLowerCase()})`
+}
+
+export function stockPricePerUnit(label: string, unit: string, dictionary: Dictionary) {
+  return dictionary.stock.pricePerNamedUnit.replace('{price}', label).replace('{unit}', unit)
 }

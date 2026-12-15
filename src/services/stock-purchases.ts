@@ -75,6 +75,10 @@ export async function postStockPurchaseInTransaction(
     if (salePieces || existing.checkoutInvoice) throw new Error('This purchase is already recorded.')
     return existing
   }
+  const stockEntry = await payload.findByID({
+    collection: 'stock-movements', id: purchase.id, req, depth: 0, disableErrors: true,
+  })
+  if (stockEntry) throw new Error('This restock is already recorded as an inventory adjustment.')
   const settings = await payload.findGlobal({ slug: 'shop-settings', req, depth: 0 })
   if (!areShopSettingsComplete(settings)) throw new Error('Complete business setup before recording purchases.')
   const { profile } = marketContextFromSettings(settings)

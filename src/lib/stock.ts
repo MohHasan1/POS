@@ -32,10 +32,12 @@ export const stockSettingsSchema = z.object({
 })
 
 const paymentAccount = z.enum(['cash', 'bank'])
-const purchaseLine = z.object({
+const stockUnitQuantity = z.object({
   productId: z.uuid(),
   unitKey: stockUnitKeySchema,
   quantity: z.int().min(1).max(maxPurchaseQuantity),
+})
+const purchaseLine = stockUnitQuantity.extend({
   excludedVatMinor: z.int().min(0).max(maxStockAmount).optional(),
 })
 const purchaseMoneySchema = z.int().min(0).max(maxStockAmount)
@@ -68,10 +70,16 @@ export const stockCountSchema = z.object({
   note: z.string().trim().min(1).max(500),
 })
 
+export const existingStockSchema = stockUnitQuantity.extend({
+  id: z.uuid(),
+  unitCostMinor: purchaseMoneySchema.optional(),
+})
+
 export type StockSettingsInput = z.input<typeof stockSettingsSchema>
 export type StockPurchaseInput = z.input<typeof stockPurchaseSchema>
 export type CheckoutPurchaseInput = z.input<typeof checkoutPurchaseSchema>
 export type StockCountInput = z.input<typeof stockCountSchema>
+export type ExistingStockInput = z.input<typeof existingStockSchema>
 type StockProduct = Pick<Product, 'id' | 'trackStock' | 'stockUnits' | 'priceMinor'>
 export type ProductStockUnit = NonNullable<Product['stockUnits']>[number]
 

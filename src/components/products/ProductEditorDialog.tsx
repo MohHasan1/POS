@@ -24,7 +24,7 @@ export function ProductEditorDialog({ open, onOpenChange, showTrigger, ...form }
           {dictionary.editProduct}
         </DialogTrigger>
       )}
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{product ? dictionary.editProduct : dictionary.addProduct}</DialogTitle>
           <DialogDescription>{dictionary.productDescription}</DialogDescription>

@@ -2,12 +2,13 @@ import config from '@payload-config'
 import { getPayload, type Payload, type Where } from 'payload'
 
 import {
-  baseStockUnit, checkedStockAmount, generatedCodePrefix, proportionalStockCost, stockCountFallback, stockCountSchema,
-  stockSettingsSchema, stockUnitDefinitionId, type ProductStockUnit, type StockCountInput, type StockSettingsInput,
+  baseStockUnit, checkedStockAmount, existingStockSchema, generatedCodePrefix, proportionalStockCost, stockCountFallback,
+  stockCountSchema, stockSettingsSchema, stockUnitDefinitionId,
+  type ExistingStockInput, type ProductStockUnit, type StockCountInput, type StockSettingsInput,
 } from '@/lib/stock'
 import type { Product, StockPurchase } from '@/payload-types'
 import { stockUnitDefinitionIdentity } from '@/lib/stock-unit-definitions'
-import { getTrackedProduct, prepareStockMovement, saveStockMovement, withStockTransaction } from './stock-ledger'
+import { getTrackedProduct, prepareStockMovement, resolveStockUnit, saveStockMovement, withStockTransaction } from './stock-ledger'
 import { requireActiveStockUnitDefinition } from './stock-unit-definitions'
 
 const pageSize = 20
@@ -113,6 +114,31 @@ export async function adjustStockCount(input: StockCountInput) {
     const movement = await prepareStockMovement(req, product, quantity, new Date().toISOString(),
       { kind: 'count', note: count.note, fallback }, checkedStockAmount(incomingCost))
     return saveStockMovement(req, movement, count.id)
+  })
+}
+
+export async function addExistingStock(input: ExistingStockInput) {
+  const { id, productId, unitKey, quantity, unitCostMinor } = existingStockSchema.parse(input)
+  return withStockTransaction(async (req) => {
+    const existing = await req.payload.findByID({ collection: 'stock-movements', id, req, depth: 0, disableErrors: true })
+    if (existing) return existing
+    const purchase = await req.payload.findByID({ collection: 'stock-purchases', id, req, depth: 0, disableErrors: true })
+    if (purchase) throw new Error('This restock is already recorded as a purchase.')
+
+    const product = await getTrackedProduct(productId, req)
+    const unit = resolveStockUnit(product, unitKey, 'buy')
+    const pieces = quantity * unit.pieces
+    const configuredCost = unitCostMinor ?? unit.fallbackCostMinor
+    const fallback = stockCountFallback(product)
+    const defaultCost = product.lastStockUnitCostMinor != null
+      ? product.lastStockUnitCostMinor * pieces
+      : fallback ? proportionalStockCost(fallback.costMinor, pieces, fallback.pieces) : 0
+    const incomingCost = configuredCost != null
+      ? configuredCost * quantity
+      : defaultCost
+    const movement = await prepareStockMovement(req, product, pieces, new Date().toISOString(),
+      { kind: 'count', note: 'Existing stock added from Quick Restock' }, checkedStockAmount(incomingCost))
+    return saveStockMovement(req, movement, id)
   })
 }
 

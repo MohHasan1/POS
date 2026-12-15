@@ -28,6 +28,8 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
   return (
     <div className="report-print mx-auto max-w-5xl space-y-4">
       <div className="no-print flex flex-wrap justify-end gap-2">
+        <Link href="/stock/restock" className={buttonVariants({ variant: 'outline' })}>{copy.restock}</Link>
+        <Link href="/stock" className={buttonVariants({ variant: 'outline' })}>{copy.title}</Link>
         <Link href="/stock/purchases" className={buttonVariants({ variant: 'outline' })}>{copy.purchases}</Link>
         {invoiceId && <Link href={`/invoices/${encodeURIComponent(invoiceId)}`} className={buttonVariants({ variant: 'outline' })}>{copy.linkedSale}</Link>}
         {account && <Link className={buttonVariants({ variant: 'outline' })} href={`/money/we-owe?record=${encodeURIComponent(account.recordNumber)}`}>{copy.payable}</Link>}

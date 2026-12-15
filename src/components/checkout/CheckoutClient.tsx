@@ -50,7 +50,7 @@ import {
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
 import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine, maxAdjustedSubtotalMinor } from '@/lib/vat'
 import { findScan, stockSalePiecesByProduct, stockShortages, stockUnits, type CheckoutPurchaseInput } from '@/lib/stock'
-import { stockUnitLabel, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
+import { pieceDefinition, stockPricePerUnit, stockUnitLabel, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import type { MoneyPerson } from '@/payload-types'
 
 import { updateCartItemPricing, type CartItem, type ReplacementDraft } from './checkout-cart'
@@ -597,6 +597,7 @@ export function CheckoutClient({
             const showBuyingEstimate = tracked && buyingEstimates && !stockPreview.added.has(item.productId ?? '')
             const vat = market.taxMode === 'saudiVat'
             const priceLabel = stockCosts ? sellingPriceLabel(dictionary, vat, item.priceIncludesVat && line.vatRateBps > 0) : dictionary.price
+            const unitName = item.stockUnitKey === pieceDefinition.id ? dictionary.stock.piece : item.stockUnitName
             return (
               <div
                 key={item.key}
@@ -655,7 +656,7 @@ export function CheckoutClient({
                 <div className="grid grid-cols-[1fr_auto] items-end gap-3">
                   <div>
                     <Label className="text-xs leading-snug" htmlFor={`price-${item.key}`}>
-                      {priceLabel} · {dictionary.checkoutPerUnit} ({market.currencyCode})
+                      {unitName ? stockPricePerUnit(priceLabel, unitName, dictionary) : `${priceLabel} · ${dictionary.checkoutPerUnit}`} ({market.currencyCode})
                     </Label>
                     <Input
                       id={`price-${item.key}`}

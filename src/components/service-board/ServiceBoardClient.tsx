@@ -59,7 +59,7 @@ import type {
 import { cn } from '@/lib/utils'
 import { calculateLine } from '@/lib/vat'
 import { stockShortages, stockUnits } from '@/lib/stock'
-import { stockUnitLabel, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
+import { stockPricePerUnit, stockUnitLabel, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import { StockSaleWarning } from '@/components/stock/StockSaleWarning'
 import type { MoneyPerson } from '@/payload-types'
 
@@ -211,7 +211,7 @@ function CreateServiceDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{dictionary.createNewService}</DialogTitle>
           <DialogDescription>{dictionary.productDescription}</DialogDescription>
@@ -832,13 +832,17 @@ export function ServiceBoardClient({
                 const product = visibleProducts.find((candidate) => candidate.id === row.productId)!
                 const units = product.trackStock ? stockUnits(product).filter(({ key, sell }) =>
                   sell && !saleRows.some((other) => other.id !== row.id && other.productId === row.productId && other.unitKey === key)) : []
-                const unitItems = units.map((unit) => ({ value: unit.key, label: stockUnitLabel(unit.name, unit.pieces, dictionary.stock.pieces) }))
+                const selectedUnit = units.find(({ key }) => key === row.unitKey)
+                const unitItems = units.map((unit) => ({
+                  value: unit.key,
+                  label: `${stockUnitLabel(unit.name, unit.pieces, dictionary.stock.pieces)} · ${formatMoney(unit.priceMinor, view.market, dateLocale)}`,
+                }))
                 return (
                   <div
                     key={row.id}
                     className="grid items-end gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-[1fr_140px_110px_auto]"
                   >
-                    <div>
+                    <div className="min-w-0">
                       <p className="font-medium">{localizedProductName(product)}</p>
                       <p className="text-xs text-muted-foreground" dir="rtl">
                         {secondaryProductName(product, view.secondaryLanguage)}
@@ -856,7 +860,9 @@ export function ServiceBoardClient({
                       )}
                     </div>
                     <div className="space-y-1">
-                      <Label htmlFor={`sale-price-${row.id}`}>{dictionary.price}</Label>
+                      <Label htmlFor={`sale-price-${row.id}`}>
+                        {selectedUnit ? stockPricePerUnit(dictionary.price, selectedUnit.name, dictionary) : dictionary.price}
+                      </Label>
                       <Input
                         id={`sale-price-${row.id}`}
                         inputMode="decimal"

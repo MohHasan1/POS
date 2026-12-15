@@ -4,8 +4,8 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import { requirePosAccess } from '@/lib/require-pos-access'
-import { stockUnits, type StockCountInput, type StockPurchaseInput, type StockSettingsInput } from '@/lib/stock'
-import { adjustStockCount, getStockProduct, saveStockSettings } from '@/services/stock'
+import { stockUnits, type ExistingStockInput, type StockCountInput, type StockPurchaseInput, type StockSettingsInput } from '@/lib/stock'
+import { addExistingStock, adjustStockCount, getStockProduct, saveStockSettings } from '@/services/stock'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
 
 async function saveStock<T>(save: () => Promise<T>) {
@@ -31,6 +31,10 @@ async function saveStock<T>(save: () => Promise<T>) {
 
 export async function postStockPurchaseAction(input: StockPurchaseInput) {
   return saveStock(() => postStockPurchase(input))
+}
+
+export async function addExistingStockAction(input: ExistingStockInput) {
+  return saveStock(() => addExistingStock(input))
 }
 
 export async function getQuickRestockDetailsAction(productId: string, returnPath: '/checkout' | '/historical-sales') {

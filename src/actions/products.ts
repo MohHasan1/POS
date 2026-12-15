@@ -69,6 +69,7 @@ export async function createProductAction(
     })
     revalidatePath('/products')
     revalidatePath('/checkout')
+    revalidatePath('/historical-sales')
     revalidatePath('/service-board')
     if (product.trackStock) revalidatePath('/stock', 'layout')
     return { ok: true, data: product }
@@ -89,6 +90,7 @@ export async function updateProductAction(
     const product = await updateProduct(id, parsed.data as ProductInput)
     revalidatePath('/products')
     revalidatePath('/checkout')
+    revalidatePath('/historical-sales')
     revalidatePath('/service-board')
     return { ok: true, data: product }
   } catch (error) {
@@ -102,6 +104,7 @@ export async function setProductActiveAction(id: string, active: boolean): Promi
     await setProductActive(id, active)
     revalidatePath('/products')
     revalidatePath('/checkout')
+    revalidatePath('/historical-sales')
     revalidatePath('/service-board')
     return { ok: true }
   } catch (error) {

@@ -23,7 +23,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { Dictionary } from '@/lib/localization'
-import { StockUnitDefinitionSelect } from '@/components/stock/StockUnitDefinitionSelect'
 import { pieceDefinition, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import { decimalToMinor, minorToDecimal } from '@/lib/money'
 import {
@@ -38,6 +37,8 @@ import {
   shouldAutoTranslateProductName,
   translateEnglishProductName,
 } from '@/services/browser-translator'
+
+import { ProductSellingPriceFields } from './ProductSellingPriceFields'
 
 type CreateProductAction = (input: ProductActionInput) => Promise<ActionResult<unknown>>
 
@@ -233,23 +234,6 @@ export function ProductForm({
             required
           />
         </div>
-        {!tracked && <div className="space-y-1.5">
-          <Label htmlFor="price">
-            <span>
-              {dictionary.stock.sellingPrice} ({market.currencyCode}){' '}
-              <span className="text-destructive" aria-hidden="true">
-                *
-              </span>
-            </span>
-          </Label>
-          <Input
-            id="price"
-            name="price"
-            inputMode="decimal"
-            defaultValue={product ? minorToDecimal(product.priceMinor, market) : ''}
-            required
-          />
-        </div>}
         {secondaryLanguage === 'ar' && (
           <div className="space-y-1.5">
             <Label htmlFor="nameArabic">{dictionary.nameArabic}</Label>
@@ -294,17 +278,20 @@ export function ProductForm({
         </div>
       </div>
       {!product && (
-        <div className="space-y-3">
-          <Label className="flex items-start gap-2">
-            <Checkbox checked={trackStock} onCheckedChange={(checked) => setTrackStock(checked === true)} />
-            <span>
-              {dictionary.stock.track}
-              <span className="mt-1 block text-xs font-normal text-muted-foreground">{dictionary.stock.newTrackingHint}</span>
-            </span>
-          </Label>
-          {trackStock && <StockUnitDefinitionSelect dictionary={dictionary} units={stockUnitDefinitions}
-            label={dictionary.stock.unit} value={initialStockUnitId} onChange={setInitialStockUnitId} />}
-        </div>
+        <Label className="flex items-start gap-2">
+          <Checkbox checked={trackStock} onCheckedChange={(checked) => setTrackStock(checked === true)} />
+          <span>
+            {dictionary.stock.track}
+            <span className="mt-1 block text-xs font-normal text-muted-foreground">{dictionary.stock.newTrackingHint}</span>
+          </span>
+        </Label>
+      )}
+      {!tracked && (
+        <ProductSellingPriceFields currencyCode={market.currencyCode} dictionary={dictionary}
+          defaultPrice={product ? minorToDecimal(product.priceMinor, market) : undefined}
+          stockUnit={!product && trackStock
+            ? { definitions: stockUnitDefinitions, selectedId: initialStockUnitId, onChange: setInitialStockUnitId }
+            : undefined} />
       )}
       {product && market.taxMode === 'saudiVat' && (
         <label className="flex items-center gap-2 text-sm">

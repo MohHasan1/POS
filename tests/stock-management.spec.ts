@@ -21,7 +21,7 @@ import { createProduct, updateProduct } from '@/services/products'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { addServiceBoardColumn, createServiceBoardSale, getServiceBoardView, removeServiceBoardColumn } from '@/services/service-board'
 import { updateShopSettings } from '@/services/settings'
-import { adjustStockCount, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, saveStockSettings } from '@/services/stock'
+import { addExistingStock, adjustStockCount, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, saveStockSettings } from '@/services/stock'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
 import { getDailyStockPayments } from '@/services/stock-payments'
 import { createStockUnitDefinition, getStockUnitDefinitions, setStockUnitDefinitionArchived } from '@/services/stock-unit-definitions'
@@ -149,6 +149,35 @@ describe('retail stock and supplier purchases', () => {
     const { invoice } = await finalizeInvoiceWithSettlement(invoiceInput, { cashAccount: 'cash' })
     assert.equal(invoice.items[0].cost?.totalCostMinor, 7_000)
     assert.equal((await getStockProduct(product.id))?.stockOnHand, 1)
+  })
+
+  it('adds existing stock and its inventory cost without recording a purchase, payment, or amount due', async () => {
+    const market = await configure('SA')
+    const product = await enable((await newProduct('Existing stock fixture')).id)
+    const payload = await getPayload({ config })
+    const financialCounts = () => Promise.all(
+      (['stock-purchases', 'money-accounts', 'money-payments', 'cash-ledger'] as const)
+        .map(async (collection) => (await payload.count({ collection })).totalDocs),
+    )
+    const before = await financialCounts()
+    const stock = { id: randomUUID(), productId: product.id, unitKey: pack, quantity: 2, unitCostMinor: 37_550 }
+    const movement = await addExistingStock(stock)
+    assert.deepEqual([movement.kind, movement.quantityPieces, movement.costMinor], ['count', 20, 75_100])
+    assert.equal((await addExistingStock(stock)).id, movement.id)
+    await assert.rejects(postStockPurchase({ id: stock.id, paymentMode: 'paid', paymentAccount: 'cash',
+      items: [{ productId: product.id, unitKey: pack, quantity: 2, unitPriceMinor: 37_550 }],
+    }), /already recorded/)
+    assert.deepEqual(await financialCounts(), before)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, 20)
+    const cash = await getCashReport({ period: 'today' }, market, 1)
+    assert.deepEqual(cash.activity.breakdown.stockPurchasesPaid, { cashMinor: 0, bankMinor: 0 })
+
+    const { invoice } = await finalizeInvoiceWithSettlement({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, stockUnitKey: pack, quantityMilliunits: 1000, unitPriceMinor: 95_000 }],
+    }, { cashAccount: 'cash' })
+    assert.equal(invoice.items[0].cost?.totalCostMinor, 37_550)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, 10)
   })
 
   it('atomically buys and sells with exact totals and uses the new lot before older stock', async () => {

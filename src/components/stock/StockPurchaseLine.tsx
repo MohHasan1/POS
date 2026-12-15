@@ -14,12 +14,13 @@ import type { PurchaseChoice } from './StockPurchasePicker'
 type PurchaseFields = { quantity: string; price: string; vat: string }
 export type PurchaseDraft = PurchaseChoice & PurchaseFields
 
-export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, units, onChange, onRemove, onUnitChange }: {
+export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, stockOnly, units, onChange, onRemove, onUnitChange }: {
   dictionary: Dictionary
   market: MarketProfile
   row: PurchaseDraft
   total?: number
   exactTotal?: boolean
+  stockOnly?: boolean
   units: PurchaseChoice[]
   onChange: (patch: Partial<PurchaseFields>) => void
   onRemove?: () => void
@@ -54,15 +55,22 @@ export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, 
           <Input id={`restock-quantity-${row.key}`} type="number" min={1} step={1} value={row.quantity} required
             onChange={(event) => onChange({ quantity: event.target.value })} />
         </Label>
-        <Label className="grid gap-1.5 leading-snug">{exactTotal ? copy.totalBuyingPrice : copy.buyingPriceForUnit.replace('{unit}', () => unitLabel(row.unit))}
-          <Input inputMode="decimal" value={row.price} required placeholder="0.00" onChange={(event) => onChange({ price: event.target.value })} />
-        </Label>
-        {market.taxMode === 'saudiVat' && (
+        {stockOnly ? (
+          <Label key="inventory-cost" className="grid gap-1.5 leading-snug">
+            {market.taxMode === 'saudiVat' ? copy.existingStockUnitCostExVat : copy.existingStockUnitCost}
+            <Input name="inventoryUnitCost" inputMode="decimal" />
+          </Label>
+        ) : (
+          <Label key="purchase-price" className="grid gap-1.5 leading-snug">{exactTotal ? copy.totalBuyingPrice : copy.buyingPriceForUnit.replace('{unit}', () => unitLabel(row.unit))}
+            <Input inputMode="decimal" value={row.price} required placeholder="0.00" onChange={(event) => onChange({ price: event.target.value })} />
+          </Label>
+        )}
+        {!stockOnly && market.taxMode === 'saudiVat' && (
           <Label className="grid gap-1.5">{copy.excludedVat}
             <Input inputMode="decimal" value={row.vat} placeholder="0.00" onChange={(event) => onChange({ vat: event.target.value })} />
           </Label>
         )}
-        {!exactTotal && <div className="self-end">
+        {!stockOnly && !exactTotal && <div className="self-end">
           <p className="text-xs text-muted-foreground">{dictionary.total}</p>
           <p className="font-semibold tabular-nums">{total === undefined ? '—' : formatMoney(total, market, market.locale)}</p>
         </div>}

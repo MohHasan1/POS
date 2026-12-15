@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { type SubmitEvent, useState, useTransition } from 'react'
 
 import { createProductAction } from '@/actions/products'
+import { ProductSellingPriceFields } from '@/components/products/ProductSellingPriceFields'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -18,7 +19,6 @@ import { decimalToMinor } from '@/lib/money'
 import type { ProductSummary } from '@/lib/pos-types'
 import { stockUnits } from '@/lib/stock'
 import { pieceDefinition, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
-import { StockUnitDefinitionSelect } from '@/components/stock/StockUnitDefinitionSelect'
 import {
   ProductTranslationError,
   shouldAutoTranslateProductName,
@@ -245,17 +245,6 @@ export function CheckoutCustomProductDialog({
                   required
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="custom-price">
-                  <span>
-                      {stockItem ? dictionary.checkoutUnitSellingPrice : dictionary.price} ({market.currencyCode}){' '}
-                    <span className="text-destructive" aria-hidden="true">
-                      *
-                    </span>
-                  </span>
-                </Label>
-                <Input id="custom-price" name="price" inputMode="decimal" required />
-              </div>
               {secondaryLanguage === 'ar' && <div className="space-y-1.5">
                 <Label htmlFor="custom-name-ar">{dictionary.nameArabic}</Label>
                 <Input
@@ -323,8 +312,10 @@ export function CheckoutCustomProductDialog({
                 {dictionary.stock.tracked}
               </Label>
             )}
-            {stockItem && <StockUnitDefinitionSelect dictionary={dictionary} units={stockUnitDefinitions}
-              label={dictionary.stock.unit} value={initialStockUnitId} onChange={setInitialStockUnitId} />}
+            <ProductSellingPriceFields currencyCode={market.currencyCode} dictionary={dictionary}
+              stockUnit={stockItem
+                ? { definitions: stockUnitDefinitions, selectedId: initialStockUnitId, onChange: setInitialStockUnitId }
+                : undefined} />
             {!saveToCatalog && market.taxMode === 'saudiVat' && (
               <label className="flex items-center gap-2 text-sm">
                 <Checkbox checked={includesVat} onCheckedChange={setIncludesVat} />
