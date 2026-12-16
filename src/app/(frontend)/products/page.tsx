@@ -2,6 +2,7 @@ import { ArrowUpDown } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { ProductsManager } from '@/components/products/ProductsManager'
 import { buttonVariants } from '@/components/ui/button'
 import { getDictionary } from '@/lib/localization'
@@ -26,19 +27,19 @@ export default async function ProductsPage() {
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{dictionary.products}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{dictionary.productDescription}</p>
-        </div>
-        <Link
-          href="/products/import-export"
-          className={buttonVariants({ variant: 'outline' })}
-        >
-          <ArrowUpDown aria-hidden="true" />
-          {dictionary.importExportProducts}
-        </Link>
-      </header>
+      <PageHeader
+        title={dictionary.products}
+        description={dictionary.productDescription}
+        actions={
+          <Link
+            href="/products/import-export"
+            className={buttonVariants({ variant: 'outline' })}
+          >
+            <ArrowUpDown aria-hidden="true" />
+            {dictionary.importExportProducts}
+          </Link>
+        }
+      />
       <ProductsManager
         buyingEstimates={buyingEstimates}
         defaultPriceIncludesVat={settings.defaultPriceIncludesVat ?? false}

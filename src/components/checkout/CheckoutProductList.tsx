@@ -48,7 +48,7 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
         const details = buyingEstimates && (
           <Link
             aria-label={dictionary.productDetails.openInNewTab.replace('{product}', product.nameEnglish)}
-            className={buttonVariants({ variant: 'ghost', size: 'icon-sm', className: 'shrink-0' })}
+            className={buttonVariants({ variant: 'outline', size: 'icon' })}
             href={`/products/${encodeURIComponent(product.id)}`}
             prefetch={false}
             rel="noopener noreferrer"
@@ -62,8 +62,8 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
         if (units.length === 1) {
           return (
             <div key={product.id} className="flex items-center bg-muted/20 dark:bg-card">
-              <Button variant="ghost" type="button" onClick={() => onAdd(product, first)}
-                className="grid h-auto min-w-0 flex-1 grid-cols-1 gap-2 rounded-none px-3 py-2.5 text-left whitespace-normal hover:bg-muted/70 sm:grid-cols-[minmax(0,1fr)_auto] dark:hover:bg-accent">
+              <Button variant="ghost" type="button" aria-description={dictionary.addToCart} onClick={() => onAdd(product, first)}
+                className="grid h-auto min-h-11 min-w-0 flex-1 grid-cols-1 gap-2 rounded-none px-3 py-2.5 text-left whitespace-normal hover:bg-muted/70 sm:grid-cols-[minmax(0,1fr)_auto] dark:hover:bg-accent">
                 <span className="min-w-0">
                   {names}
                   {product.trackStock && <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
@@ -85,9 +85,11 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
                 <span className="text-xs font-medium text-muted-foreground">{copy.sellBy}</span>{available}
               </div>
               {units.map((unit) => (
-                <Button key={unit.key} type="button" variant="outline" size="sm" onClick={() => onAdd(product, unit)}
-                  className="h-auto max-w-full flex-col items-start gap-0.5 px-2.5 py-1.5 text-left whitespace-normal dark:bg-muted/35 dark:hover:bg-accent">
-                  <span className="font-semibold">{stockUnitLabel(unit.name, unit.pieces, copy.pieces)}</span>
+                <Button key={unit.key} type="button" variant="outline" size="sm" aria-description={dictionary.addToCart} onClick={() => onAdd(product, unit)}
+                  className="h-auto min-h-11 max-w-full flex-col items-start gap-0.5 px-2.5 py-1.5 text-left whitespace-normal">
+                  <span className="font-semibold">
+                    {stockUnitLabel(unit.name, unit.pieces, copy.pieces)}
+                  </span>
                   {prices(unit)}
                 </Button>
               ))}

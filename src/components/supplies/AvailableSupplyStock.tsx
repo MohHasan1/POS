@@ -49,7 +49,7 @@ export function AvailableSupplyStock({ dictionary, locale, onStart, purchases, s
                       <Button
                         type="button"
                         size="sm"
-                        variant="success"
+                        variant="add"
                         aria-label={`${labels.start} · ${purchase.name}`}
                         onClick={() => onStart(purchase.id)}
                       >

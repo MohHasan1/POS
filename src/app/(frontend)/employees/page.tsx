@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { EmployeesManager } from '@/components/employees/EmployeesManager'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
@@ -26,10 +27,7 @@ export default async function EmployeesPage({
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.employees}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.employeeDescription}</p>
-      </header>
+      <PageHeader title={dictionary.employees} description={dictionary.employeeDescription} />
       <EmployeesManager
         key={params.compensation || 'employees'}
         defaultEmployeeId={employeeRelationshipId(settings.defaultEmployee)}

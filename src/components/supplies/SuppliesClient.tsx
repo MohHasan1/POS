@@ -1,6 +1,6 @@
 'use client'
 
-import { Plus, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useState } from 'react'
@@ -68,19 +68,18 @@ export function SuppliesClient({ entries, currentStock, dictionary, locale, mark
         <div className="flex flex-wrap gap-2">
           <Link href="#supply-list" className={buttonVariants({ variant: 'outline' })}>{labels.supplyList}</Link>
           {activeSupplies.length > 0 && (
-            <Button type="button" variant="outline" onClick={() => {
+            <Button type="button" variant="add" size="lg" onClick={() => {
               setPurchaseSaved(false)
               setPurchaseId(crypto.randomUUID())
             }}>{labels.addPurchase}</Button>
           )}
-          <Button type="button" variant="success" onClick={() => setCreating(true)}>
-            <Plus aria-hidden="true" />
+          <Button type="button" variant="add" size="lg" onClick={() => setCreating(true)}>
             {labels.add}
           </Button>
         </div>
       </header>
 
-      {purchaseSaved && <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-300">{labels.purchaseSaved}</p>}
+      {purchaseSaved && <p role="status" className="text-sm font-medium text-success-text">{labels.purchaseSaved}</p>}
       <SuppliesOverview overview={overview} dictionary={dictionary} locale={locale} market={market} currentStock={currentStock} />
       <h2 id="supply-list" className="scroll-mt-20 font-semibold" tabIndex={-1}>{labels.supplyList}</h2>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
@@ -112,58 +111,54 @@ export function SuppliesClient({ entries, currentStock, dictionary, locale, mark
       {visible.records.length ? (
         <div className="grid gap-3 md:grid-cols-2">
           {visible.records.map(({ supply, summary, costs, unopened }) => (
-            <Link
-              key={supply.id}
-              href={`/supplies/${supply.id}`}
-              className="group block min-w-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              aria-label={`${labels.viewUsage} · ${supply.name}`}
-            >
-              <Card className="h-full transition-colors group-hover:bg-accent/40">
-                <CardHeader>
-                  <CardTitle className="leading-snug wrap-anywhere underline-offset-4 group-hover:underline">
+            <Card key={supply.id} className="relative h-full min-w-0 transition-colors hover:bg-accent/40">
+              <CardHeader>
+                <CardTitle className="leading-snug wrap-anywhere">
+                  <Link href={`/supplies/${supply.id}`}
+                    className="underline underline-offset-4 outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:outline-2 focus-visible:after:outline-ring">
                     {supply.name}
-                  </CardTitle>
-                  {supply.expectedLifespanDays != null && (
-                    <p className="text-xs text-muted-foreground">
-                      {labels.defaultLifespan} · {supplyDayLabel(supply.expectedLifespanDays, locale, labels)}
-                    </p>
-                  )}
-                  {supply.defaultUnitCostMinor != null && (
-                    <p className="text-xs text-muted-foreground">
-                      {labels.defaultUnitCost} · {supplyCostLabel(supply.defaultUnitCostMinor, market.currencyCode, market, locale)}
-                    </p>
-                  )}
-                </CardHeader>
-                <CardContent>
-                  <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 xl:grid-cols-5">
-                    <div>
-                      <dt className="text-muted-foreground">{labels.unopened}</dt>
-                      <dd className="font-semibold tabular-nums">{supplyNumber(unopened, locale)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">{labels.inUse}</dt>
-                      <dd className="font-semibold tabular-nums">{supplyNumber(summary.inUse, locale)}</dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">{labels.lastLifespan}</dt>
-                      <dd className="font-semibold tabular-nums">
-                        {summary.lastLifespan === null ? '—' : supplyLifespanLabel(summary.lastLifespan, locale, labels)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">{labels.averageLifespan}</dt>
-                      <dd className="font-semibold tabular-nums">
-                        {summary.averageLifespan === null ? '—' : supplyDayLabel(summary.averageLifespan, locale, labels)}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-muted-foreground">{labels.totalRecordedCost}</dt>
-                      <dd className="font-semibold tabular-nums wrap-anywhere">{supplyCostTotalsLabel(costs, market, locale)}</dd>
-                    </div>
-                  </dl>
-                </CardContent>
-              </Card>
-            </Link>
+                  </Link>
+                </CardTitle>
+                {supply.expectedLifespanDays != null && (
+                  <p className="text-xs text-muted-foreground">
+                    {labels.defaultLifespan} · {supplyDayLabel(supply.expectedLifespanDays, locale, labels)}
+                  </p>
+                )}
+                {supply.defaultUnitCostMinor != null && (
+                  <p className="text-xs text-muted-foreground">
+                    {labels.defaultUnitCost} · {supplyCostLabel(supply.defaultUnitCostMinor, market.currencyCode, market, locale)}
+                  </p>
+                )}
+              </CardHeader>
+              <CardContent>
+                <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 xl:grid-cols-5">
+                  <div>
+                    <dt className="text-muted-foreground">{labels.unopened}</dt>
+                    <dd className="font-semibold tabular-nums">{supplyNumber(unopened, locale)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{labels.inUse}</dt>
+                    <dd className="font-semibold tabular-nums">{supplyNumber(summary.inUse, locale)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{labels.lastLifespan}</dt>
+                    <dd className="font-semibold tabular-nums">
+                      {summary.lastLifespan === null ? '—' : supplyLifespanLabel(summary.lastLifespan, locale, labels)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{labels.averageLifespan}</dt>
+                    <dd className="font-semibold tabular-nums">
+                      {summary.averageLifespan === null ? '—' : supplyDayLabel(summary.averageLifespan, locale, labels)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-muted-foreground">{labels.totalRecordedCost}</dt>
+                    <dd className="font-semibold tabular-nums wrap-anywhere">{supplyCostTotalsLabel(costs, market, locale)}</dd>
+                  </div>
+                </dl>
+              </CardContent>
+            </Card>
           ))}
         </div>
       ) : (

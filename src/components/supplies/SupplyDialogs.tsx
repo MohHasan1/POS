@@ -52,12 +52,14 @@ export function SupplyDialog({
   title,
   description,
   submitLabel,
+  submitVariant = 'success',
   action,
   children,
 }: DialogProps & {
   title: string
   description?: string
   submitLabel: string
+  submitVariant?: 'add' | 'success'
   action: (data: FormData) => Promise<SupplyActionResult>
   children?: ReactNode
 }) {
@@ -83,7 +85,7 @@ export function SupplyDialog({
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose() }}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md" showCloseButton={false}>
+      <DialogContent size="md" showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description && <DialogDescription>{description}</DialogDescription>}
@@ -95,7 +97,7 @@ export function SupplyDialog({
             <Button type="button" variant="cancel" disabled={pending} onClick={onClose}>
               {dictionary.cancel}
             </Button>
-            <Button type="submit" variant="success" disabled={pending}>
+            <Button type="submit" variant={submitVariant} disabled={pending}>
               {pending ? dictionary.saving : submitLabel}
             </Button>
           </DialogFooter>
@@ -143,6 +145,7 @@ export function SupplySettingsDialog({
       {...props}
       title={supply ? labels.edit : labels.add}
       submitLabel={supply ? props.dictionary.save : labels.add}
+      submitVariant={supply ? 'success' : 'add'}
       action={async (data) => {
         const expected = data.get('expected')
         const defaultUnitCostMinor = readSupplyCost(data, market)
@@ -264,6 +267,7 @@ export function SupplyUsageDialog({
       {...props}
       title={title}
       submitLabel={editor.kind === 'correct' ? props.dictionary.save : title}
+      submitVariant={editor.kind === 'start' ? 'add' : 'success'}
       action={save}
       onSaved={() => {
         if (editor.kind === 'finish' && lifespan !== null) onFinished(lifespan)

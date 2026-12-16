@@ -2,13 +2,15 @@ import { Search } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { ReceiptVoucherForm } from '@/components/receipt-vouchers/ReceiptVoucherForm'
 import { ReceiptVoucherStatusBadge } from '@/components/receipt-vouchers/ReceiptVoucherStatusBadge'
-import { buttonVariants } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
   Table,
+  TableEmpty,
   TableBody,
   TableCell,
   TableHead,
@@ -44,12 +46,7 @@ export default async function ReceiptVouchersPage({
 
   return (
     <div className="space-y-6">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.receiptVouchers}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {dictionary.receiptVouchersDescription}
-        </p>
-      </header>
+      <PageHeader title={dictionary.receiptVouchers} description={dictionary.receiptVouchersDescription} />
 
       <section
         className="rounded-lg border bg-background p-4 sm:p-5"
@@ -87,6 +84,7 @@ export default async function ReceiptVouchersPage({
                 className="pl-8"
                 defaultValue={q}
                 name="q"
+                aria-label={dictionary.voucherNumber}
                 placeholder={dictionary.voucherNumber}
               />
             </div>
@@ -114,9 +112,9 @@ export default async function ReceiptVouchersPage({
                 aria-label={dictionary.toDate}
               />
             </div>
-            <button className={buttonVariants({ variant: 'outline' })} type="submit">
+            <Button variant="outline" type="submit">
               {dictionary.search}
-            </button>
+            </Button>
           </form>
         </div>
         <Table>
@@ -166,11 +164,7 @@ export default async function ReceiptVouchersPage({
               </TableRow>
             })}
             {vouchers.length === 0 && (
-              <TableRow>
-                <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
-                  {dictionary.noReceiptVouchers}
-                </TableCell>
-              </TableRow>
+              <TableEmpty colSpan={7}>{dictionary.noReceiptVouchers}</TableEmpty>
             )}
           </TableBody>
         </Table>

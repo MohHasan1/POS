@@ -38,7 +38,7 @@ export function ProductRecentPurchases({ units, chart, dictionary, market, local
             <TableRow key={id}>
               <TableCell>{formatMarketDate(date, market, locale)}</TableCell>
               <TableCell>
-                <Link href={`/stock/purchases/${encodeURIComponent(purchaseId)}`} className="font-medium underline-offset-4 hover:underline">
+                <Link href={`/stock/purchases/${encodeURIComponent(purchaseId)}`} className="font-medium underline-offset-4 underline">
                   {number}
                 </Link>
               </TableCell>

@@ -52,8 +52,8 @@ export function PayrollActivityTable({
 
   return (
     <>
-      <div className="overflow-x-auto">
-        <Table>
+      <div className="min-w-0">
+        <Table aria-label={dictionary.payrollActivity}>
           <TableHeader>
             <TableRow>
               <TableHead>{dictionary.date}</TableHead>

@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Eye, EyeOff, FileText, RefreshCw, Settings2, Trash2 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -26,6 +26,7 @@ import { CashAccountSelector } from '@/components/cash/CashAccountSelector'
 import type { CashAccount } from '@/lib/cash'
 import { ProductForm } from '@/components/products/ProductForm'
 import { Badge } from '@/components/ui/badge'
+import { InvoicePaymentBadge } from '@/components/invoices/InvoicePaymentBadge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import {
   Dialog,
@@ -88,12 +89,6 @@ function secondaryProductName(
   )
 }
 
-function paymentStatusLabel(status: ServiceBoardCard['paymentStatus'], dictionary: Dictionary) {
-  if (status === 'partial') return dictionary.paymentStatusPartial
-  if (status === 'unpaid') return dictionary.paymentStatusUnpaid
-  return dictionary.paymentStatusPaid
-}
-
 function ServiceCard({
   accent,
   card,
@@ -111,7 +106,7 @@ function ServiceCard({
 
   return (
     <article
-      className="space-y-3 rounded-lg border bg-[var(--service-card-bg)] p-3 shadow-sm dark:bg-[var(--service-card-bg-dark)]"
+      className="space-y-3 rounded-lg border bg-[var(--service-card-bg)] p-3 shadow-sm dark:bg-[var(--service-card-bg-dark)] dark:text-white dark:[--muted-foreground:white]"
       style={
         {
           '--service-card-bg': accent.light,
@@ -132,12 +127,8 @@ function ServiceCard({
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
           <Badge variant="outline" className="bg-background/70 tabular-nums">×{formatQuantity(card.quantityMilliunits, dateLocale)}{card.stockUnitName && ' ' + card.stockUnitName}</Badge>
-          <Badge
-            variant={card.paymentStatus === 'unpaid' ? 'destructive' : 'secondary'}
-            className={card.paymentStatus === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : card.paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}
-          >
-            {card.creditNoteId ? dictionary.invoiceCredit.title : paymentStatusLabel(card.paymentStatus, dictionary)}
-          </Badge>
+          <InvoicePaymentBadge dictionary={dictionary} status={card.paymentStatus}
+            creditLabel={card.creditNoteId ? dictionary.invoiceCredit.title : undefined} />
         </div>
       </div>
       <dl className="space-y-1 text-xs">
@@ -179,11 +170,9 @@ function ServiceCard({
       {card.note && <p className="line-clamp-2 text-xs text-muted-foreground">{card.note}</p>}
       <Link
         href={card.creditNoteId ? `/credit-notes/${card.creditNoteId}` : `/invoices/${card.invoiceId}`}
-        className={cn(
-          buttonVariants({ size: 'sm', variant: 'outline' }),
-          'w-full border-0 bg-zinc-800 text-zinc-50 hover:bg-zinc-700 hover:text-white dark:bg-zinc-700 dark:text-zinc-100 dark:hover:bg-zinc-600 dark:hover:text-white',
-        )}
+        className={buttonVariants({ variant: 'outline', className: 'h-auto min-h-9 w-full whitespace-normal py-1.5' })}
       >
+        <FileText aria-hidden="true" />
         {card.creditNoteId ? dictionary.invoiceCredit.title : card.entrySource === 'paperBackfill'
           ? dictionary.viewHistoricalRecord
           : dictionary.viewPrintInvoice}
@@ -211,7 +200,7 @@ function CreateServiceDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent size="xl">
         <DialogHeader>
           <DialogTitle>{dictionary.createNewService}</DialogTitle>
           <DialogDescription>{dictionary.productDescription}</DialogDescription>
@@ -464,12 +453,12 @@ export function ServiceBoardClient({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setManageOpen(true)}>
-            <Plus aria-hidden="true" />
+          <Button variant={view.columns.length === 0 ? 'add' : 'outline'} onClick={() => setManageOpen(true)}>
+            {view.columns.length > 0 && <Settings2 aria-hidden="true" />}
             {view.columns.length === 0 ? dictionary.addServices : dictionary.manageColumns}
           </Button>
           <Button
-            variant="ghost"
+            variant="outline"
             disabled={refreshPending}
             onClick={() => startRefreshTransition(() => router.refresh())}
           >
@@ -477,7 +466,7 @@ export function ServiceBoardClient({
             {dictionary.refreshBoard}
           </Button>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Label htmlFor="service-board-date" className="text-sm text-muted-foreground">
             {dictionary.boardDate}
           </Label>
@@ -501,7 +490,7 @@ export function ServiceBoardClient({
           )}
         </div>
         {message && (
-          <p className="text-sm font-medium text-emerald-700 dark:text-emerald-400" role="status">
+          <p className="text-sm font-medium text-success-text" role="status">
             {message}
           </p>
         )}
@@ -602,7 +591,7 @@ export function ServiceBoardClient({
       </section>
 
       {!settingsReady && (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
+        <p className="rounded-lg bg-warning-muted p-3 text-sm text-warning-text">
           <Link href="/business" className="font-medium underline">
             {dictionary.completeBusinessBeforeSale}
           </Link>
@@ -615,8 +604,7 @@ export function ServiceBoardClient({
           <p className="mx-auto mt-2 max-w-lg text-sm text-muted-foreground">
             {dictionary.noServiceColumnsDescription}
           </p>
-          <Button className="mt-5" onClick={() => setManageOpen(true)}>
-            <Plus aria-hidden="true" />
+          <Button variant="add" className="mt-5" onClick={() => setManageOpen(true)}>
             {dictionary.addServices}
           </Button>
         </section>
@@ -651,7 +639,7 @@ export function ServiceBoardClient({
                     </div>
                   </div>
                   <section className="overflow-hidden rounded-xl border bg-card shadow-sm">
-                    <header className="space-y-3 border-b border-violet-300/70 bg-violet-200/90 p-3 dark:border-border dark:bg-muted">
+                    <header className="space-y-3 border-b bg-violet-200/90 p-3 dark:bg-muted">
                       <div className="flex items-start gap-2">
                         <div className="min-w-0 flex-1">
                           <h2 className="truncate font-semibold">
@@ -711,11 +699,12 @@ export function ServiceBoardClient({
                         </div>
                       </div>
                       <Button
-                        className="w-full border-0 bg-emerald-500 text-white hover:bg-emerald-600 dark:bg-emerald-200 dark:text-emerald-950 dark:hover:bg-emerald-100"
+                        variant="add"
+                        size="xl"
+                        className="w-full whitespace-normal"
                         disabled={!settingsReady || !viewingToday}
                         onClick={() => openSale(product)}
                       >
-                        <Plus aria-hidden="true" />
                         {dictionary.addSale}
                       </Button>
                     </header>
@@ -745,7 +734,7 @@ export function ServiceBoardClient({
       )}
 
       <Dialog open={manageOpen} onOpenChange={setManageOpen}>
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent size="xl">
           <DialogHeader>
             <DialogTitle>{dictionary.manageColumns}</DialogTitle>
             <DialogDescription>{dictionary.noServiceColumnsDescription}</DialogDescription>
@@ -764,11 +753,10 @@ export function ServiceBoardClient({
                 </div>
                 <Button
                   size="sm"
-                  variant="success"
+                  variant="add"
                   disabled={pending}
                   onClick={() => runColumnAction(() => addServiceBoardColumnAction(product.id))}
                 >
-                  <Plus />
                   {dictionary.addService}
                 </Button>
               </div>
@@ -790,13 +778,12 @@ export function ServiceBoardClient({
             </Button>
             <Button
               type="button"
-              variant="success"
+              variant="add"
               onClick={() => {
                 setManageOpen(false)
                 setCreateServiceOpen(true)
               }}
             >
-              <Plus />
               {dictionary.createNewService}
             </Button>
           </DialogFooter>
@@ -820,12 +807,12 @@ export function ServiceBoardClient({
           if (!open) setError('')
         }}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent size="wide">
           <DialogHeader>
             <DialogTitle>{dictionary.addSale}</DialogTitle>
             <DialogDescription>{dictionary.serviceBoardDescription}</DialogDescription>
           </DialogHeader>
-          <form onSubmit={submitSale} className="space-y-4">
+          <form onSubmit={submitSale} aria-busy={pending} className="space-y-4">
             <section className="space-y-2">
               <h3 className="text-sm font-semibold">{dictionary.services}</h3>
               {saleRows.map((row) => {
@@ -889,8 +876,8 @@ export function ServiceBoardClient({
                     </div>
                     <Button
                       type="button"
-                      size="icon-sm"
-                      variant="ghost"
+                      size="icon"
+                      variant="destructive-subtle"
                       disabled={saleRows.length === 1}
                       aria-label={dictionary.removeService}
                       title={dictionary.removeService}
@@ -908,7 +895,7 @@ export function ServiceBoardClient({
 
               {remainingSaleProducts.length > 0 && (
                 <Select value={null} onValueChange={addSaleRow}>
-                  <SelectTrigger className="w-full bg-background">
+                  <SelectTrigger aria-label={dictionary.selectService} className="w-full bg-background">
                     <SelectValue>{dictionary.selectService}</SelectValue>
                   </SelectTrigger>
                   <SelectContent align="start">
@@ -978,11 +965,11 @@ export function ServiceBoardClient({
                 {error}
               </p>
             )}
-            <DialogFooter className="mx-0 mb-0 px-0 pb-0">
+            <DialogFooter>
               <Button type="button" variant="cancel" onClick={() => setSaleOpen(false)}>
                 {dictionary.cancel}
               </Button>
-              <Button type="submit" variant="success" disabled={pending || !settingsReady}>
+              <Button type="submit" variant="add" size="xl" disabled={pending || !settingsReady}>
                 {pending ? dictionary.creatingSale : dictionary.createSale}
               </Button>
             </DialogFooter>

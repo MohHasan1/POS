@@ -1,6 +1,6 @@
 'use client'
 
-import { Barcode, ChartNoAxesCombined, PackagePlus, Pencil, Plus, Search, Tag } from 'lucide-react'
+import { Barcode, ChartNoAxesCombined, Pencil, Search, Tag } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
@@ -9,10 +9,11 @@ import { setProductActiveAction } from '@/actions/products'
 import { ProductEditorDialog } from '@/components/products/ProductEditorDialog'
 import { ProductPriceCells } from '@/components/products/ProductPriceCells'
 import { Badge } from '@/components/ui/badge'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { AddButtonLink, Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   Table,
+  TableEmpty,
   TableBody,
   TableCell,
   TableHead,
@@ -94,8 +95,7 @@ export function ProductsManager({
             value={search}
           />
         </div>
-        <Button onClick={() => openForm(null)}>
-          <Plus aria-hidden="true" />
+        <Button variant="add" size="lg" onClick={() => openForm(null)}>
           {dictionary.addProduct}
         </Button>
       </div>
@@ -123,7 +123,7 @@ export function ProductsManager({
           {filtered.map((product) => (
             <TableRow key={product.id}>
               <TableCell>
-                <Link href={`/products/${encodeURIComponent(product.id)}`} prefetch={false} className="font-medium hover:underline">
+                <Link href={`/products/${encodeURIComponent(product.id)}`} prefetch={false} className="font-medium underline underline-offset-4">
                   {product.nameEnglish}
                 </Link>
               </TableCell>
@@ -161,9 +161,9 @@ export function ProductsManager({
                     <ChartNoAxesCombined aria-hidden="true" />{dictionary.productDetails.stats}
                   </Link>
                   {product.active && product.trackStock && (
-                    <Link className={buttonVariants({ size: 'sm', variant: 'outline' })} href={stockRestockHref(product.id)}>
-                      <PackagePlus />{dictionary.stock.restock}
-                    </Link>
+                    <AddButtonLink size="sm" href={stockRestockHref(product.id)}>
+                      {dictionary.stock.restock}
+                    </AddButtonLink>
                   )}
                   <Link className={buttonVariants({ size: 'sm', variant: 'outline' })} href={`/stock/products/${product.id}`}>
                     {product.trackStock ? <Tag aria-hidden="true" /> : <Barcode aria-hidden="true" />}
@@ -186,11 +186,7 @@ export function ProductsManager({
             </TableRow>
           ))}
           {filtered.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={8} className="h-24 text-center text-muted-foreground">
-                {dictionary.noProducts}
-              </TableCell>
-            </TableRow>
+            <TableEmpty colSpan={8}>{dictionary.noProducts}</TableEmpty>
           )}
         </TableBody>
       </Table>

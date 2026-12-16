@@ -23,6 +23,7 @@ import type { CashAccount } from '@/lib/cash'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { ChoiceGroup } from '@/components/ui/choice-group'
 import {
   Dialog,
   DialogContent,
@@ -502,7 +503,7 @@ export function CheckoutClient({
       </section>
 
       <aside className="flex min-h-0 flex-col overflow-clip rounded-lg border bg-card lg:sticky lg:top-20 lg:h-full lg:self-start">
-        <div className="sticky top-14 z-20 flex flex-wrap items-center gap-2 border-b bg-muted p-3 lg:top-0">
+        <div className="flex flex-wrap items-center gap-2 border-b bg-muted p-3 sm:sticky sm:top-14 sm:z-20 lg:top-0">
           <h2 className="mr-auto flex items-center gap-2 font-medium">
             <ShoppingCart className="size-4" aria-hidden="true" />
             {dictionary.cart}
@@ -523,28 +524,11 @@ export function CheckoutClient({
             {dictionary.historicalPaperSale}
           </div>
         ) : market.taxMode === 'saudiVat' ? <div className="border-b bg-card p-2">
-          <div
-            className="grid grid-cols-2 rounded-md bg-muted p-1"
-            role="radiogroup"
-            aria-label={dictionary.invoiceType}
-          >
-            {(['simplified', 'standard'] as const).map((type) => (
-              <button
-                key={type}
-                type="button"
-                role="radio"
-                aria-checked={invoiceType === type}
-                className={`rounded-sm px-2 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  invoiceType === type
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-                onClick={() => setInvoiceType(type)}
-              >
-                {type === 'simplified' ? dictionary.simplifiedInvoice : dictionary.standardInvoice}
-              </button>
-            ))}
-          </div>
+          <ChoiceGroup label={dictionary.invoiceType} value={invoiceType} onChange={setInvoiceType}
+            options={[
+              { value: 'simplified', label: dictionary.simplifiedInvoice },
+              { value: 'standard', label: dictionary.standardInvoice },
+            ]} />
         </div> : <div className="border-b bg-card p-3 text-sm font-medium">{dictionary.salesInvoice}</div>}
         {cartScrollState.hasOverflow && (
           <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
@@ -629,9 +613,8 @@ export function CheckoutClient({
                     )}
                     <Button
                       aria-label={dictionary.remove}
-                      size="icon-sm"
-                      variant="ghost"
-                      className="text-destructive hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20"
+                      size="icon"
+                      variant="destructive-subtle"
                       onClick={() => removeItem(item.key)}
                     >
                       <Trash2 />
@@ -648,7 +631,7 @@ export function CheckoutClient({
                         {showBuyingEstimate && (
                           <CheckoutCostValue inline cost={unitCost} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />
                         )}
-                        <span className="ml-auto font-medium text-amber-800 dark:text-amber-300">{dictionary.stock.belowCost}</span>
+                        <span className="ml-auto font-medium text-warning-text">{dictionary.stock.belowCost}</span>
                       </div>
                     )}
                   </div>
@@ -686,13 +669,14 @@ export function CheckoutClient({
                   </div>
                   <div className="flex items-center gap-1">
                     <Button
-                      aria-label="Decrease quantity"
-                      size="icon-sm"
-                      variant="outline"
-                      className="text-red-600 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
+                      type="button"
+                      aria-label={dictionary.decreaseQuantity}
+                      size="icon"
+                      variant="ghost"
+                      className="bg-destructive-muted text-destructive hover:bg-destructive hover:text-destructive-foreground dark:hover:bg-destructive"
                       onClick={() => updateQuantity(item.key, -1000)}
                     >
-                      <Minus />
+                      <Minus aria-hidden="true" />
                     </Button>
                     <Input
                       aria-label={dictionary.quantity}
@@ -717,13 +701,14 @@ export function CheckoutClient({
                       }}
                     />
                     <Button
-                      aria-label="Increase quantity"
-                      size="icon-sm"
-                      variant="outline"
-                      className="text-emerald-600 hover:text-emerald-700 dark:text-emerald-400 dark:hover:text-emerald-300"
+                      type="button"
+                      aria-label={dictionary.increaseQuantity}
+                      size="icon"
+                      variant="ghost"
+                      className="bg-success-muted text-success-text hover:bg-success hover:text-success-foreground dark:hover:bg-success"
                       onClick={() => updateQuantity(item.key, 1000)}
                     >
-                      <Plus />
+                      <Plus aria-hidden="true" />
                     </Button>
                   </div>
                 </div>
@@ -740,7 +725,7 @@ export function CheckoutClient({
           )}
         </div>
 
-        <div className="shrink-0 space-y-3 border-t-2 bg-muted/50 p-3">
+        <div className="shrink-0 space-y-3 border-t bg-muted/50 p-3">
           <div className="space-y-1 text-sm tabular-nums">
             {market.taxMode === 'saudiVat' && <div className="flex justify-between">
               <span className="text-muted-foreground">{dictionary.subtotal}</span>
@@ -831,7 +816,7 @@ export function CheckoutClient({
           {invalidPurchase && <p role="alert" className="text-sm text-destructive">{dictionary.stock.purchaseNoLongerMatches}</p>}
 
           {!settingsReady && (
-            <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900">
+            <p className="rounded-lg bg-warning-muted p-3 text-sm text-warning-text">
               Complete{' '}
               <Link href="/business" className="font-medium underline">
                 {dictionary.businessInformation}
@@ -846,14 +831,16 @@ export function CheckoutClient({
           )}
           {historicalSuccess && (
             <p
-              className="rounded-md bg-emerald-100 p-3 text-sm font-medium text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+              className="rounded-lg bg-success-muted p-3 text-sm font-medium text-success-text"
               role="status"
             >
               {dictionary.historicalSaleRecorded}
             </p>
           )}
           <Button
-            className="h-11 w-full bg-emerald-600 text-base text-white shadow-sm hover:bg-emerald-700 focus-visible:ring-emerald-600 dark:bg-emerald-500 dark:text-emerald-950 dark:hover:bg-emerald-400"
+            variant="success"
+            size="xl"
+            className="w-full text-base"
             disabled={
               !settingsReady ||
               cart.length === 0 ||
@@ -885,7 +872,7 @@ export function CheckoutClient({
           if (!open && !pending) closeSaleConfirmation()
         }}
       >
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent size="xl">
           <DialogHeader>
             <DialogTitle>
               {replacement ? dictionary.invoiceCredit.confirmReplacement
@@ -953,7 +940,8 @@ export function CheckoutClient({
             >
               {dictionary.cancel}
             </Button>
-            <Button type="button" variant="success" disabled={pending || invalidAdjustedTotal} onClick={finalize}>
+            <Button type="button" variant="success" size="xl" disabled={pending || invalidAdjustedTotal}
+              aria-busy={pending} onClick={finalize}>
               {pending
                 ? historical
                   ? dictionary.recordingPastSale

@@ -7,7 +7,7 @@ import { Fragment, useState } from 'react'
 import { MoneyPaymentHistory } from '@/components/money/MoneyPaymentHistory'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Table, TableEmpty, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatMarketDate } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
@@ -41,7 +41,7 @@ export function MoneyRecordsTable({
   }
 
   return (
-    <div className="overflow-x-auto">
+    <div className="min-w-0">
       <Table>
         <TableHeader>
           <TableRow>
@@ -76,8 +76,8 @@ export function MoneyRecordsTable({
                   </TableCell>
                   <TableCell>
                     {moneyKindLabel(account.kind, dictionary)}
-                    {purchaseId && <Link className="block text-xs text-primary hover:underline" href={`/stock/purchases/${purchaseId}`}>{purchase?.reference || account.reference || dictionary.stock.purchase}</Link>}
-                    {invoice && <Link className="block text-xs text-primary hover:underline" href={`/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link>}
+                    {purchaseId && <Link className="block text-xs text-primary underline underline-offset-4" href={`/stock/purchases/${purchaseId}`}>{purchase?.reference || account.reference || dictionary.stock.purchase}</Link>}
+                    {invoice && <Link className="block text-xs text-primary underline underline-offset-4" href={`/invoices/${invoice.id}`}>{invoice.invoiceNumber}</Link>}
                     {!purchaseId && account.reference && <span className="block text-xs text-muted-foreground">{account.reference}</span>}
                     {account.products?.map((row) => <span key={row.id} className="block text-xs text-muted-foreground">{row.productSnapshot.name} × {formatQuantity(row.quantityMilliunits, locale)}</span>)}
                   </TableCell>
@@ -91,22 +91,27 @@ export function MoneyRecordsTable({
                   </TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{money(remainingMinor)}</TableCell>
                   <TableCell>
-                    <Badge variant={derivedStatus === 'overdue' ? 'destructive' : derivedStatus === 'paid' ? 'secondary' : 'outline'}>{statusLabels[derivedStatus]}</Badge>
+                    <Badge variant={derivedStatus === 'overdue' ? 'warning' : derivedStatus === 'paid' ? 'success' : 'outline'}>
+                      {statusLabels[derivedStatus]}
+                    </Badge>
                     {account.dueDate && <span className="mt-1 block text-xs text-muted-foreground">{date(account.dueDate)}</span>}
                   </TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-1">
-                      <Button size="icon-sm" variant="ghost" title={dictionary.paymentHistory} aria-expanded={isExpanded} onClick={() => setExpanded(isExpanded ? null : account.id)}>
+                      <Button size="icon-sm" variant="ghost" title={dictionary.paymentHistory} aria-label={dictionary.paymentHistory}
+                        aria-expanded={isExpanded} onClick={() => setExpanded(isExpanded ? null : account.id)}>
                         {isExpanded ? <ChevronUp /> : <ChevronDown />}
                       </Button>
-                      {canEditRecord && <Button size="icon-sm" variant="ghost" title={dictionary.edit} onClick={() => onEdit(view)}><Pencil /></Button>}
+                      {canEditRecord && <Button size="icon-sm" variant="ghost" title={dictionary.edit} aria-label={dictionary.edit}
+                        onClick={() => onEdit(view)}><Pencil aria-hidden="true" /></Button>}
                       {account.status === 'confirmed' && remainingMinor > 0 && (
                         <>
-                          <Button size="sm" variant="success" onClick={() => onPayment(view, false)}>{dictionary.addPayment}</Button>
+                          <Button size="sm" variant="add" onClick={() => onPayment(view, false)}>{dictionary.addPayment}</Button>
                           <Button size="sm" variant="outline" onClick={() => onPayment(view, true)}>{dictionary.payFullAmount}</Button>
                         </>
                       )}
-                      {canEditRecord && <Button size="icon-sm" variant="destructive" title={dictionary.void} onClick={() => onVoidAccount(view)}><XCircle /></Button>}
+                      {canEditRecord && <Button size="icon-sm" variant="destructive" title={dictionary.void} aria-label={dictionary.void}
+                        onClick={() => onVoidAccount(view)}><XCircle aria-hidden="true" /></Button>}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -124,7 +129,7 @@ export function MoneyRecordsTable({
               </Fragment>
             )
           })}
-          {records.length === 0 && <TableRow><TableCell colSpan={8} className="p-8 text-center text-sm text-muted-foreground">{dictionary.noMoneyRecords}</TableCell></TableRow>}
+          {records.length === 0 && <TableEmpty colSpan={8}>{dictionary.noMoneyRecords}</TableEmpty>}
         </TableBody>
       </Table>
     </div>

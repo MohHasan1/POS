@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { StockHistoryTable } from '@/components/stock/StockHistoryTable'
 import { StockPagination } from '@/components/stock/StockNavigation'
 import { buttonVariants } from '@/components/ui/button'
@@ -21,13 +22,16 @@ export default async function PersonStockHistoryPage({ searchParams }: { searchP
   if (!record) notFound()
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-2xl font-semibold tracking-tight">{dictionary.stock.history}</h1><p>{record.name}</p></div>
-        <div className="flex gap-2">
-          <Link href={stockHref('/stock/purchases', { person })} className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.purchases}</Link>
-          <Link href="/people" className={buttonVariants({ variant: 'outline' })}>{dictionary.people}</Link>
-        </div>
-      </header>
+      <PageHeader
+        title={dictionary.stock.history}
+        description={record.name}
+        actions={
+          <>
+            <Link href={stockHref('/stock/purchases', { person })} className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.purchases}</Link>
+            <Link href="/people" className={buttonVariants({ variant: 'outline' })}>{dictionary.people}</Link>
+          </>
+        }
+      />
       <StockHistoryTable dictionary={dictionary} market={profile} rows={history.docs} showProduct />
       <StockPagination dictionary={dictionary} page={page} total={history.totalPages} href={(value) => stockHref('/stock/history', { person, page: value })} />
     </div>

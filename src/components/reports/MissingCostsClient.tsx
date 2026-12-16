@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, Wrench } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useMemo, useState, useTransition } from 'react'
@@ -118,8 +118,8 @@ export function MissingCostsClient({
         />
       </div>
       <Card>
-        <CardContent className="overflow-x-auto p-0">
-          <Table>
+        <CardContent className="p-0">
+          <Table aria-label={dictionary.missingCosts}>
             <TableHeader>
               <TableRow>
                 <TableHead>{dictionary.date}</TableHead>
@@ -139,8 +139,7 @@ export function MissingCostsClient({
                     {formatQuantity(line.quantityMilliunits, dateLocale)}
                   </TableCell>
                   <TableCell className="text-right">
-                    <Button size="sm" variant="secondary" onClick={() => open(line)}>
-                      <Wrench />
+                    <Button size="sm" variant="add" onClick={() => open(line)}>
                       {dictionary.addCost}
                     </Button>
                   </TableCell>

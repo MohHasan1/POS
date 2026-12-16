@@ -57,8 +57,8 @@ export function CashClosingPanel({ report, balances, allocation, dictionary, mar
           </div>
           <div className="flex flex-wrap items-center gap-3">
             {closing && <p className="text-sm text-muted-foreground">{copy.closingSavedAt.replace('{date}', date(closing.createdAt))}</p>}
-            {reviewed && !needsReview && <Button variant="ghost" onClick={() => setDialog('close')}>{copy.editOriginalClosing}</Button>}
-            <Button variant="outline" onClick={() => setDialog(showReview ? 'review' : 'close')}>
+            {reviewed && !needsReview && <Button variant="outline" onClick={() => setDialog('close')}>{copy.editOriginalClosing}</Button>}
+            <Button size="xl" variant={closing ? 'outline' : 'success'} onClick={() => setDialog(showReview ? 'review' : 'close')}>
               {closing && <Pencil aria-hidden="true" />}
               {showReview ? copy.reviewClosing : closing ? copy.editClosing : copy.closeDay}
             </Button>

@@ -25,8 +25,6 @@ import {
 import type { Dictionary } from './localization'
 import { marketSupports, type MarketProfile } from './market'
 
-export const quickNavigationSurface = 'border bg-muted/45 text-foreground transition-colors hover:bg-accent focus-visible:ring-ring'
-
 export type NavigationItem = {
   href: string
   icon: LucideIcon

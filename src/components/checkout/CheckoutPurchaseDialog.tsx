@@ -1,6 +1,6 @@
 'use client'
 
-import { PackagePlus } from 'lucide-react'
+import { Pencil } from 'lucide-react'
 import { useState } from 'react'
 
 import { StockPurchaseForm } from '@/components/stock/StockPurchaseForm'
@@ -54,10 +54,11 @@ export function CheckoutPurchaseDialog({ cart, products, requestedPieces, dictio
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger disabled={disabled || !eligible.length} render={<Button type="button" variant="outline" />}>
-          <PackagePlus aria-hidden="true" />{purchase ? copy.editCheckoutPurchase : copy.buyForSale}
+        <DialogTrigger disabled={disabled || !eligible.length} render={<Button type="button" variant={purchase ? 'outline' : 'add'} />}>
+          {purchase && <Pencil aria-hidden="true" />}
+          {purchase ? copy.editCheckoutPurchase : copy.buyForSale}
         </DialogTrigger>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent size="wide">
           <DialogHeader>
             <DialogTitle>{copy.buyForSale}</DialogTitle>
             <DialogDescription>{copy.buyForSaleDescription}</DialogDescription>
@@ -70,7 +71,7 @@ export function CheckoutPurchaseDialog({ cart, products, requestedPieces, dictio
       </Dialog>
       {purchase && <>
         <CheckoutPurchaseSummary purchase={purchase} dictionary={dictionary} market={market} locale={locale} />
-        <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => onChange(null)}>{copy.removeCheckoutPurchase}</Button>
+        <Button type="button" size="sm" variant="destructive-subtle" disabled={disabled} onClick={() => onChange(null)}>{copy.removeCheckoutPurchase}</Button>
       </>}
     </div>
   )

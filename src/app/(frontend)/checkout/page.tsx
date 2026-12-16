@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { getReplacementDraft } from '@/services/replacement-draft'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { CheckoutClient } from '@/components/checkout/CheckoutClient'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
@@ -40,10 +41,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.checkout}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.checkoutDescription}</p>
-      </header>
+      <PageHeader title={dictionary.checkout} description={dictionary.checkoutDescription} />
       <CheckoutClient
         key={replacement?.invoiceId ?? 'checkout'}
         replacement={replacement ?? undefined}

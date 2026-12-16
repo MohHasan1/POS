@@ -36,7 +36,11 @@ export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, 
           <p className="font-medium">{row.product.nameEnglish}</p>
           <p className="text-xs text-muted-foreground">{copy.pieces}: {Number(row.quantity) * row.unit.pieces}</p>
         </div>
-        {onRemove && <Button type="button" size="icon-sm" variant="ghost" aria-label={dictionary.remove} onClick={onRemove}><Trash2 /></Button>}
+        {onRemove && (
+          <Button type="button" size="icon" variant="destructive-subtle" aria-label={dictionary.remove} onClick={onRemove}>
+            <Trash2 aria-hidden="true" />
+          </Button>
+        )}
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5">

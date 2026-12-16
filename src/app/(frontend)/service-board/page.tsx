@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { ServiceBoardClient } from '@/components/service-board/ServiceBoardClient'
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { getDictionary } from '@/lib/localization'
@@ -56,10 +57,7 @@ export default async function ServiceBoardPage({
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.serviceBoard}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.serviceBoardDescription}</p>
-      </header>
+      <PageHeader title={dictionary.serviceBoard} description={dictionary.serviceBoardDescription} />
       <ServiceBoardClient
         allProducts={products}
         autoTranslateProducts={market.autoTranslateProducts}

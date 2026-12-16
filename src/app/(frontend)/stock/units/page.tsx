@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { StockUnitCatalog } from '@/components/stock/StockUnitCatalog'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
@@ -13,10 +14,7 @@ export default async function UnitsPage() {
 
   return (
     <div className="mx-auto max-w-4xl space-y-4">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.stock.unitCatalog}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.stock.unitCatalogDescription}</p>
-      </header>
+      <PageHeader title={dictionary.stock.unitCatalog} description={dictionary.stock.unitCatalogDescription} />
       <StockUnitCatalog dictionary={dictionary} locale={locale} units={units} />
     </div>
   )

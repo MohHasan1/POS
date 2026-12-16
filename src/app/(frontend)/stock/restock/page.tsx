@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { StockPurchaseForm } from '@/components/stock/StockPurchaseForm'
 import { buttonVariants } from '@/components/ui/button'
 import { todayDateInput } from '@/lib/calendar'
@@ -24,10 +25,12 @@ export default async function RestockPage({ searchParams }: { searchParams: Prom
   const prices = await getRestockPrices(tracked)
   return (
     <div className="mx-auto max-w-5xl space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.stock.restock}</h1>
-        <Link href="/stock/purchases" className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.purchases}</Link>
-      </header>
+      <PageHeader
+        title={dictionary.stock.restock}
+        actions={
+          <Link href="/stock/purchases" className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.purchases}</Link>
+        }
+      />
       {tracked.length
         ? <StockPurchaseForm key={initialProductId} dictionary={dictionary} market={profile} people={people} prices={prices}
             products={tracked} initialProductId={initialProductId} today={todayDateInput(profile)} />

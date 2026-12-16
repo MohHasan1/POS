@@ -72,7 +72,7 @@ export function SalesOverviewSection({
         <Button
           type="button"
           size="sm"
-          variant="ghost"
+          variant="outline"
           aria-controls="sales-dashboard-content"
           onClick={toggleAmounts}
         >

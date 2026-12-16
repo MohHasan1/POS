@@ -51,8 +51,8 @@ export function NavQuickPreferences({
     <div className={cn('flex shrink-0 items-center gap-1 border-l pl-2', className)}>
       <Button
         type="button"
-        size="icon-sm"
-        variant="ghost"
+        size="icon"
+        variant="outline"
         disabled={!hydrated}
         aria-label={`${dictionary.appearance}: ${nextThemeLabel}`}
         title={`${dictionary.appearance}: ${nextThemeLabel}`}
@@ -62,8 +62,8 @@ export function NavQuickPreferences({
       </Button>
       <Button
         type="button"
-        size="icon-sm"
-        variant="ghost"
+        size="icon"
+        variant="outline"
         disabled={languagePending}
         aria-label={`${dictionary.interfaceLanguage}: ${nextLocaleLabel}`}
         title={`${dictionary.interfaceLanguage}: ${nextLocaleLabel}`}

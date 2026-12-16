@@ -2,10 +2,11 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Table, TableEmpty, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatMarketDateTime } from '@/lib/calendar'
 import { getDictionary } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
@@ -29,10 +30,12 @@ export default async function CreditNotesPage({ searchParams }: { searchParams: 
   const displayLocale = marketLocale(profile, locale)
   return (
     <section className="space-y-4">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold tracking-tight">{copy.titlePlural}</h1>
-        <Link href="/invoices" className={buttonVariants({ variant: 'outline' })}>{dictionary.invoices}</Link>
-      </header>
+      <PageHeader
+        title={copy.titlePlural}
+        actions={
+          <Link href="/invoices" className={buttonVariants({ variant: 'outline' })}>{dictionary.invoices}</Link>
+        }
+      />
       <Card>
         <form className="flex gap-2 p-3" role="search">
           <Input name="q" defaultValue={query} aria-label={copy.title} placeholder={copy.title} className="max-w-sm" />
@@ -51,7 +54,7 @@ export default async function CreditNotesPage({ searchParams }: { searchParams: 
               <TableCell>{copy[note.kind]}</TableCell>
               <TableCell className="text-right tabular-nums">{formatMoney(note.totalMinor, profile, displayLocale)}</TableCell>
             </TableRow>)}
-            {!docs.length && <TableRow><TableCell colSpan={5} className="py-8 text-center text-muted-foreground">{copy.empty}</TableCell></TableRow>}
+            {!docs.length && <TableEmpty colSpan={5}>{copy.empty}</TableEmpty>}
           </TableBody>
         </Table>
       </Card>

@@ -19,7 +19,7 @@ function ReportGuideDialog({ title, close, trigger, children }: {
   return (
     <Dialog>
       {trigger}
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl" showCloseButton={false}>
+      <DialogContent size="xl" showCloseButton={false}>
         <DialogHeader>
           <div className="flex items-center justify-between gap-3">
             <DialogTitle>{title}</DialogTitle>

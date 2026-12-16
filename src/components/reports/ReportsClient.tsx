@@ -299,7 +299,7 @@ export function ReportsClient({
           <p
             className={cn(
               'text-2xl font-semibold tabular-nums',
-              metric.value < 0 && 'text-red-600 dark:text-red-400',
+              metric.value < 0 && 'text-destructive',
             )}
           >
             {metric.format === 'count'
@@ -323,7 +323,7 @@ export function ReportsClient({
   return (
     <div className="space-y-5">
       <section className="no-print rounded-lg border bg-background p-3">
-        <form className="flex flex-col gap-3 lg:flex-row lg:items-end" onSubmit={apply}>
+        <form className="flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-end" onSubmit={apply}>
           <div className="min-w-48 space-y-1.5">
             <Label htmlFor="report-period">{dictionary.reportingPeriod}</Label>
             <Select
@@ -394,10 +394,10 @@ export function ReportsClient({
           <Button type="submit" variant="secondary">
             {dictionary.applyFilter}
           </Button>
-          <Button type="button" variant="ghost" onClick={() => router.push('/reports')}>
+          <Button type="button" variant="outline" onClick={() => router.push('/reports')}>
             {dictionary.resetFilters}
           </Button>
-          <div className="flex gap-2 lg:ml-auto">
+          <div className="flex flex-wrap gap-2 lg:ml-auto">
             <Link className={buttonVariants()} href={printHref} target="_blank" rel="noreferrer">
               <FileDown />
               {dictionary.exportPDF}
@@ -422,11 +422,11 @@ export function ReportsClient({
       {hasVisibleWarnings && (
         <section className="grid gap-3 md:grid-cols-2">
           {report.warnings.missingCostLines > 0 && (
-            <div className="flex gap-3 rounded-lg bg-amber-100 p-4 text-amber-950 dark:bg-amber-950 dark:text-amber-200">
+            <div className="flex gap-3 rounded-lg bg-warning-muted p-4 text-warning-text">
               <AlertTriangle className="mt-0.5 size-5 shrink-0" />
               <div>
                 <p className="font-medium">{dictionary.profitEstimateWarning}</p>
-                <p className="mt-1 text-sm opacity-80">
+                <p className="mt-1 text-sm">
                   {dictionary.costCoverage.replace(
                     '{percent}',
                     new Intl.NumberFormat(moneyLocale, { maximumFractionDigits: 1 }).format(
@@ -438,11 +438,11 @@ export function ReportsClient({
             </div>
           )}
           {showSalaryWarning && (
-            <div className="flex gap-3 rounded-lg bg-amber-100 p-4 text-amber-950 dark:bg-amber-950 dark:text-amber-200">
+            <div className="flex gap-3 rounded-lg bg-warning-muted p-4 text-warning-text">
               <AlertTriangle className="mt-0.5 size-5 shrink-0" />
               <div>
                 <p className="font-medium">{dictionary.unconfirmedSalaryWarning}</p>
-                <p className="mt-1 text-sm opacity-80">
+                <p className="mt-1 text-sm">
                   {dictionary.unconfirmedSalaryCount.replace(
                     '{count}',
                     String(report.warnings.unconfirmedSalaryCount),
@@ -584,8 +584,8 @@ export function ReportsClient({
         <CardHeader>
           <CardTitle>{dictionary.employeePerformance}</CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
-          <Table>
+        <CardContent className="p-0">
+          <Table aria-label={dictionary.employeePerformance}>
             <TableHeader>
               {isDaily ? (
                 <TableRow>
@@ -670,13 +670,13 @@ export function ReportsClient({
         </CardContent>
       </Card>
 
-      <div className={cn('grid gap-4', !isDaily && 'xl:grid-cols-2')}>
+      <div className={cn('grid grid-cols-1 gap-4', !isDaily && 'xl:grid-cols-2')}>
         <Card>
           <CardHeader>
             <CardTitle>{dictionary.productProfitability}</CardTitle>
           </CardHeader>
-          <CardContent className="overflow-x-auto p-0">
-            <Table>
+          <CardContent className="p-0">
+            <Table aria-label={dictionary.productProfitability}>
               <TableHeader>
                 <TableRow>
                   <TableHead>{dictionary.product}</TableHead>
@@ -706,8 +706,8 @@ export function ReportsClient({
                         )}
                         {metric.missingCostLines > 0 && (
                           <Badge
-                            className="mt-1 bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
-                            variant="secondary"
+                            className="mt-1"
+                            variant="warning"
                           >
                             {dictionary.costMissing}
                           </Badge>
@@ -742,8 +742,8 @@ export function ReportsClient({
             <CardHeader>
               <CardTitle>{dictionary.expenseBreakdown}</CardTitle>
             </CardHeader>
-            <CardContent className="overflow-x-auto p-0">
-              <Table>
+            <CardContent className="p-0">
+              <Table aria-label={dictionary.expenseBreakdown}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>{dictionary.category}</TableHead>

@@ -32,7 +32,7 @@ export function LockNowButton({ dictionary }: { dictionary: Dictionary }) {
   if (!configured) return null
 
   return (
-    <Button type="button" size="icon-sm" variant="ghost" aria-label={dictionary.posAccess.lockNow} title={dictionary.posAccess.lockNow} onClick={lockNow}>
+    <Button type="button" size="icon" variant="outline" aria-label={dictionary.posAccess.lockNow} title={dictionary.posAccess.lockNow} onClick={lockNow}>
       <LockKeyhole aria-hidden="true" />
     </Button>
   )
@@ -172,10 +172,7 @@ export function PosAccessBoundary({ children, dictionary, identity, initialAcces
         {children}
       </div>
       <Dialog open={blocked}>
-        <DialogContent
-          showCloseButton={false}
-          className="pos-lock-screen top-0 left-0 z-[100] block h-dvh w-screen max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none p-0 sm:max-w-none data-open:animate-none data-closed:animate-none"
-        >
+        <DialogContent showCloseButton={false} size="fullscreen" className="pos-lock-screen">
           <LockScreenContent
             initialPreferences={{ dictionary, identity, locale }}
             dialog

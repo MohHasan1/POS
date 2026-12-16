@@ -1,6 +1,5 @@
 'use client'
 
-import { Plus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition, type SubmitEvent } from 'react'
 
@@ -54,7 +53,7 @@ export function StockUnitCatalog({ dictionary, locale, units }: {
           <form onSubmit={create} className="grid items-end gap-3 sm:grid-cols-[minmax(12rem,2fr)_minmax(8rem,1fr)_auto]">
             <Label className="grid gap-1.5">{copy.unitName}<Input name="name" required maxLength={60} /></Label>
             <Label className="grid gap-1.5">{copy.piecesPerUnit}<Input name="pieces" type="number" min={1} max={100_000} step={1} required /></Label>
-            <Button type="submit" variant="success" disabled={pending}><Plus aria-hidden="true" />
+            <Button type="submit" variant="add" disabled={pending}>
               {pending ? dictionary.saving : copy.createUnitDefinition}
             </Button>
           </form>

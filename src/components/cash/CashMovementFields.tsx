@@ -2,6 +2,7 @@
 
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
+import { ChoiceGroup } from '@/components/ui/choice-group'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { cashAmountSchema, type CashAccount, type CashBalances, type CashMovementInput } from '@/lib/cash'
@@ -59,17 +60,13 @@ export function CashMovementFields({ accounts, balances, dictionary, id, kind, m
     const [cash, bank] = accounts
     return (
       <>
-        <div className="space-y-1.5 sm:col-span-2" role="group" aria-labelledby={id + 'from'}>
-          <p id={id + 'from'} className="text-sm font-medium">{copy.fromAccount}</p>
-          <div className="flex flex-wrap gap-2">
-            {([[cash, bank], [bank, cash]] as const).map(([from, to]) => (
-              <Button key={from.value} type="button" aria-pressed={transferFrom === from.value}
-                variant={transferFrom === from.value ? 'secondary' : 'outline'}
-                onClick={() => onTransferFromChange(from.value)}>
-                {from.label} → {to.label}
-              </Button>
-            ))}
-          </div>
+        <div className="space-y-1.5 sm:col-span-2">
+          <p className="text-sm font-medium">{copy.fromAccount}</p>
+          <ChoiceGroup label={copy.fromAccount} value={transferFrom} onChange={onTransferFromChange}
+            options={[
+              { value: cash.value, label: `${cash.label} → ${bank.label}` },
+              { value: bank.value, label: `${bank.label} → ${cash.label}` },
+            ]} />
         </div>
         <MovementAmountField id={id + 'amount'} name="amount" label={dictionary.amount}
           market={market} fullAmountLabel={copy.useFullAmount}

@@ -72,7 +72,7 @@ export function SupplyStockPanel({ dictionary, history, includeOpened, locale, m
                 {(!supply.archived && purchase.remainingQuantity > 0 || expenseId) && (
                   <CardFooter className="flex-wrap gap-2">
                     {!supply.archived && purchase.remainingQuantity > 0 && (
-                      <Button type="button" variant="success" onClick={() => onStart(purchase.id)}>{labels.start}</Button>
+                      <Button type="button" variant="add" onClick={() => onStart(purchase.id)}>{labels.start}</Button>
                     )}
                     {expenseId && <Link href={`/expenses?expense=${encodeURIComponent(expenseId)}#expense-history`} className={buttonVariants({ variant: 'outline' })}>{labels.viewExpense}</Link>}
                   </CardFooter>

@@ -35,7 +35,8 @@ export function StockUnitBuyingPrices({ dictionary, market, unit, estimate, onCh
         </Label>
       </div>
       <Label className="leading-snug">
-        <Checkbox checked={unit.useCustomBuyingPrice} onCheckedChange={(checked) => onChange({ useCustomBuyingPrice: checked === true })} />
+        <Checkbox aria-label={copy.useCustomBuyingPrice} checked={unit.useCustomBuyingPrice}
+          onCheckedChange={(checked) => onChange({ useCustomBuyingPrice: checked === true })} />
         {copy.useCustomBuyingPrice}
       </Label>
       {unit.useCustomBuyingPrice && (

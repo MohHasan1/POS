@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { BusinessInformationForm } from '@/components/business/BusinessInformationForm'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
@@ -17,10 +18,7 @@ export default async function BusinessPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.businessInformation}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.businessDescription}</p>
-      </header>
+      <PageHeader title={dictionary.businessInformation} description={dictionary.businessDescription} />
       <BusinessInformationForm dictionary={dictionary} settings={settings} countryLocked={countryLocked} />
     </div>
   )

@@ -7,6 +7,7 @@ import { useState, useTransition, type SubmitEvent } from 'react'
 import { addExistingStockAction, postStockPurchaseAction } from '@/actions/stock'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { DialogFooter } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -94,6 +95,7 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
   const stockOnly = Boolean(quickRestock) && !recordPurchase
+  const PurchaseActions = checkout || quickRestock ? DialogFooter : 'div'
   const parsedRows = stockOnly ? [] : rows.map((row) => parseRow(row, market, Boolean(checkout)))
   const total = parsedRows.reduce((value, row) => value + (row?.totalMinor ?? 0), 0)
   const cost = parsedRows.reduce((value, row) => value + (row?.costMinor ?? 0), 0)
@@ -239,17 +241,17 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
         <Label className="grid gap-1.5">{copy.supplierReference}<Input name="reference" maxLength={120} /></Label>
         <Label className="grid gap-1.5 sm:col-span-2">{dictionary.note}<Textarea name="note" maxLength={500} /></Label>
       </section>}
-      <div className="space-y-2">
+      <div className="space-y-3">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         {!checkout && !stockOnly && <p className="text-sm text-muted-foreground">{copy.postedHint}</p>}
-        <div className="flex gap-2">
+        <PurchaseActions className={checkout || quickRestock ? undefined : 'flex flex-wrap gap-2'}>
           {checkout || quickRestock
             ? <Button type="button" variant="cancel" onClick={checkout?.onCancel ?? quickRestock?.onCancel} disabled={pending}>{dictionary.cancel}</Button>
-            : <Link href="/stock/purchases" className={buttonVariants({ variant: 'cancel' })}>{dictionary.cancel}</Link>}
-          <Button variant="success" type="submit" disabled={pending || !rows.length}>
+            : <Link href="/stock/purchases" className={buttonVariants({ variant: 'cancel', size: 'lg' })}>{dictionary.cancel}</Link>}
+          <Button variant={checkout?.saved ? 'success' : 'add'} size="xl" type="submit" disabled={pending || !rows.length}>
             {checkout ? copy.addPurchaseToSale : pending ? dictionary.saving : stockOnly ? copy.addExistingStock : dictionary.save}
           </Button>
-        </div>
+        </PurchaseActions>
       </div>
     </form>
   )

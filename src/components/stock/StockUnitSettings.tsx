@@ -4,7 +4,8 @@ import { Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
+import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Dictionary } from '@/lib/localization'
@@ -85,8 +86,8 @@ export function StockUnitSettings({ dictionary, market, product, units, definiti
           <StockUnitBuyingPrices dictionary={dictionary} market={market} unit={unit} estimate={estimates[unit.key]}
             onChange={(patch) => update(unit.key, patch)} />
           <div className="flex flex-wrap items-center gap-3">
-            <Label><Checkbox checked={unit.buy} onCheckedChange={(checked) => update(unit.key, { buy: checked === true })} />{copy.buy}</Label>
-            <Label><Checkbox checked={unit.sell} onCheckedChange={(checked) => update(unit.key, { sell: checked === true })} />{copy.sell}</Label>
+            <Label><Checkbox aria-label={copy.buy} checked={unit.buy} onCheckedChange={(checked) => update(unit.key, { buy: checked === true })} />{copy.buy}</Label>
+            <Label><Checkbox aria-label={copy.sell} checked={unit.sell} onCheckedChange={(checked) => update(unit.key, { sell: checked === true })} />{copy.sell}</Label>
             {unit.key === defaultKey ? <Badge variant="secondary">{copy.defaultUnit}</Badge> : unit.sell && (
               <Button type="button" size="sm" variant="ghost" onClick={() => onChange((current) =>
                 [unit, ...current.filter(({ key }) => key !== unit.key)])}>{copy.makeDefault}</Button>
@@ -96,19 +97,15 @@ export function StockUnitSettings({ dictionary, market, product, units, definiti
               <DialogTrigger disabled={units.length === 1} render={<Button type="button" size="sm" variant="destructive" />}>
                 <Trash2 aria-hidden="true" />{copy.deleteUnit}
               </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>{copy.confirmDeleteUnit.replace('{name}', unit.name || copy.unitName)}</DialogTitle>
-                  <DialogDescription>{copy.deleteUnitHelp}</DialogDescription>
-                </DialogHeader>
-                <DialogFooter>
-                  <DialogClose render={<Button type="button" variant="cancel" />}>{dictionary.cancel}</DialogClose>
-                  <DialogClose render={<Button type="button" variant="destructive" />}
-                    onClick={() => onChange((current) => current.filter(({ key }) => key !== unit.key))}>
-                    {copy.deleteUnit}
-                  </DialogClose>
-                </DialogFooter>
-              </DialogContent>
+              <ConfirmationDialog
+                title={copy.confirmDeleteUnit.replace('{name}', unit.name || copy.unitName)}
+                description={copy.deleteUnitHelp}
+                cancelLabel={dictionary.cancel}
+                confirmLabel={copy.deleteUnit}
+                closeOnConfirm
+                destructive
+                onConfirm={() => onChange((current) => current.filter(({ key }) => key !== unit.key))}
+              />
             </Dialog>
           </div>
         </div>

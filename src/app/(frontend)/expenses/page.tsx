@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { ExpensesClient } from '@/components/expenses/ExpensesClient'
 import { ExpensesNavigation } from '@/components/expenses/ExpensesNavigation'
 import { todayDateInput } from '@/lib/calendar'
@@ -36,10 +37,7 @@ export default async function ExpensesPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.expenses}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.expensesDescription}</p>
-      </header>
+      <PageHeader title={dictionary.expenses} description={dictionary.expensesDescription} />
       <ExpensesNavigation active="expenses" dictionary={dictionary} />
       <ExpensesClient
         key={selectedExpenseId ?? 'all'}

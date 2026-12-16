@@ -1,6 +1,6 @@
 'use client'
 
-import { Languages, Plus } from 'lucide-react'
+import { Languages } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { type SubmitEvent, useState, useTransition } from 'react'
 
@@ -203,12 +203,11 @@ export function CheckoutCustomProductDialog({
 
   return (
     <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
-        <Plus aria-hidden="true" />
+      <Button variant="add" size="lg" onClick={() => setOpen(true)}>
         {dictionary.addCustomProduct}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent size="xl">
           <DialogHeader>
             <DialogTitle>{dictionary.addCustomProduct}</DialogTitle>
             <DialogDescription>{dictionary.customItemNote}</DialogDescription>
@@ -332,13 +331,13 @@ export function CheckoutCustomProductDialog({
                 {error}
               </p>
             )}
-            <DialogFooter className="mx-0 mb-0 px-0 pb-0">
+            <DialogFooter>
               <Button type="button" variant="cancel" onClick={() => setOpen(false)}>
                 {dictionary.cancel}
               </Button>
               <Button
                 type="submit"
-                variant="success"
+                variant="add"
                 disabled={pending || translationPending}
               >
                 {pending ? dictionary.saving : dictionary.addCustomProduct}

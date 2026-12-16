@@ -82,7 +82,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose() }}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent size="wide">
         <DialogHeader>
           <DialogTitle>{legacy ? copy.reviewToday : copy.pendingReceipts}</DialogTitle>
           <DialogDescription>{legacy ? copy.reviewHelp : copy.pendingHelp}</DialogDescription>

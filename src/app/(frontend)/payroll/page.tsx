@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { PayrollClient } from '@/components/payroll/PayrollClient'
 import { todayDateInput } from '@/lib/calendar'
 import { getDictionary } from '@/lib/localization'
@@ -39,10 +40,7 @@ export default async function PayrollPage({
 
   return (
     <div className="space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.payroll}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.payrollDescription}</p>
-      </header>
+      <PageHeader title={dictionary.payroll} description={dictionary.payrollDescription} />
       <PayrollClient
         key={`${filter.mode}:${filter.value || ''}:${filter.employeeId || ''}`}
         dashboard={dashboard}

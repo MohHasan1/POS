@@ -94,7 +94,7 @@ export function CashMovementDialog({ canReconcile, dictionary, market, money, to
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !loading) onClose() }}>
-      <DialogContent showCloseButton={false} className="max-h-[92dvh] overflow-y-auto">
+      <DialogContent showCloseButton={false}>
         <DialogHeader>
           <DialogTitle>{copy.movement}</DialogTitle>
           <DialogDescription>{shift ? copy.movementShiftDescription.replace('{shift}', cashShiftLabel(shift, dictionary)) : copy.movementDescription}</DialogDescription>
@@ -158,7 +158,7 @@ export function CashMovementDialog({ canReconcile, dictionary, market, money, to
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="cancel" disabled={loading} onClick={onClose}>{dictionary.cancel}</Button>
-            <Button type="submit" variant="success" disabled={loading}>{loading ? dictionary.saving : dictionary.save}</Button>
+            <Button type="submit" variant="add" disabled={loading}>{loading ? dictionary.saving : dictionary.save}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

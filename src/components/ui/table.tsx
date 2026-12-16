@@ -3,14 +3,41 @@
 import * as React from "react"
 import { cn } from "cn"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+const ScrollTableLabel = React.createContext("Scrollable table")
+
+function TableLabels({ scroll, children }: { scroll: string; children: React.ReactNode }) {
+  return <ScrollTableLabel.Provider value={scroll}>{children}</ScrollTableLabel.Provider>
+}
+
+function Table({ className, "aria-label": label, ...props }: React.ComponentProps<"table">) {
+  const defaultLabel = React.useContext(ScrollTableLabel)
+  const containerRef = React.useRef<HTMLDivElement>(null)
+  const [overflows, setOverflows] = React.useState(false)
+
+  React.useEffect(() => {
+    const container = containerRef.current
+    const table = container?.firstElementChild
+    if (!container || !table) return
+
+    const checkOverflow = () => setOverflows(container.scrollWidth > container.clientWidth)
+    const observer = new ResizeObserver(checkOverflow)
+    observer.observe(container)
+    observer.observe(table)
+    return () => observer.disconnect()
+  }, [])
+
   return (
     <div
+      ref={containerRef}
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      role={overflows ? "region" : undefined}
+      aria-label={overflows ? label ?? defaultLabel : undefined}
+      tabIndex={overflows ? 0 : undefined}
+      className="relative w-full max-w-full overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
       <table
         data-slot="table"
+        aria-label={label}
         className={cn("w-full caption-bottom text-sm", className)}
         {...props}
       />
@@ -103,6 +130,16 @@ function TableCaption({
   )
 }
 
+function TableEmpty({ colSpan, children }: { colSpan: number; children: React.ReactNode }) {
+  return (
+    <TableRow className="hover:bg-transparent">
+      <TableCell colSpan={colSpan} className="px-4 py-8 text-center whitespace-normal text-muted-foreground">
+        {children}
+      </TableCell>
+    </TableRow>
+  )
+}
+
 export {
   Table,
   TableHeader,
@@ -112,4 +149,6 @@ export {
   TableRow,
   TableCell,
   TableCaption,
+  TableEmpty,
+  TableLabels,
 }

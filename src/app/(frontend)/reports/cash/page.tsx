@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { CashSummaryClient } from '@/components/cash/CashSummaryClient'
 import { ReportNavigation } from '@/components/reports/ReportNavigation'
 import { todayDateInput } from '@/lib/calendar'
@@ -34,10 +35,7 @@ export default async function CashSummaryPage({ searchParams }: {
   ])
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.cashSummaryTitle}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.cashSummaryDescription}</p>
-      </header>
+      <PageHeader title={dictionary.cashSummaryTitle} description={dictionary.cashSummaryDescription} />
       <ReportNavigation active="cash" dictionary={dictionary} />
       <CashSummaryClient key={JSON.stringify(filter)} dictionary={dictionary} locale={locale}
         today={today} filter={filter} market={market} closing={closing}

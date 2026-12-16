@@ -28,17 +28,17 @@ export function StockHistoryTable({ dictionary, market, rows, showProduct }: {
           <TableRow key={row.id}>
             <TableCell>{formatMarketDateTime(row.postedAt, market, market.locale)}</TableCell>
             {showProduct && <TableCell>
-              {typeof row.product === 'string' ? '—' : <Link className="font-medium hover:underline" href={`/stock/products/${row.product.id}`}>{row.product.nameEnglish}</Link>}
+              {typeof row.product === 'string' ? '—' : <Link className="font-medium underline underline-offset-4" href={`/stock/products/${row.product.id}`}>{row.product.nameEnglish}</Link>}
             </TableCell>}
             <TableCell>
               <p className="font-medium">{copy[row.kind]}</p>
-              {row.creditNote && <Link className="mr-2 text-xs text-primary hover:underline" href={`/credit-notes/${typeof row.creditNote === 'string' ? row.creditNote : row.creditNote.id}`}>
+              {row.creditNote && <Link className="mr-2 text-xs text-primary underline underline-offset-4" href={`/credit-notes/${typeof row.creditNote === 'string' ? row.creditNote : row.creditNote.id}`}>
                 {typeof row.creditNote === 'string' ? dictionary.invoiceCredit.title : row.creditNote.number}
               </Link>}
-              {row.invoice && <Link className="text-xs text-primary hover:underline" href={`/invoices/${typeof row.invoice === 'string' ? row.invoice : row.invoice.id}`}>
+              {row.invoice && <Link className="text-xs text-primary underline underline-offset-4" href={`/invoices/${typeof row.invoice === 'string' ? row.invoice : row.invoice.id}`}>
                 {typeof row.invoice === 'string' ? dictionary.invoices : row.invoice.invoiceNumber}
               </Link>}
-              {row.purchase && <Link className="text-xs text-primary hover:underline" href={`/stock/purchases/${typeof row.purchase === 'string' ? row.purchase : row.purchase.id}`}>
+              {row.purchase && <Link className="text-xs text-primary underline underline-offset-4" href={`/stock/purchases/${typeof row.purchase === 'string' ? row.purchase : row.purchase.id}`}>
                 {typeof row.purchase === 'string' ? copy.purchase : row.purchase.number}
               </Link>}
               {row.note && <p className="max-w-48 truncate text-xs text-muted-foreground" title={row.note}>{row.note}</p>}

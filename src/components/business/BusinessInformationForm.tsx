@@ -4,6 +4,8 @@ import { type ChangeEvent, type FormEvent, useEffect, useRef, useState, useTrans
 
 import { updateBusinessInformationAction } from '@/actions/business'
 import { Button } from '@/components/ui/button'
+import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
+import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
@@ -29,6 +31,7 @@ export function BusinessInformationForm({
   countryLocked?: boolean
 }) {
   const savedLogo = getBusinessLogo(settings)
+  const countryTriggerRef = useRef<HTMLButtonElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const objectUrlRef = useRef<string | null>(null)
   const [message, setMessage] = useState('')
@@ -37,6 +40,7 @@ export function BusinessInformationForm({
   const [removeLogo, setRemoveLogo] = useState(false)
   const [pending, startTransition] = useTransition()
   const [countryCode, setCountryCode] = useState<'BD' | 'SA'>(settings.countryCode || 'SA')
+  const [requestedCountry, setRequestedCountry] = useState<'BD' | 'SA' | null>(null)
 
   useEffect(
     () => () => {
@@ -96,16 +100,15 @@ export function BusinessInformationForm({
             disabled={countryLocked}
             onValueChange={(value) => {
               if (value !== 'SA' && value !== 'BD') return
-              if (
-                settings.countryCode &&
-                value !== settings.countryCode &&
-                !window.confirm('Changing country changes the currency and tax rules. Review all product prices before selling. Continue?')
-              ) return
+              if (settings.countryCode && value !== settings.countryCode) {
+                setRequestedCountry(value)
+                return
+              }
               setCountryCode(value)
             }}
           >
-            <SelectTrigger id="countryCode" className="w-full">
-              <SelectValue />
+            <SelectTrigger id="countryCode" ref={countryTriggerRef} className="w-full">
+              <SelectValue>{countryCode === 'BD' ? dictionary.bangladesh : dictionary.saudiArabia}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="SA">{dictionary.saudiArabia}</SelectItem>
@@ -233,7 +236,7 @@ export function BusinessInformationForm({
           <div className="flex items-start justify-between gap-3">
             <p className="text-xs text-muted-foreground">{dictionary.businessLogoDescription}</p>
             {logoPreview && (
-              <Button type="button" variant="outline" size="sm" onClick={removeSelectedLogo}>
+              <Button type="button" variant="destructive-subtle" size="sm" onClick={removeSelectedLogo}>
                 {dictionary.removeLogo}
               </Button>
             )}
@@ -296,17 +299,28 @@ export function BusinessInformationForm({
       </section>
       {message && (
         <p
-          className={isError ? 'text-sm text-destructive' : 'text-sm text-green-700'}
+          className={isError ? 'text-sm text-destructive' : 'text-sm text-success-text'}
           role="status"
         >
           {message}
         </p>
       )}
       <div className="flex justify-end">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" size="lg" disabled={pending}>
           {pending ? dictionary.saving : dictionary.save}
         </Button>
       </div>
+      <Dialog open={requestedCountry !== null} onOpenChange={(open) => !open && setRequestedCountry(null)}>
+        <ConfirmationDialog
+          title={dictionary.changeCountry}
+          description={dictionary.changeCountryWarning}
+          cancelLabel={dictionary.cancel}
+          confirmLabel={dictionary.changeCountry}
+          returnFocus={countryTriggerRef}
+          closeOnConfirm
+          onConfirm={() => { if (requestedCountry) setCountryCode(requestedCountry) }}
+        />
+      </Dialog>
     </form>
   )
 }

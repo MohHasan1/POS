@@ -83,7 +83,7 @@ export function UnlockForm({ dictionary, onUnlock }: {
           </div>
         )}
         {error && <p id="pos-unlock-error" className="text-sm text-destructive" role="alert">{labels.errors[error]}</p>}
-        <Button className="h-11 w-full" type="submit" disabled={pending}>
+        <Button size="lg" className="w-full" type="submit" disabled={pending}>
           {recovering ? labels.resetPassword : labels.unlock}
         </Button>
       </form>

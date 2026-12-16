@@ -91,7 +91,8 @@ export function MoneyProductFields({ dictionary, market, products, rows, totalMi
           <div className="space-y-1"><Label className="text-xs" htmlFor={`money-product-quantity-${row.productId}`}>{dictionary.quantity}</Label><Input id={`money-product-quantity-${row.productId}`} inputMode="decimal" value={row.quantity} onChange={(event) => onUpdate(row.productId, { quantity: event.target.value })} /></div>
           <div className="space-y-1"><Label className="text-xs" htmlFor={`money-product-price-${row.productId}`}>{dictionary.price}</Label><Input id={`money-product-price-${row.productId}`} inputMode="decimal" value={row.unitPrice} onChange={(event) => onUpdate(row.productId, { unitPrice: event.target.value })} /></div>
           <div className="self-center text-right"><p className="text-xs text-muted-foreground">{dictionary.total}</p><p className="text-sm font-semibold tabular-nums">{formatMoney(lineTotalMinor, market, market.locale)}</p></div>
-          <Button type="button" variant="ghost" size="icon" title={dictionary.remove} onClick={() => onRemove(row.productId)}><Trash2 /></Button>
+          <Button type="button" variant="destructive-subtle" size="icon" title={dictionary.remove} aria-label={dictionary.remove}
+            onClick={() => onRemove(row.productId)}><Trash2 aria-hidden="true" /></Button>
         </div>
       })}
       {rows.length > 0 && <div className="flex items-center justify-between rounded-lg bg-background px-3 py-2"><span className="text-sm font-medium">{dictionary.total}</span><strong className="tabular-nums">{formatMoney(totalMinor, market, market.locale)}</strong></div>}

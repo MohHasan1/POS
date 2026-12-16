@@ -1,6 +1,5 @@
 'use client'
 
-import { Plus } from 'lucide-react'
 import { type SubmitEvent, useMemo, useState, useTransition } from 'react'
 
 import { quickCreateEmployeeAction } from '@/actions/employees'
@@ -86,7 +85,7 @@ export function EmployeeSelector({
           value={value || NO_EMPLOYEE}
           onValueChange={(next) => onValueChange(next === NO_EMPLOYEE ? null : next)}
         >
-          <SelectTrigger className="min-w-0 flex-1 bg-background">
+          <SelectTrigger aria-label={dictionary.employeeInvoiceAssignment} className="min-w-0 flex-1 bg-background">
             <SelectValue>{selected?.name || dictionary.noEmployee}</SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -99,13 +98,13 @@ export function EmployeeSelector({
             ))}
           </SelectContent>
         </Select>
-        <Button type="button" variant="outline" onClick={() => setDialogOpen(true)}>
-          <Plus /> <span className="hidden sm:inline">{dictionary.addEmployee}</span>
+        <Button type="button" variant="add" aria-label={dictionary.addEmployee} onClick={() => setDialogOpen(true)}>
+          <span className="hidden sm:inline">{dictionary.addEmployee}</span>
         </Button>
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent size="md">
           <DialogHeader>
             <DialogTitle>{dictionary.quickCreateEmployee}</DialogTitle>
             <DialogDescription>{dictionary.employeeDescription}</DialogDescription>
@@ -144,7 +143,7 @@ export function EmployeeSelector({
               </Button>
               <Button
                 type="submit"
-                variant="success"
+                variant="add"
                 disabled={pending}
               >
                 {pending ? dictionary.saving : dictionary.addEmployee}

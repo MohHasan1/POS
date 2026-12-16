@@ -117,7 +117,7 @@ export function EmployeeForm({
         </Button>
         <Button
           type="submit"
-          variant="success"
+          variant={employee ? "success" : "add"}
           disabled={pending}
         >
           {pending ? dictionary.saving : employee ? dictionary.save : dictionary.addEmployee}

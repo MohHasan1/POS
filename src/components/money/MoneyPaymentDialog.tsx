@@ -74,7 +74,7 @@ export function MoneyPaymentDialog({
 
   return (
     <Dialog open={Boolean(view)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent size="xl">
         <DialogHeader>
           <DialogTitle>{full ? dictionary.payFullAmount : dictionary.addPayment}</DialogTitle>
           {view && <DialogDescription>{view.account.personSnapshot.name} · {dictionary.amountRemaining}: {formatMoney(view.remainingMinor, market)}</DialogDescription>}
@@ -88,7 +88,12 @@ export function MoneyPaymentDialog({
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="payment-note">{dictionary.note}</Label><Textarea id="payment-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></div>
           {view?.account.direction === 'owedToUs' && <label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={createVoucher} onCheckedChange={(checked) => setCreateVoucher(checked === true)} /><span className="text-sm">{dictionary.createIssuedVoucher}</span></label>}
           {error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive sm:col-span-2" role="alert">{error}</p>}
-          <DialogFooter className="sm:col-span-2"><Button type="button" variant="cancel" onClick={onClose}>{dictionary.cancel}</Button><Button type="submit" variant="success" disabled={pending}>{pending ? dictionary.saving : dictionary.recordPayment}</Button></DialogFooter>
+          <DialogFooter className="sm:col-span-2">
+            <Button type="button" variant="cancel" onClick={onClose}>{dictionary.cancel}</Button>
+            <Button type="submit" variant="add" size="xl" aria-busy={pending} disabled={pending}>
+              {pending ? dictionary.saving : dictionary.recordPayment}
+            </Button>
+          </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>

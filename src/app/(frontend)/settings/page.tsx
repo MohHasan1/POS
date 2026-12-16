@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { ApplicationPreferences } from '@/components/settings/ApplicationPreferences'
 import { InvoicingPreferences } from '@/components/settings/InvoicingPreferences'
 import { OfflineTranslationSettings } from '@/components/settings/OfflineTranslationSettings'
@@ -24,10 +25,7 @@ export default async function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.settings}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.settingsDescription}</p>
-      </header>
+      <PageHeader title={dictionary.settings} description={dictionary.settingsDescription} />
       <SettingsSection title={dictionary.posAccess.adminAccess} defaultOpen>
         <PosAccessSettings dictionary={dictionary} initialAccess={access} />
       </SettingsSection>

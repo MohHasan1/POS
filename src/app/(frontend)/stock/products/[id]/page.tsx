@@ -8,7 +8,7 @@ import { StockPagination } from '@/components/stock/StockNavigation'
 import { StockSettingsForm } from '@/components/stock/StockSettingsForm'
 import { StockUnitEquivalents } from '@/components/stock/StockUnitEquivalents'
 import { Badge } from '@/components/ui/badge'
-import { buttonVariants } from '@/components/ui/button'
+import { AddButtonLink, buttonVariants } from '@/components/ui/button'
 import { getDictionary } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
 import { calculatedBuyingEstimate } from '@/lib/product-pricing'
@@ -69,7 +69,7 @@ export default async function StockProductPage({ params, searchParams }: {
           {product.trackStock && product.active && (
             <>
               <StockCountDialog dictionary={dictionary} market={profile} product={product} />
-              <Link href={stockRestockHref(product.id)} className={buttonVariants({ variant: 'success', size: 'sm' })}>{copy.restock}</Link>
+              <AddButtonLink href={stockRestockHref(product.id)} size="xl">{copy.restock}</AddButtonLink>
             </>
           )}
         </div>

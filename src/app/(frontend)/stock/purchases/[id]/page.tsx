@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { PrintButton } from '@/components/invoices/PrintButton'
-import { buttonVariants } from '@/components/ui/button'
+import { AddButtonLink, buttonVariants } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatMarketDate } from '@/lib/calendar'
 import { getDictionary } from '@/lib/localization'
@@ -28,7 +28,7 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
   return (
     <div className="report-print mx-auto max-w-5xl space-y-4">
       <div className="no-print flex flex-wrap justify-end gap-2">
-        <Link href="/stock/restock" className={buttonVariants({ variant: 'outline' })}>{copy.restock}</Link>
+        <AddButtonLink href="/stock/restock">{copy.restock}</AddButtonLink>
         <Link href="/stock" className={buttonVariants({ variant: 'outline' })}>{copy.title}</Link>
         <Link href="/stock/purchases" className={buttonVariants({ variant: 'outline' })}>{copy.purchases}</Link>
         {invoiceId && <Link href={`/invoices/${encodeURIComponent(invoiceId)}`} className={buttonVariants({ variant: 'outline' })}>{copy.linkedSale}</Link>}

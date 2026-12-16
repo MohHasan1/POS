@@ -50,11 +50,11 @@ export function CashShiftNavigation({ view, filter, dictionary, formatDate }: {
     <div className="flex flex-wrap items-center justify-between gap-2">
       <nav className="flex flex-wrap gap-1" aria-label={copy.shiftViews}>
         {shifts.map(({ key, label }) => key === 'evening' && !view.handoverAt ? (
-          <Button key={key} variant="ghost" disabled>{label}</Button>
+          <Button key={key} variant="outline" disabled>{label}</Button>
         ) : (
           <Link key={key} href={cashSummaryHref(filter, { shift: key })} prefetch={false}
             aria-current={view.shift === key ? 'page' : undefined}
-            className={buttonVariants({ variant: view.shift === key ? 'default' : 'ghost' })}>
+            className={buttonVariants({ variant: view.shift === key ? 'default' : 'outline' })}>
             {label}
           </Link>
         ))}
@@ -69,7 +69,7 @@ export function CashShiftNavigation({ view, filter, dictionary, formatDate }: {
             setError('')
           }
         }}>
-          <DialogTrigger render={<Button variant="outline" />}>{copy.startEvening}</DialogTrigger>
+          <DialogTrigger render={<Button variant="outline" size="lg" />}>{copy.startEvening}</DialogTrigger>
           <DialogContent showCloseButton={!pending}>
             <DialogHeader>
               <DialogTitle>{copy.startEvening}</DialogTitle>

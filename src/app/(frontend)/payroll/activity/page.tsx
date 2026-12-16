@@ -2,6 +2,7 @@ import { ArrowLeft } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { PayrollActivityTable } from '@/components/payroll/PayrollActivityTable'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -84,15 +85,15 @@ export default async function PayrollActivityPage({
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{dictionary.payrollActivity}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{dictionary.payrollActivityDescription}</p>
-        </div>
-        <Link className={buttonVariants({ variant: 'ghost' })} href="/payroll">
-          <ArrowLeft /> {dictionary.backToPayroll}
-        </Link>
-      </header>
+      <PageHeader
+        title={dictionary.payrollActivity}
+        description={dictionary.payrollActivityDescription}
+        actions={
+          <Link className={buttonVariants({ variant: 'ghost' })} href="/payroll">
+            <ArrowLeft /> {dictionary.backToPayroll}
+          </Link>
+        }
+      />
 
       <section className="rounded-lg border bg-background p-3">
         <form action="/payroll/activity" className="flex flex-col gap-3 lg:flex-row lg:items-end">

@@ -34,7 +34,7 @@ export function StockPaymentsTable({ dictionary, locale, market, payments }: {
           <TableRow key={payment.id}>
             <TableCell>{formatMarketDate(payment.paidOn, market, displayLocale)}</TableCell>
             <TableCell>
-              <Link href={`/stock/purchases/${payment.purchaseId}`} className="font-medium hover:underline">
+              <Link href={`/stock/purchases/${payment.purchaseId}`} className="font-medium underline underline-offset-4">
                 {payment.purchaseNumber}
               </Link>
             </TableCell>

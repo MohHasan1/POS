@@ -13,7 +13,9 @@ import { PrintButton } from '@/components/invoices/PrintButton'
 import { SimplifiedInvoiceTemplate } from '@/components/invoices/SimplifiedInvoiceTemplate'
 import { StandardInvoiceTemplate } from '@/components/invoices/StandardInvoiceTemplate'
 import { SalesInvoiceTemplate } from '@/components/invoices/SalesInvoiceTemplate'
+import { DocumentPreview } from '@/components/layout/DocumentPreview'
 import { Badge } from '@/components/ui/badge'
+import { InvoicePaymentBadge } from '@/components/invoices/InvoicePaymentBadge'
 import { buttonVariants } from '@/components/ui/button'
 import { invoicePaymentMethodLabel, invoicePaymentMethods } from '@/lib/invoice-payment-methods'
 import { creditEligible } from '@/lib/invoice-credit'
@@ -92,12 +94,6 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
     ) : [],
     credit?.replaces,
   )
-  const paymentStatusLabel = fullCredit ? dictionary.invoiceCredit.corrected : paymentStatus === 'partial'
-    ? dictionary.paymentStatusPartial
-    : paymentStatus === 'unpaid'
-      ? dictionary.paymentStatusUnpaid
-      : dictionary.paymentStatusPaid
-
   return (
     <div className="space-y-4">
       <div className="no-print flex flex-wrap justify-between gap-2">
@@ -136,7 +132,11 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
         </section>
       )}
       <section className="no-print rounded-lg bg-muted/50 px-4 py-3">
-        <div className="flex items-center justify-between gap-3"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{dictionary.paymentStatus}</p><Badge variant={paymentStatus === 'unpaid' ? 'destructive' : 'secondary'} className={paymentStatus === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : paymentStatus === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}>{paymentStatusLabel}</Badge></div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{dictionary.paymentStatus}</p>
+          <InvoicePaymentBadge dictionary={dictionary} status={paymentStatus}
+            creditLabel={fullCredit ? dictionary.invoiceCredit.corrected : undefined} />
+        </div>
         {moneyAccount ? (
           <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
             <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
@@ -192,7 +192,7 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
       {invoice.totalMinor > 0 && !hasCredits && (
         <InvoiceCashCalculator key={invoice.id} totalMinor={invoice.totalMinor} market={invoiceMarket} dictionary={dictionary} locale={locale} />
       )}
-      {customerInvoice}
+      <DocumentPreview label={invoice.invoiceNumber}>{customerInvoice}</DocumentPreview>
     </div>
   )
 }

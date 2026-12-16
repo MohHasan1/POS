@@ -107,7 +107,7 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
         <h2 id="stock-tracking-settings" className="font-semibold">{copy.trackingSettings}</h2>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <Label className="flex items-start gap-2">
-            <Checkbox checked={track} disabled={product.trackStock === true || Boolean(product.stockRevision)}
+            <Checkbox aria-label={copy.track} checked={track} disabled={product.trackStock === true || Boolean(product.stockRevision)}
               onCheckedChange={(checked) => { setSaved(false); setTrack(checked === true) }} />
             <span>{copy.track}
               <span className="block text-xs text-muted-foreground">
@@ -133,7 +133,7 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
       )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {saved && <p role="status" className="text-sm text-foreground">{dictionary.saved}</p>}
-      <Button type="submit" variant="success" disabled={pending}>{pending ? dictionary.saving : dictionary.save}</Button>
+      <Button type="submit" variant="success" size="lg" disabled={pending}>{pending ? dictionary.saving : dictionary.save}</Button>
     </form>
   )
 }

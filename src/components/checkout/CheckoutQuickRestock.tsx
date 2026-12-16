@@ -68,10 +68,10 @@ export function CheckoutQuickRestock({ disabled, ...details }: QuickRestockDetai
       setOpen(next)
     }}>
       {saved && <span role="status" className="text-xs text-muted-foreground">{copy.quickRestockSaved}</span>}
-      <DialogTrigger disabled={disabled} render={<Button type="button" size="sm" variant="outline" />}>
+      <DialogTrigger disabled={disabled} render={<Button type="button" size="sm" variant="add" />}>
         {copy.quickRestock}
       </DialogTrigger>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl" showCloseButton={!saving}>
+      <DialogContent size="wide" showCloseButton={!saving}>
         <DialogHeader>
           <DialogTitle>{copy.quickRestock}</DialogTitle>
           <DialogDescription>{copy.quickRestockDescription}</DialogDescription>

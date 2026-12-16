@@ -1,6 +1,5 @@
 'use client'
 
-import { Plus } from 'lucide-react'
 import { type SubmitEvent, useMemo, useState, useTransition } from 'react'
 
 import { createMoneyPersonAction } from '@/actions/money'
@@ -77,14 +76,14 @@ export function MoneyPersonSelector({
       <div className="flex gap-2">
         <MoneyPersonCombobox dictionary={dictionary} id={`${idPrefix}-person`} people={availablePeople} value={value}
           onChange={(person) => person ? onValueChange(person) : onClear?.()} />
-        <Button type="button" variant="outline" onClick={() => setDialogOpen(true)}>
-          <Plus /> <span className="hidden sm:inline">{dictionary.create}</span>
+        <Button type="button" variant="add" aria-label={dictionary.createPerson} onClick={() => setDialogOpen(true)}>
+          <span className="hidden sm:inline">{dictionary.create}</span>
         </Button>
-        {optional && value && onClear && <Button type="button" variant="ghost" onClick={onClear}>{dictionary.remove}</Button>}
+        {optional && value && onClear && <Button type="button" variant="destructive-subtle" onClick={onClear}>{dictionary.remove}</Button>}
       </div>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent size="md">
           <DialogHeader>
             <DialogTitle>{dictionary.createPerson}</DialogTitle>
             <DialogDescription>{dictionary.personFormDescription}</DialogDescription>
@@ -93,7 +92,10 @@ export function MoneyPersonSelector({
             <div className="space-y-1.5"><Label htmlFor={`${idPrefix}-new-person-name`}>{dictionary.person} <span className="text-destructive">*</span></Label><Input id={`${idPrefix}-new-person-name`} name="name" required maxLength={160} /></div>
             <div className="space-y-1.5"><Label htmlFor={`${idPrefix}-new-person-phone`}>{dictionary.phoneOptional}</Label><Input id={`${idPrefix}-new-person-phone`} name="phone" maxLength={40} /></div>
             {error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive" role="alert">{error}</p>}
-            <DialogFooter><Button type="button" variant="cancel" disabled={pending} onClick={() => setDialogOpen(false)}>{dictionary.cancel}</Button><Button type="submit" variant="success" disabled={pending}>{pending ? dictionary.saving : dictionary.create}</Button></DialogFooter>
+            <DialogFooter>
+              <Button type="button" variant="cancel" disabled={pending} onClick={() => setDialogOpen(false)}>{dictionary.cancel}</Button>
+              <Button type="submit" variant="add" disabled={pending}>{pending ? dictionary.saving : dictionary.create}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

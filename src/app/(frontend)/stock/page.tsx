@@ -1,13 +1,13 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { PackagePlus } from 'lucide-react'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { StockCountDialog } from '@/components/stock/StockCountDialog'
 import { StockFilter } from '@/components/stock/StockFilter'
 import { StockNavigation, StockPagination } from '@/components/stock/StockNavigation'
 import { StockUnitEquivalents } from '@/components/stock/StockUnitEquivalents'
 import { Badge } from '@/components/ui/badge'
-import { buttonVariants } from '@/components/ui/button'
+import { AddButtonLink, buttonVariants } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { getDictionary } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
@@ -42,10 +42,13 @@ export default async function StockPage({ searchParams }: {
   const pieces = new Intl.NumberFormat(numberLocale)
   return (
     <div className="space-y-4">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-2xl font-semibold tracking-tight">{copy.title}</h1><p className="text-sm text-muted-foreground">{copy.description}</p></div>
-        <Link href="/stock/restock" className={buttonVariants({ variant: 'success' })}><PackagePlus />{copy.restock}</Link>
-      </header>
+      <PageHeader
+        title={copy.title}
+        description={copy.description}
+        actions={
+          <AddButtonLink href="/stock/restock" size="xl">{copy.restock}</AddButtonLink>
+        }
+      />
       <StockNavigation dictionary={dictionary} active="stock" />
       <StockFilter key={filter.search + ':' + filter.level} path="/stock" dictionary={dictionary} search={filter.search} level={filter.level} />
       {rows.length ? (
@@ -60,7 +63,7 @@ export default async function StockPage({ searchParams }: {
             return (
               <TableRow key={product.id}>
                 <TableCell>
-                  <Link className="font-medium hover:underline" href={`/stock/products/${product.id}`}>{product.nameEnglish}</Link>
+                  <Link className="font-medium underline underline-offset-4" href={`/stock/products/${product.id}`}>{product.nameEnglish}</Link>
                   {!product.active && <p className="text-xs text-muted-foreground">{dictionary.inactive}</p>}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{product.sku || '—'}</TableCell>

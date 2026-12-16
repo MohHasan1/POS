@@ -43,10 +43,10 @@ function SummaryField({
 }) {
   return (
     <div className={highlight ? 'bg-neutral-50 px-4 py-3' : 'px-4 py-3'}>
-      <BilingualLabel arabic={arabic} english={english} />
-      <div className="voucher-value mt-1.5 text-sm leading-relaxed" dir="auto">
+      <dt><BilingualLabel arabic={arabic} english={english} /></dt>
+      <dd className="voucher-value mt-1.5 text-sm leading-relaxed" dir="auto">
         {children}
-      </div>
+      </dd>
     </div>
   )
 }

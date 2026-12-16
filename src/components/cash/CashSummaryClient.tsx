@@ -109,7 +109,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={refreshing} onClick={() => refresh(() => router.refresh())}>{copy.refresh}</Button>
-            <Button variant={cash.startedAt ? 'success' : 'outline'} onClick={() => setDialog('movement')}>{copy.movement}</Button>
+            <Button size="xl" variant="add" onClick={() => setDialog('movement')}>{copy.movement}</Button>
           </div>
         </div>
         <p className="flex flex-wrap items-baseline gap-x-2 text-sm">

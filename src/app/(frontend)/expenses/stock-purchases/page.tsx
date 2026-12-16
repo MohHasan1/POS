@@ -1,11 +1,11 @@
 import type { Metadata } from 'next'
 import Link from 'next/link'
-import { PackagePlus } from 'lucide-react'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { ExpensesNavigation } from '@/components/expenses/ExpensesNavigation'
 import { StockPagination } from '@/components/stock/StockNavigation'
 import { StockPaymentsTable } from '@/components/stock/StockPaymentsTable'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { AddButtonLink, Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -40,16 +40,16 @@ export default async function StockPurchaseExpensesPage({ searchParams }: { sear
   const page = Math.min(filter.page, totalPages)
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{dictionary.stock.expensePurchases}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{dictionary.stock.expensePurchasesHint}</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/stock/purchases" className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.purchases}</Link>
-          <Link href="/stock/restock" className={buttonVariants({ variant: 'success' })}><PackagePlus />{dictionary.stock.restock}</Link>
-        </div>
-      </header>
+      <PageHeader
+        title={dictionary.stock.expensePurchases}
+        description={dictionary.stock.expensePurchasesHint}
+        actions={
+          <>
+            <Link href="/stock/purchases" className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.purchases}</Link>
+            <AddButtonLink href="/stock/restock" size="xl">{dictionary.stock.restock}</AddButtonLink>
+          </>
+        }
+      />
       <ExpensesNavigation active="stock" dictionary={dictionary} />
       <form action={path} key={date + ':' + filter.search} className="flex flex-wrap items-end gap-2">
         <Label className="grid gap-1.5">{dictionary.paymentDate}
@@ -58,7 +58,7 @@ export default async function StockPurchaseExpensesPage({ searchParams }: { sear
         <Input name="q" type="search" aria-label={dictionary.stock.searchPayments}
           placeholder={dictionary.stock.searchPayments} defaultValue={filter.search} maxLength={120} className="max-w-sm" />
         <Button type="submit">{dictionary.cashSummary.apply}</Button>
-        {(date !== today || search) && <Link href={path} className={buttonVariants({ variant: 'ghost' })}>{dictionary.resetFilters}</Link>}
+        {(date !== today || search) && <Link href={path} className={buttonVariants({ variant: 'outline' })}>{dictionary.resetFilters}</Link>}
       </form>
       <Card className="w-fit">
         <CardContent className="px-4 py-3">

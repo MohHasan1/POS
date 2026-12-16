@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { ReportsClient } from '@/components/reports/ReportsClient'
 import { ReportNavigation } from '@/components/reports/ReportNavigation'
 import { getDictionary } from '@/lib/localization'
@@ -47,10 +48,7 @@ export default async function ReportsPage({
 
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.reports}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.reportsDescription}</p>
-      </header>
+      <PageHeader title={dictionary.reports} description={dictionary.reportsDescription} />
       <ReportNavigation active="business" dictionary={dictionary} />
       <ReportsClient
         key={`${period}:${filter.employeeId || 'all'}:${filter.startDate || ''}:${filter.endDate || ''}`}

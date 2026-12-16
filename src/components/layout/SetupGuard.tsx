@@ -23,7 +23,7 @@ export function SetupGuard({
     <section className="mx-auto max-w-xl space-y-4 rounded-lg border bg-background p-6 text-center">
       <h1 className="text-2xl font-semibold">{dictionary.completeSetup}</h1>
       <p className="text-muted-foreground">{dictionary.completeSetupDescription}</p>
-      <Link href="/business" className={buttonVariants()}>
+      <Link href="/business" className={buttonVariants({ size: 'lg' })}>
         {dictionary.businessInformation}
       </Link>
     </section>

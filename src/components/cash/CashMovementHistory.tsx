@@ -35,7 +35,7 @@ export function CashMovementHistory({ cash, filter, dictionary, moneyLocale, dat
       <h2 className="font-semibold">{copy.history}</h2>
       {activity.history.length ? (
         <Card>
-          <Table>
+          <Table aria-label={dictionary.cashSummary.history}>
             <TableHeader>
               <TableRow>
                 <TableHead>{dictionary.date}</TableHead>

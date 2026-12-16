@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import { PrintButton } from '@/components/invoices/PrintButton'
+import { DocumentPreview } from '@/components/layout/DocumentPreview'
 import { ProfessionalReportDocument } from '@/components/reports/ProfessionalReportDocument'
 import { buttonVariants } from '@/components/ui/button'
 import type { BusinessReportFilter, BusinessReportPeriod } from '@/lib/business-report-types'
@@ -91,15 +92,17 @@ export default async function ReportPrintPage({
         </Link>
         <PrintButton documentTitle={documentTitle} label={dictionary.exportPDF} />
       </div>
-      <ProfessionalReportDocument
-        dictionary={dictionary}
-        employeeName={employeeName}
-        locale={locale}
-        periodLabel={periodLabels[period]}
-        rangeLabel={rangeLabel}
-        report={report}
-        salesPayments={salesPayments}
-      />
+      <DocumentPreview label={dictionary.reports} wide>
+        <ProfessionalReportDocument
+          dictionary={dictionary}
+          employeeName={employeeName}
+          locale={locale}
+          periodLabel={periodLabels[period]}
+          rangeLabel={rangeLabel}
+          report={report}
+          salesPayments={salesPayments}
+        />
+      </DocumentPreview>
     </div>
   )
 }

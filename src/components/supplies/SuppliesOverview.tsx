@@ -34,7 +34,7 @@ export function SuppliesOverview({ overview, dictionary, locale, market, current
         {metrics.map(({ label, value, highlight }) => (
           <Card key={label} className="px-3 py-2">
             <dt className="text-sm text-muted-foreground">{label}</dt>
-            <dd className={`mt-0.5 text-xl font-semibold tabular-nums${highlight ? ' text-amber-700 dark:text-amber-300' : ''}`}>
+            <dd className={`mt-0.5 text-xl font-semibold tabular-nums${highlight ? ' text-warning-text' : ''}`}>
               {supplyNumber(value, locale)}
             </dd>
           </Card>
@@ -66,7 +66,7 @@ export function SuppliesOverview({ overview, dictionary, locale, market, current
                 {overview.topSupplies.map(({ id, name, finished }) => (
                   <li key={id}>
                     <div className="flex items-baseline justify-between gap-3 text-sm">
-                      <Link href={`/supplies/${id}`} className="min-w-0 font-medium underline-offset-4 wrap-anywhere hover:underline">
+                      <Link href={`/supplies/${id}`} className="min-w-0 font-medium underline-offset-4 wrap-anywhere underline">
                         {name}
                       </Link>
                       <span className="shrink-0 font-medium tabular-nums">{supplyNumber(finished, locale)}</span>

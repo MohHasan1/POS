@@ -86,7 +86,8 @@ export function SupplyPurchaseDialog({
   }
 
   return (
-    <SupplyDialog dictionary={dictionary} title={labels.addPurchase} submitLabel={dictionary.save} action={save} onClose={onClose} onSaved={onSaved}>
+    <SupplyDialog dictionary={dictionary} title={labels.addPurchase} submitLabel={dictionary.save}
+      submitVariant="add" action={save} onClose={onClose} onSaved={onSaved}>
       <div className="space-y-1.5">
         {supplies.length === 1 ? (
           <p className="text-sm font-medium"><span className="text-muted-foreground">{labels.name}</span> · {supplies[0].name}</p>

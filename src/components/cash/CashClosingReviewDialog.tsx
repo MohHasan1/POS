@@ -69,7 +69,7 @@ export function CashClosingReviewDialog({ closing, balances, dictionary, market,
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !loading) onClose() }}>
-      <DialogContent showCloseButton={false} className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent showCloseButton={false} size="xl">
         <DialogHeader>
           <DialogTitle>{copy.reviewClosing}</DialogTitle>
           <DialogDescription>{copy.closingReviewHelp}</DialogDescription>

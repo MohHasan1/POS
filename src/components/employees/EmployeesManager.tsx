@@ -1,6 +1,6 @@
 'use client'
 
-import { Pencil, Plus, Search, Star, WalletCards } from 'lucide-react'
+import { Pencil, Search, Star, WalletCards } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 
@@ -20,6 +20,7 @@ import {
 import { Input } from '@/components/ui/input'
 import {
   Table,
+  TableEmpty,
   TableBody,
   TableCell,
   TableHead,
@@ -94,8 +95,8 @@ export function EmployeesManager({
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <Button onClick={() => openForm(null)}>
-          <Plus /> {dictionary.addEmployee}
+        <Button variant="add" size="lg" onClick={() => openForm(null)}>
+          {dictionary.addEmployee}
         </Button>
       </div>
       {error && <p className="border-b p-3 text-sm text-destructive" role="alert">{error}</p>}
@@ -166,16 +167,12 @@ export function EmployeesManager({
             )
           })}
           {filtered.length === 0 && (
-            <TableRow>
-              <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
-                {dictionary.noEmployees}
-              </TableCell>
-            </TableRow>
+            <TableEmpty colSpan={7}>{dictionary.noEmployees}</TableEmpty>
           )}
         </TableBody>
       </Table>
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+        <DialogContent size="xl">
           <DialogHeader>
             <DialogTitle>{editing ? dictionary.editEmployee : dictionary.addEmployee}</DialogTitle>
             <DialogDescription>{dictionary.employeeDescription}</DialogDescription>
@@ -192,7 +189,7 @@ export function EmployeesManager({
         open={Boolean(compensationEditing)}
         onOpenChange={(open) => !open && closeCompensation()}
       >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent size="wide">
           <DialogHeader>
             <DialogTitle>{dictionary.setupCompensation}</DialogTitle>
             <DialogDescription>

@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, Check, Plus } from 'lucide-react'
+import { ArrowLeft, Check } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
 
@@ -113,14 +113,12 @@ export function SupplyDetailClient({ active, availablePurchases, costs, dictiona
               {labels.edit}
             </Button>
             {!supply.archived && (
-              <Button type="button" variant="outline" onClick={() => openEditor({ kind: 'purchase', requestId: crypto.randomUUID() })}>
-                <Plus aria-hidden="true" />
+              <Button type="button" variant="add" size="lg" onClick={() => openEditor({ kind: 'purchase', requestId: crypto.randomUUID() })}>
                 {labels.addPurchase}
               </Button>
             )}
             {!supply.archived && !purchaseHistory && (
-              <Button type="button" variant="success" onClick={() => openEditor({ kind: 'start', requestId: crypto.randomUUID() })}>
-                <Plus aria-hidden="true" />
+              <Button type="button" variant="add" size="lg" onClick={() => openEditor({ kind: 'start', requestId: crypto.randomUUID() })}>
                 {labels.start}
               </Button>
             )}
@@ -141,7 +139,7 @@ export function SupplyDetailClient({ active, availablePurchases, costs, dictiona
           {labels.stockTab}
         </Link>
       </nav>
-      {purchaseSaved && <p role="status" className="text-sm font-medium text-emerald-700 dark:text-emerald-300">{labels.purchaseSaved}</p>}
+      {purchaseSaved && <p role="status" className="text-sm font-medium text-success-text">{labels.purchaseSaved}</p>}
       <div className="space-y-3">
         {!purchaseHistory && <h2 className="font-semibold">{labels.overview}</h2>}
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">

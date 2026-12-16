@@ -24,7 +24,7 @@ export function SupplyStockChart({ counts, dictionary, locale }: {
             {counts.map(({ id, name, unopened, inUse }) => (
               <li key={id}>
                 <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-sm">
-                  <Link href={`/supplies/${id}?tab=stock`} className="font-medium wrap-anywhere hover:underline">{name}</Link>
+                  <Link href={`/supplies/${id}?tab=stock`} className="font-medium wrap-anywhere underline underline-offset-4">{name}</Link>
                   <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground tabular-nums">
                     <span className="inline-flex items-center gap-1.5">
                       <span className="size-2 rounded-full bg-chart-2" aria-hidden="true" />

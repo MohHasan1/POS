@@ -46,7 +46,7 @@ export function InvoicingPreferences({
       </label>
       {message && (
         <p
-          className={isError ? 'text-sm text-destructive' : 'text-sm text-green-700'}
+          className={isError ? 'text-sm text-destructive' : 'text-sm text-success-text'}
           role="status"
         >
           {message}

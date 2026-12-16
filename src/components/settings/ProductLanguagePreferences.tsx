@@ -73,7 +73,7 @@ export function ProductLanguagePreferences({
         {dictionary.autoTranslateProducts}
       </label>
       {message && (
-        <p className={isError ? 'text-sm text-destructive' : 'text-sm text-green-700'} role="status">
+        <p className={isError ? 'text-sm text-destructive' : 'text-sm text-success-text'} role="status">
           {message}
         </p>
       )}

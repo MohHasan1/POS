@@ -85,7 +85,7 @@ export function InvoiceCreditDialog({ invoice, credit, dictionary, locale, onClo
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !pending) onClose() }}>
-      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent size="xl">
         <DialogHeader>
           <DialogTitle>{copy.returnOrCorrect} · {invoice.invoiceNumber}</DialogTitle>
           <DialogDescription>{copy.help}</DialogDescription>

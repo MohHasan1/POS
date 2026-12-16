@@ -42,7 +42,7 @@ export function IssueReceiptVoucherButton({
 
   return (
     <>
-      <Button onClick={() => setOpen(true)}>{dictionary.markAsIssued}</Button>
+      <Button size="lg" variant="success" onClick={() => setOpen(true)}>{dictionary.markAsIssued}</Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>

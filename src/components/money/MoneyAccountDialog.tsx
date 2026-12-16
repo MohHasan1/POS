@@ -1,6 +1,5 @@
 'use client'
 
-import { UserPlus } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
 
@@ -176,7 +175,7 @@ export function MoneyAccountDialog({
 
   return (
     <Dialog open={view !== undefined} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent size="wide">
         <DialogHeader>
           <DialogTitle>{existing ? dictionary.editMoneyRecord : direction === 'owedToUs' ? dictionary.addOwedToUs : dictionary.addWeOwe}</DialogTitle>
           <DialogDescription>{dictionary.moneyRecordDescription}</DialogDescription>
@@ -195,14 +194,15 @@ export function MoneyAccountDialog({
               <MoneyPersonCombobox dictionary={dictionary} id="money-person" placeholder={dictionary.searchPersonBalances}
                 people={people.filter(({ active, id }) => active || id === selectedPersonId)} value={selectedPersonId}
                 onChange={(person) => setPersonId(person?.id ?? '')} />
-              <Button type="button" variant="outline" size="icon" title={dictionary.createPerson} onClick={() => setQuickPerson((value) => !value)}><UserPlus /></Button>
+              <Button type="button" variant="add" size="icon" title={dictionary.createPerson} aria-label={dictionary.createPerson}
+                aria-expanded={quickPerson} onClick={() => setQuickPerson((value) => !value)} />
             </div>
           </div>
           {quickPerson && (
             <div className="grid gap-3 rounded-lg bg-muted/50 p-3 sm:col-span-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
               <div className="space-y-1.5"><Label htmlFor="quick-person-name">{dictionary.person} *</Label><Input id="quick-person-name" value={newPersonName} maxLength={160} onChange={(event) => setNewPersonName(event.target.value)} /></div>
               <div className="space-y-1.5"><Label htmlFor="quick-person-phone">{dictionary.phoneOptional}</Label><Input id="quick-person-phone" value={newPersonPhone} maxLength={40} onChange={(event) => setNewPersonPhone(event.target.value)} /></div>
-              <Button type="button" variant="success" disabled={pending || !newPersonName.trim()} onClick={quickCreatePerson}>{dictionary.create}</Button>
+              <Button type="button" variant="add" disabled={pending || !newPersonName.trim()} onClick={quickCreatePerson}>{dictionary.create}</Button>
             </div>
           )}
           {direction === 'owedToUs' && kind === 'unpaidInvoice' && !existing && (
@@ -243,7 +243,7 @@ export function MoneyAccountDialog({
           {error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive sm:col-span-2" role="alert">{error}</p>}
           <DialogFooter className="sm:col-span-2">
             <Button type="button" variant="cancel" onClick={onClose}>{dictionary.cancel}</Button>
-            <Button type="submit" variant="success" disabled={pending || !selectedPersonId || (kind === 'unpaidInvoice' && !existing && !selectedInvoice)}>
+            <Button type="submit" variant={existing ? 'success' : 'add'} disabled={pending || !selectedPersonId || (kind === 'unpaidInvoice' && !existing && !selectedInvoice)}>
               {pending ? dictionary.saving : voidedAccount ? dictionary.restoreInvoiceBalance : dictionary.save}
             </Button>
           </DialogFooter>

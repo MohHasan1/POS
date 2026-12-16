@@ -1,6 +1,6 @@
 'use client'
 
-import { ContactRound, Mail, MapPin, Pencil, Plus, Search } from 'lucide-react'
+import { ContactRound, Mail, MapPin, Pencil, Search } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useMemo, useState, useTransition } from 'react'
@@ -127,8 +127,7 @@ export function PeoplePageClient({
           <h1 className="text-2xl font-semibold tracking-tight">{dictionary.people}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{dictionary.peopleDescription}</p>
         </div>
-        <Button type="button" variant="success" onClick={() => openForm(null)}>
-          <Plus aria-hidden="true" />
+        <Button type="button" variant="add" size="lg" onClick={() => openForm(null)}>
           {dictionary.createPerson}
         </Button>
       </header>
@@ -172,8 +171,8 @@ export function PeoplePageClient({
         </p>
       )}
 
-      <div className="overflow-x-auto rounded-lg border bg-card">
-        <Table>
+      <div className="rounded-lg border bg-card">
+        <Table aria-label={dictionary.people}>
           <TableHeader>
             <TableRow>
               <TableHead>{dictionary.person}</TableHead>
@@ -261,7 +260,7 @@ export function PeoplePageClient({
         open={formPerson !== undefined}
         onOpenChange={(open) => !open && setFormPerson(undefined)}
       >
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+        <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>
               {formPerson ? dictionary.editPerson : dictionary.createPerson}
@@ -333,7 +332,7 @@ export function PeoplePageClient({
               <Button type="button" variant="cancel" onClick={() => setFormPerson(undefined)}>
                 {dictionary.cancel}
               </Button>
-              <Button type="submit" variant="success" disabled={pending}>
+              <Button type="submit" variant={formPerson ? 'success' : 'add'} disabled={pending}>
                 {pending ? dictionary.saving : dictionary.save}
               </Button>
             </DialogFooter>

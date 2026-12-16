@@ -92,7 +92,7 @@ export function PosAccessSettings({ dictionary, initialAccess }: {
         <form className="max-w-sm space-y-3" onSubmit={savePassword}>
           <PasswordFields dictionary={dictionary} id="pos-settings" current={access.configured} />
           <div className="flex flex-wrap gap-2">
-            <Button type="submit" variant="success" disabled={pending}>
+            <Button type="submit" variant="success" size="lg" disabled={pending}>
               {access.configured ? labels.changePassword : labels.setPassword}
             </Button>
             {changing && (

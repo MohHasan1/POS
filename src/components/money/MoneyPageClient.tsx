@@ -1,11 +1,12 @@
 'use client'
 
-import { Plus, RotateCcw, Users } from 'lucide-react'
+import { RotateCcw, Users } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useMemo, useState, useTransition } from 'react'
 
 import { voidMoneyAccountAction, voidMoneyPaymentAction } from '@/actions/money'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { MoneyAccountDialog } from '@/components/money/MoneyAccountDialog'
 import { MoneyPaymentAmountDialog } from '@/components/money/MoneyPaymentAmountDialog'
 import { MoneyPaymentDialog } from '@/components/money/MoneyPaymentDialog'
@@ -15,7 +16,8 @@ import { MoneyRecordsTable } from '@/components/money/MoneyRecordsTable'
 import { MoneyTabs } from '@/components/money/MoneyTabs'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
+import { Dialog } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -126,13 +128,13 @@ export function MoneyPageClient({
 
   return <div className="space-y-5">
     <MoneyTabs dictionary={dictionary} />
-    <header>
-      <h1 className="text-2xl font-semibold tracking-tight">{direction === 'owedToUs' ? dictionary.owedToUs : dictionary.weOwe}</h1>
-      <p className="mt-1 text-sm text-muted-foreground">{direction === 'owedToUs' ? dictionary.owedToUsDescription : dictionary.weOweDescription}</p>
-    </header>
+    <PageHeader title={direction === 'owedToUs' ? dictionary.owedToUs : dictionary.weOwe}
+      description={direction === 'owedToUs' ? dictionary.owedToUsDescription : dictionary.weOweDescription} />
     <section className="flex flex-wrap gap-2">
-      <Button variant="success" onClick={() => setAccountDialog(null)}><Plus />{direction === 'owedToUs' ? dictionary.addOwedToUs : dictionary.addWeOwe}</Button>
-      <Button variant="outline" nativeButton={false} render={<Link href="/people" />}>
+      <Button variant="add" size="lg" onClick={() => setAccountDialog(null)}>
+        {direction === 'owedToUs' ? dictionary.addOwedToUs : dictionary.addWeOwe}
+      </Button>
+      <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/people" />}>
         <Users aria-hidden="true" />
         {dictionary.managePeople}
       </Button>
@@ -251,6 +253,23 @@ export function MoneyPageClient({
     {paymentEdit && <MoneyPaymentAmountDialog key={paymentEdit.payment.id} {...paymentEdit}
       dictionary={dictionary} market={dashboard.market} money={money} onClose={() => setPaymentEdit(null)}
       onSaved={() => { setPaymentEdit(null); router.refresh() }} />}
-    <Dialog open={Boolean(voidTarget)} onOpenChange={(open) => !open && setVoidTarget(null)}><DialogContent><DialogHeader><DialogTitle>{voidTarget?.kind === 'payment' ? dictionary.voidPayment : dictionary.voidMoneyRecord}</DialogTitle><DialogDescription>{voidTarget?.kind === 'payment' ? dictionary.voidPaymentWarning : dictionary.voidMoneyRecordWarning}</DialogDescription></DialogHeader><div className="space-y-1.5"><Label htmlFor="void-money-reason">{dictionary.reason} *</Label><Textarea id="void-money-reason" required maxLength={500} value={voidReason} onChange={(event) => setVoidReason(event.target.value)} /></div>{error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive" role="alert">{error}</p>}<DialogFooter><Button variant="cancel" onClick={() => setVoidTarget(null)}>{dictionary.cancel}</Button><Button variant="destructive" disabled={pending || !voidReason.trim()} onClick={submitVoid}>{dictionary.void}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={Boolean(voidTarget)} onOpenChange={(open) => !open && setVoidTarget(null)}>
+      <ConfirmationDialog
+        title={voidTarget?.kind === 'payment' ? dictionary.voidPayment : dictionary.voidMoneyRecord}
+        description={voidTarget?.kind === 'payment' ? dictionary.voidPaymentWarning : dictionary.voidMoneyRecordWarning}
+        cancelLabel={dictionary.cancel}
+        confirmLabel={dictionary.void}
+        confirmDisabled={pending || !voidReason.trim()}
+        destructive
+        onConfirm={submitVoid}
+      >
+        <div className="space-y-1.5">
+          <Label htmlFor="void-money-reason">{dictionary.reason} *</Label>
+          <Textarea id="void-money-reason" required maxLength={500} value={voidReason}
+            onChange={(event) => setVoidReason(event.target.value)} />
+        </div>
+        {error && <p className="rounded-lg bg-destructive-muted p-3 text-sm text-destructive" role="alert">{error}</p>}
+      </ConfirmationDialog>
+    </Dialog>
   </div>
 }

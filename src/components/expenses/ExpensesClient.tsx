@@ -1,6 +1,6 @@
 'use client'
 
-import { CalendarClock, Pencil, Plus, Tags, XCircle } from 'lucide-react'
+import { Pencil, Tags, XCircle } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useMemo, useState, useTransition } from 'react'
@@ -19,6 +19,7 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
 import {
   Dialog,
   DialogContent,
@@ -193,7 +194,7 @@ function ExpenseRecordDialog({
 
   return (
     <Dialog open={Boolean(mode)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent size="wide">
         <DialogHeader>
           <DialogTitle>
             {mode?.kind === 'edit'
@@ -403,7 +404,7 @@ function ExpenseRecordDialog({
             <Button type="button" variant="cancel" onClick={onClose}>
               {dictionary.cancel}
             </Button>
-            <Button type="submit" variant="success" disabled={pending}>
+            <Button type="submit" variant={mode?.kind === 'create' ? 'add' : 'success'} disabled={pending}>
               {pending ? dictionary.saving : dictionary.save}
             </Button>
           </DialogFooter>
@@ -497,7 +498,7 @@ function TemplateDialog({
 
   return (
     <Dialog open={template !== undefined} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent size="xl">
         <DialogHeader>
           <DialogTitle>
             {template ? dictionary.editRecurringBill : dictionary.addRecurringBill}
@@ -679,7 +680,7 @@ function TemplateDialog({
             <Button type="button" variant="cancel" onClick={onClose}>
               {dictionary.cancel}
             </Button>
-            <Button type="submit" variant="success" disabled={pending}>
+            <Button type="submit" variant={template ? 'success' : 'add'} disabled={pending}>
               {pending ? dictionary.saving : dictionary.save}
             </Button>
           </DialogFooter>
@@ -781,12 +782,10 @@ export function ExpensesClient({
   return (
     <>
       <section className="flex flex-wrap gap-2">
-        <Button variant="success" onClick={() => setRecordMode({ kind: 'create' })}>
-          <Plus />
+        <Button variant="add" size="lg" onClick={() => setRecordMode({ kind: 'create' })}>
           {dictionary.addExpense}
         </Button>
-        <Button variant="secondary" onClick={() => setTemplateDialog(null)}>
-          <CalendarClock />
+        <Button variant="add" size="lg" onClick={() => setTemplateDialog(null)}>
           {dictionary.addRecurringBill}
         </Button>
         <Button
@@ -880,8 +879,8 @@ export function ExpensesClient({
           <CardTitle>{dictionary.recurringBills}</CardTitle>
           <Badge variant="secondary">{templates.filter(({ active }) => active).length}</Badge>
         </CardHeader>
-        <CardContent className="overflow-x-auto p-0">
-          <Table>
+        <CardContent className="p-0">
+          <Table aria-label={dictionary.recurringBills}>
             <TableHeader>
               <TableRow>
                 <TableHead>{dictionary.expenseName}</TableHead>
@@ -977,7 +976,7 @@ export function ExpensesClient({
                 setPage(1)
               }}
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger aria-label={dictionary.type} className="w-full">
                 <SelectValue>
                   {filterType === 'fixed'
                     ? dictionary.fixedExpenses
@@ -1002,7 +1001,7 @@ export function ExpensesClient({
                 setPage(1)
               }}
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger aria-label={dictionary.paymentStatus} className="w-full">
                 <SelectValue>
                   {filterPayment === 'paid'
                     ? dictionary.paid
@@ -1024,7 +1023,7 @@ export function ExpensesClient({
                 setPage(1)
               }}
             >
-              <SelectTrigger className="w-full">
+              <SelectTrigger aria-label={dictionary.status} className="w-full">
                 <SelectValue>
                   {filterStatus === 'confirmed'
                     ? dictionary.confirmed
@@ -1043,8 +1042,8 @@ export function ExpensesClient({
               </SelectContent>
             </Select>
           </div>
-          <div className="overflow-x-auto">
-            <Table>
+          <div className="min-w-0">
+            <Table aria-label={dictionary.expenseHistory}>
               <TableHeader>
                 <TableRow>
                   <TableHead>{dictionary.billDate}</TableHead>
@@ -1188,7 +1187,7 @@ export function ExpensesClient({
       />
 
       <Dialog open={categoryDialog} onOpenChange={setCategoryDialog}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent size="lg">
           <DialogHeader>
             <DialogTitle>{dictionary.manageCategories}</DialogTitle>
             <DialogDescription>{dictionary.categoriesDescription}</DialogDescription>
@@ -1210,7 +1209,7 @@ export function ExpensesClient({
               value={categoryName}
               onChange={(event) => setCategoryName(event.target.value)}
             />
-            <Button type="submit" variant="success" disabled={pending}>
+            <Button type="submit" variant="add" disabled={pending}>
               {dictionary.create}
             </Button>
           </form>
@@ -1220,7 +1219,7 @@ export function ExpensesClient({
             </p>
           )}
           <div className="max-h-72 overflow-y-auto">
-            <Table>
+            <Table aria-label={dictionary.manageCategories}>
               <TableBody>
                 {categories.map((category) => (
                   <TableRow key={category.id}>
@@ -1259,43 +1258,36 @@ export function ExpensesClient({
         open={Boolean(skipOccurrence)}
         onOpenChange={(open) => !open && setSkipOccurrence(null)}
       >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{dictionary.skipBill}</DialogTitle>
-            <DialogDescription>{dictionary.skipBillWarning}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="cancel" onClick={() => setSkipOccurrence(null)}>
-              {dictionary.cancel}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={pending}
-              onClick={() =>
-                skipOccurrence &&
-                act(
-                  () =>
-                    skipExpenseOccurrenceAction({
-                      dueDate: skipOccurrence.dueDate,
-                      idempotencyKey: crypto.randomUUID(),
-                      templateId: skipOccurrence.templateId,
-                    }),
-                  () => setSkipOccurrence(null),
-                )
-              }
-            >
-              {dictionary.skip}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
+        <ConfirmationDialog
+          title={dictionary.skipBill}
+          description={dictionary.skipBillWarning}
+          cancelLabel={dictionary.cancel}
+          confirmLabel={dictionary.skip}
+          confirmDisabled={pending}
+          destructive
+          onConfirm={() => {
+            if (!skipOccurrence) return
+            act(() => skipExpenseOccurrenceAction({
+              dueDate: skipOccurrence.dueDate,
+              idempotencyKey: crypto.randomUUID(),
+              templateId: skipOccurrence.templateId,
+            }), () => setSkipOccurrence(null))
+          }}
+        />
       </Dialog>
 
       <Dialog open={Boolean(voiding)} onOpenChange={(open) => !open && setVoiding(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{dictionary.voidExpense}</DialogTitle>
-            <DialogDescription>{dictionary.voidExpenseWarning}</DialogDescription>
-          </DialogHeader>
+        <ConfirmationDialog
+          title={dictionary.voidExpense}
+          description={dictionary.voidExpenseWarning}
+          cancelLabel={dictionary.cancel}
+          confirmLabel={dictionary.void}
+          confirmDisabled={pending || !voidReason.trim()}
+          destructive
+          onConfirm={() => {
+            if (voiding) act(() => voidExpenseAction(voiding.id, voidReason), () => setVoiding(null))
+          }}
+        >
           <div className="space-y-1.5">
             <Label htmlFor="void-reason">{dictionary.reason} *</Label>
             <Textarea
@@ -1306,25 +1298,7 @@ export function ExpensesClient({
               onChange={(event) => setVoidReason(event.target.value)}
             />
           </div>
-          <DialogFooter>
-            <Button variant="cancel" onClick={() => setVoiding(null)}>
-              {dictionary.cancel}
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={pending || !voidReason.trim()}
-              onClick={() =>
-                voiding &&
-                act(
-                  () => voidExpenseAction(voiding.id, voidReason),
-                  () => setVoiding(null),
-                )
-              }
-            >
-              {dictionary.void}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
+        </ConfirmationDialog>
       </Dialog>
     </>
   )

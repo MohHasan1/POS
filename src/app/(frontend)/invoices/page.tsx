@@ -3,10 +3,12 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 
 import { Button, buttonVariants } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
+import { InvoicePaymentBadge } from '@/components/invoices/InvoicePaymentBadge'
+import { PageHeader } from '@/components/layout/PageHeader'
 import { Input } from '@/components/ui/input'
 import {
   Table,
+  TableEmpty,
   TableBody,
   TableCell,
   TableHead,
@@ -44,18 +46,14 @@ export default async function InvoicesPage({
 
   return (
     <div className="space-y-5">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{dictionary.invoices}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{dictionary.invoiceHistoryDescription}</p>
-        </div>
-        {showNet && <Link href="/credit-notes" className={buttonVariants({ variant: 'outline' })}>{dictionary.invoiceCredit.titlePlural}</Link>}
-      </header>
+      <PageHeader title={dictionary.invoices} description={dictionary.invoiceHistoryDescription}
+        actions={showNet && <Link href="/credit-notes" className={buttonVariants({ variant: 'outline' })}>{dictionary.invoiceCredit.titlePlural}</Link>} />
       <section className="rounded-lg border bg-background">
         <form className="flex gap-2 border-b p-3" role="search">
           <div className="relative w-full max-w-sm">
             <Search className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground" aria-hidden="true" />
-            <Input className="pl-8" defaultValue={q} name="q" placeholder={`${dictionary.invoiceNumber} / ${dictionary.paperReference}`} />
+            <Input className="pl-8" defaultValue={q} name="q" aria-label={dictionary.search}
+              placeholder={`${dictionary.invoiceNumber} / ${dictionary.paperReference}`} />
           </div>
           <Button variant="outline" type="submit">{dictionary.search}</Button>
         </form>
@@ -78,7 +76,6 @@ export default async function InvoicesPage({
               const market = getDocumentMarket(invoice)
               const dateLocale = marketLocale(market, locale)
               const payment = paymentSummaries.get(invoice.id)!
-              const paymentLabel = payment.status === 'partial' ? dictionary.paymentStatusPartial : payment.status === 'unpaid' ? dictionary.paymentStatusUnpaid : dictionary.paymentStatusPaid
               return <TableRow key={invoice.id}>
                 <TableCell>
                   <p className="font-medium">{invoice.invoiceNumber}</p>
@@ -102,7 +99,16 @@ export default async function InvoicesPage({
                 <TableCell className="whitespace-normal">
                   {invoicePaymentMethodLabel(dictionary, payment.methods, payment.bankPaymentPending)}
                 </TableCell>
-                <TableCell><Badge variant={payment.status === 'unpaid' ? 'destructive' : 'secondary'} className={payment.status === 'partial' ? 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100' : payment.status === 'paid' ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-100' : undefined}>{payment.fullyCredited ? dictionary.invoiceCredit.corrected : paymentLabel}</Badge>{Boolean(payment.creditedMinor) && !payment.fullyCredited && <p className="mt-1 text-xs text-muted-foreground">{dictionary.invoiceCredit.partiallyCredited}</p>}{payment.remainingMinor > 0 && <p className="mt-1 text-xs tabular-nums text-muted-foreground">{formatMoney(payment.remainingMinor, market, dateLocale)}</p>}</TableCell>
+                <TableCell>
+                  <InvoicePaymentBadge dictionary={dictionary} status={payment.status}
+                    creditLabel={payment.fullyCredited ? dictionary.invoiceCredit.corrected : undefined} />
+                  {Boolean(payment.creditedMinor) && !payment.fullyCredited && (
+                    <p className="mt-1 text-xs text-muted-foreground">{dictionary.invoiceCredit.partiallyCredited}</p>
+                  )}
+                  {payment.remainingMinor > 0 && (
+                    <p className="mt-1 text-xs tabular-nums text-muted-foreground">{formatMoney(payment.remainingMinor, market, dateLocale)}</p>
+                  )}
+                </TableCell>
                 <TableCell className="text-right">
                   <Link href={{ pathname: `/invoices/${encodeURIComponent(invoice.id)}`, query: q ? { q } : undefined }}
                     className={cn(buttonVariants({ size: 'sm', variant: 'outline' }))}>{dictionary.open}</Link>
@@ -110,7 +116,7 @@ export default async function InvoicesPage({
               </TableRow>
             })}
             {invoices.length === 0 && (
-              <TableRow><TableCell colSpan={showNet ? 9 : 8} className="h-24 text-center text-muted-foreground">{dictionary.noInvoices}</TableCell></TableRow>
+              <TableEmpty colSpan={showNet ? 9 : 8}>{dictionary.noInvoices}</TableEmpty>
             )}
           </TableBody>
         </Table>

@@ -5,6 +5,8 @@ import { PosAccessBoundary } from '@/components/access/PosAccessBoundary'
 import { AppShell } from '@/components/layout/AppShell'
 import { PwaRegistration } from '@/components/layout/PwaRegistration'
 import { ThemeProvider } from '@/components/layout/ThemeProvider'
+import { DialogLabels } from '@/components/ui/dialog'
+import { TableLabels } from '@/components/ui/table'
 import { getDictionary } from '@/lib/localization'
 import { readPosAccess } from '@/lib/require-pos-access'
 import { getShopSettings, lockScreenIdentity, marketContextFromSettings } from '@/services/settings'
@@ -36,23 +38,27 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           disableTransitionOnChange
           storageKey="counter-pos-theme"
         >
-          {market && settings ? (
-            <PosAccessBoundary
-              dictionary={dictionary}
-              identity={lockScreenIdentity(settings, locale, dictionary.defaultShopName)}
-              initialAccess={access}
-              locale={locale}
-            >
-              <AppShell
-                dictionary={dictionary}
-                locale={locale}
-                marketConfigured={market.configured}
-                marketProfile={market.profile}
-              >
-                {children}
-              </AppShell>
-            </PosAccessBoundary>
-          ) : children}
+          <DialogLabels close={dictionary.close}>
+            <TableLabels scroll={dictionary.scrollableTable}>
+              {market && settings ? (
+                <PosAccessBoundary
+                  dictionary={dictionary}
+                  identity={lockScreenIdentity(settings, locale, dictionary.defaultShopName)}
+                  initialAccess={access}
+                  locale={locale}
+                >
+                  <AppShell
+                    dictionary={dictionary}
+                    locale={locale}
+                    marketConfigured={market.configured}
+                    marketProfile={market.profile}
+                  >
+                    {children}
+                  </AppShell>
+                </PosAccessBoundary>
+              ) : children}
+            </TableLabels>
+          </DialogLabels>
           <PwaRegistration />
         </ThemeProvider>
       </body>

@@ -136,7 +136,7 @@ export function SaleSettlementPanel({
           />
       )}
       {value.enabled && (
-        <div className="grid gap-3 border-t border-amber-200/70 pt-3 sm:grid-cols-2 dark:border-amber-900/60">
+        <div className="grid gap-3 border-t pt-3 sm:grid-cols-2">
           {totals.vatMinor > 0 && (
             <InvoiceVatCollectionField checked={!value.excludeInvoiceVat} dictionary={dictionary}
               onChange={(includeVat) => onChange({ ...value, excludeInvoiceVat: !includeVat })} />

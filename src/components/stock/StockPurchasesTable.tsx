@@ -36,7 +36,7 @@ export function StockPurchasesTable({ records, balances, dictionary, locale }: {
         const balance = byPurchase.get(record.id)
         return (
           <TableRow key={record.id}>
-            <TableCell><Link className="font-medium hover:underline" href={`/stock/purchases/${record.id}`}>{record.number}</Link></TableCell>
+            <TableCell><Link className="font-medium underline underline-offset-4" href={`/stock/purchases/${record.id}`}>{record.number}</Link></TableCell>
             <TableCell>{formatMarketDate(record.postedAt, market, displayLocale)}</TableCell>
             <TableCell>{record.supplierName || '—'}</TableCell><TableCell>{record.reference || '—'}</TableCell>
             <TableCell className="text-right font-semibold tabular-nums">{money(record.totalMinor)}</TableCell>

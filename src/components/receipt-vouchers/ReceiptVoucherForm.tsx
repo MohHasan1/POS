@@ -41,6 +41,12 @@ export function ReceiptVoucherForm({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
     voucher?.paymentMethod || 'cash',
   )
+  const paymentOptions = [
+    { value: 'cash', label: dictionary.paymentCash },
+    { value: 'bank_transfer', label: dictionary.paymentBankTransfer },
+    { value: 'cheque', label: dictionary.paymentCheque },
+    { value: 'other', label: dictionary.paymentOther },
+  ] as const
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
   const previewAmountMinor = decimalToMinor(amount, market)
@@ -164,16 +170,16 @@ export function ReceiptVoucherForm({
           <Label htmlFor="payment-method">{dictionary.paymentMethod}</Label>
           <Select
             value={paymentMethod}
+            items={paymentOptions}
             onValueChange={(value) => setPaymentMethod(value as PaymentMethod)}
           >
             <SelectTrigger id="payment-method" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="cash">{dictionary.paymentCash}</SelectItem>
-              <SelectItem value="bank_transfer">{dictionary.paymentBankTransfer}</SelectItem>
-              <SelectItem value="cheque">{dictionary.paymentCheque}</SelectItem>
-              <SelectItem value="other">{dictionary.paymentOther}</SelectItem>
+              {paymentOptions.map(({ value, label }) => (
+                <SelectItem key={value} value={value}>{label}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -309,7 +315,7 @@ export function ReceiptVoucherForm({
         </p>
       )}
       <div className="flex justify-end">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" size="lg" variant={voucher ? 'success' : 'add'} disabled={pending}>
           {pending
             ? voucher
               ? dictionary.updatingDraft

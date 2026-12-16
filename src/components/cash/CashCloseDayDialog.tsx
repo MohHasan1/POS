@@ -87,7 +87,7 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !loading) onClose() }}>
-      <DialogContent showCloseButton={false} className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent showCloseButton={false} size="xl">
         <DialogHeader>
           <DialogTitle>{editOriginal ? copy.editOriginalClosing : closing ? copy.editClosing : copy.closeDay}</DialogTitle>
           <DialogDescription>{pastDayLabel ? copy.closePastDayHelp.replace('{date}', pastDayLabel) : copy.closeDayHelp}</DialogDescription>
@@ -113,7 +113,7 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
           {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="cancel" disabled={loading} onClick={onClose}>{dictionary.cancel}</Button>
-            <Button type="submit" variant="success" disabled={loading}>{loading ? dictionary.saving : copy.saveClosing}</Button>
+            <Button type="submit" variant="success" size="xl" disabled={loading}>{loading ? dictionary.saving : copy.saveClosing}</Button>
           </DialogFooter>
         </form>
       </DialogContent>

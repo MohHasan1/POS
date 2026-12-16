@@ -1,6 +1,6 @@
 'use client'
 
-import { Banknote, Pencil, Percent, WalletCards } from 'lucide-react'
+import { Pencil, Percent, WalletCards } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useMemo, useState, useTransition } from 'react'
@@ -233,15 +233,15 @@ export function PayrollClient({
           <Button type="submit" variant="secondary">
             {dictionary.applyFilter}
           </Button>
-          <Button type="button" variant="ghost" onClick={resetFilters}>
+          <Button type="button" variant="outline" onClick={resetFilters}>
             {dictionary.resetFilters}
           </Button>
           <div className="flex flex-wrap gap-2 lg:ml-auto">
-            <Button type="button" variant="success" onClick={() => openMonthlySalary()}>
+            <Button type="button" variant="success" size="lg" onClick={() => openMonthlySalary()}>
               <WalletCards /> {dictionary.confirmMonthlySalary}
             </Button>
-            <Button type="button" variant="secondary" onClick={() => openPayout()}>
-              <Banknote /> {dictionary.recordPayout}
+            <Button type="button" variant="add" size="lg" onClick={() => openPayout()}>
+              {dictionary.recordPayout}
             </Button>
           </div>
         </form>
@@ -254,9 +254,9 @@ export function PayrollClient({
             <p
               className={`mt-2 text-xl font-semibold tabular-nums ${
                 key === 'balance' && value < 0
-                  ? 'text-amber-600 dark:text-amber-400'
+                  ? 'text-warning-text'
                   : key === 'businessResult' && value < 0
-                    ? 'text-red-600 dark:text-red-400'
+                    ? 'text-destructive'
                     : ''
               }`}
             >
@@ -279,8 +279,8 @@ export function PayrollClient({
               {dictionary.payrollBusinessResultHelp}
             </p>
           </div>
-          <div className="overflow-x-auto">
-            <Table>
+          <div className="min-w-0">
+            <Table aria-label={dictionary.employeeBalances}>
               <TableHeader>
                 <TableRow>
                   <TableHead>{dictionary.employee}</TableHead>
@@ -313,12 +313,12 @@ export function PayrollClient({
                       {money(summary.paidMinor)}
                     </TableCell>
                     <TableCell
-                      className={`text-right font-medium tabular-nums ${summary.businessResultMinor < 0 ? 'text-red-600 dark:text-red-400' : ''}`}
+                      className={`text-right font-medium tabular-nums ${summary.businessResultMinor < 0 ? 'text-destructive' : ''}`}
                     >
                       {money(summary.businessResultMinor)}
                     </TableCell>
                     <TableCell
-                      className={`text-right font-medium tabular-nums ${summary.currentBalanceMinor < 0 ? 'text-amber-600 dark:text-amber-400' : ''}`}
+                      className={`text-right font-medium tabular-nums ${summary.currentBalanceMinor < 0 ? 'text-warning-text' : ''}`}
                     >
                       {money(summary.currentBalanceMinor)}
                     </TableCell>
@@ -352,10 +352,10 @@ export function PayrollClient({
                         <Button
                           size="sm"
                           type="button"
-                          variant="secondary"
+                          variant="add"
                           onClick={() => openPayout(summary.employeeId)}
                         >
-                          <Banknote /> {dictionary.payEmployee}
+                          {dictionary.payEmployee}
                         </Button>
                       )}
                     </TableCell>
@@ -376,7 +376,7 @@ export function PayrollClient({
                     {money(dashboard.metrics.paidMinor)}
                   </TableCell>
                   <TableCell
-                    className={`text-right font-semibold tabular-nums ${dashboard.metrics.businessResultMinor < 0 ? 'text-red-600 dark:text-red-400' : ''}`}
+                    className={`text-right font-semibold tabular-nums ${dashboard.metrics.businessResultMinor < 0 ? 'text-destructive' : ''}`}
                   >
                     {money(dashboard.metrics.businessResultMinor)}
                   </TableCell>
@@ -417,13 +417,13 @@ export function PayrollClient({
       <section className="overflow-hidden rounded-lg border bg-background">
         <div className="flex items-center justify-between gap-3 border-b px-4 py-3">
           <h2 className="font-medium">{dictionary.recentPayrollActivity}</h2>
-          <Link className="text-sm font-medium text-primary hover:underline" href={allActivityHref}>
+          <Link className="text-sm font-medium text-primary underline underline-offset-4" href={allActivityHref}>
             {dictionary.viewAllPayrollActivity}
           </Link>
         </div>
         {dashboard.activities.length ? (
-          <div className="overflow-x-auto">
-            <Table>
+          <div className="min-w-0">
+            <Table aria-label={dictionary.recentPayrollActivity}>
               <TableHeader>
                 <TableRow>
                   <TableHead>{dictionary.date}</TableHead>
@@ -641,7 +641,7 @@ export function PayrollDialog({
 
   return (
     <Dialog open={Boolean(kind)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent size="lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>

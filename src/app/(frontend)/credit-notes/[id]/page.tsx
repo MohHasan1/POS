@@ -6,6 +6,7 @@ import QRCode from 'qrcode'
 import { CreditNoteDocument } from '@/components/invoices/CreditNoteDocument'
 import { PrintButton } from '@/components/invoices/PrintButton'
 import { RecordRefundDialog } from '@/components/invoices/RecordRefundDialog'
+import { DocumentPreview } from '@/components/layout/DocumentPreview'
 import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatMarketDateTime } from '@/lib/calendar'
@@ -53,7 +54,9 @@ export default async function CreditNotePage({ params }: { params: Promise<{ id:
           </CardContent>
         </Card>
       )}
-      <CreditNoteDocument note={note} original={original} qrDataURL={qrDataURL} />
+      <DocumentPreview label={note.number}>
+        <CreditNoteDocument note={note} original={original} qrDataURL={qrDataURL} />
+      </DocumentPreview>
     </div>
   )
 }

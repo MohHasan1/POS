@@ -28,7 +28,7 @@ export function MoneyPaymentHistory({ payments, dictionary, date, money, onEditA
             <span className="text-muted-foreground">{dictionary[`payment_${payment.paymentMethod}`]}</span>
             <Badge variant={confirmed ? 'secondary' : 'outline'}>{confirmed ? dictionary.confirmed : dictionary.voided}</Badge>
             {receiptId && (
-              <Link href={`/receipt-vouchers/${receiptId}`} className="inline-flex items-center gap-1 text-primary hover:underline">
+              <Link href={`/receipt-vouchers/${receiptId}`} className="inline-flex items-center gap-1 text-primary underline underline-offset-4">
                 <Receipt className="size-3" />{dictionary.receiptVouchers}
               </Link>
             )}

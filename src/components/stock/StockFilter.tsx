@@ -32,7 +32,7 @@ export function StockFilter({ dictionary, path, search, level, person }: {
       )}
       <Button type="submit">{dictionary.cashSummary.apply}</Button>
       {(search || (level && level !== 'allStock') || person) &&
-        <Link href={path} className={buttonVariants({ variant: 'ghost' })}>{dictionary.resetFilters}</Link>}
+        <Link href={path} className={buttonVariants({ variant: 'outline' })}>{dictionary.resetFilters}</Link>}
     </form>
   )
 }

@@ -92,7 +92,7 @@ export function ProductSellingDetails({ product, units, recent, dictionary, mark
                     <TableRow key={id}>
                       <TableCell>{formatMarketDate(issuedAt, market, locale)}</TableCell>
                       <TableCell>
-                        <Link href={creditNoteId ? `/credit-notes/${creditNoteId}` : `/invoices/${encodeURIComponent(invoiceId)}`} className="font-medium underline-offset-4 hover:underline">
+                        <Link href={creditNoteId ? `/credit-notes/${creditNoteId}` : `/invoices/${encodeURIComponent(invoiceId)}`} className="font-medium underline-offset-4 underline">
                           {invoiceNumber}
                         </Link>
                       </TableCell>

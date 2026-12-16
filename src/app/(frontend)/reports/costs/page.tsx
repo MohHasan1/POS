@@ -1,5 +1,6 @@
 import type { Metadata } from 'next'
 
+import { PageHeader } from '@/components/layout/PageHeader'
 import { MissingCostsClient } from '@/components/reports/MissingCostsClient'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
@@ -19,10 +20,7 @@ export default async function MissingCostsPage() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-5">
-      <header>
-        <h1 className="text-2xl font-semibold tracking-tight">{dictionary.missingCosts}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{dictionary.missingCostsDescription}</p>
-      </header>
+      <PageHeader title={dictionary.missingCosts} description={dictionary.missingCostsDescription} />
       <MissingCostsClient dictionary={dictionary} lines={lines} locale={locale} market={market} />
     </div>
   )

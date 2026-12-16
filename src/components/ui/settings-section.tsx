@@ -18,7 +18,7 @@ export function SettingsSection({ children, defaultOpen, onOpenChange, open, tit
       <h2>
         <Collapsible.Trigger
           render={<Button type="button" variant="ghost" />}
-          className="group/section h-auto w-full justify-between rounded-lg px-4 py-3 font-semibold sm:px-5"
+          className="group/section h-auto w-full justify-between rounded-lg px-4 text-left whitespace-normal py-3 font-semibold sm:px-5"
         >
           {title}
           <ChevronDown className="transition-transform group-data-panel-open/section:rotate-180" aria-hidden="true" />

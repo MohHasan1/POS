@@ -12,22 +12,14 @@ export function NumberInput({ incrementLabel, decrementLabel, ...props }: Number
 }) {
   return (
     <NumberField.Root {...props}>
-      <NumberField.Group className="relative">
-        <NumberField.Input render={<Input className="pr-9" />} />
-        <div className="absolute inset-y-0 right-0.5 flex w-7 flex-col justify-center">
-          <NumberField.Increment
-            aria-label={incrementLabel}
-            render={<Button variant="ghost" size="icon-xs" className="h-3.5 w-full rounded-sm" />}
-          >
-            <ChevronUp aria-hidden="true" />
-          </NumberField.Increment>
-          <NumberField.Decrement
-            aria-label={decrementLabel}
-            render={<Button variant="ghost" size="icon-xs" className="h-3.5 w-full rounded-sm" />}
-          >
-            <ChevronDown aria-hidden="true" />
-          </NumberField.Decrement>
-        </div>
+      <NumberField.Group className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1.5">
+        <NumberField.Decrement aria-label={decrementLabel} render={<Button variant="outline" size="icon" />}>
+          <ChevronDown aria-hidden="true" />
+        </NumberField.Decrement>
+        <NumberField.Input render={<Input />} />
+        <NumberField.Increment aria-label={incrementLabel} render={<Button variant="outline" size="icon" />}>
+          <ChevronUp aria-hidden="true" />
+        </NumberField.Increment>
       </NumberField.Group>
     </NumberField.Root>
   )
