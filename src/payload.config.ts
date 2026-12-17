@@ -24,6 +24,7 @@ import { MoneyPeople } from './collections/MoneyPeople'
 import { PosSecurity, PosSessions } from './collections/PosAccess'
 import { Products } from './collections/Products'
 import { ReceiptVouchers } from './collections/ReceiptVouchers'
+import { SavingsEntries, SavingsGoals } from './collections/SavingsGoals'
 import { StockMovements, StockPurchases } from './collections/Stock'
 import { StockUnitDefinitions } from './collections/StockUnitDefinitions'
 import { Supplies, SupplyPurchases, SupplyUsages } from './collections/Supplies'
@@ -78,6 +79,8 @@ export default buildConfig({
     MoneyPeople,
     MoneyAccounts,
     MoneyPayments,
+    SavingsGoals,
+    SavingsEntries,
     StockPurchases,
     StockMovements,
     StockUnitDefinitions,

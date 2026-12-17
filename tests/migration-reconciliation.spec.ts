@@ -30,6 +30,8 @@ import { up as addCashClosingReview } from '@/migrations/20261202_184951_cash_cl
 import { up as addCashMovementShift } from '@/migrations/20261203_093204_cash_movement_shift'
 import { up as addSharedStockUnits } from '@/migrations/20261210_114740_shared_stock_units'
 import { up as addCheckoutPurchase } from '@/migrations/20261211_134121_checkout_purchase'
+import { up as addSavingsGoals } from '@/migrations/20261216_191550_savings_goals'
+import { up as addSavingsGoalAmounts } from '@/migrations/20261216_220956_savings_goal_amounts'
 import { up as addEmployeePayroll } from '@/lib/payroll-migration'
 import { up as addBusinessReports } from '@/lib/business-reports-migration'
 import { up as addMoneyOwed } from '@/lib/money-migration'
@@ -75,6 +77,10 @@ describe('SQLite migration reconciliation', () => {
     await addSharedStockUnits(args)
     await addCheckoutPurchase(args)
     await addCheckoutPurchase(args)
+    await addSavingsGoals(args)
+    await addSavingsGoals(args)
+    await addSavingsGoalAmounts(args)
+    await addSavingsGoalAmounts(args)
     assert((await db.run(sql`PRAGMA table_info('stock_purchases');`)).rows.some(({ name }) => name === 'checkout_invoice_id'))
     assert((await db.run(sql`PRAGMA table_info('stock_purchases_items');`)).rows.some(({ name }) => name === 'line_total_minor'))
 

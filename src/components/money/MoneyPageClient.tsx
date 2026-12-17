@@ -3,17 +3,16 @@
 import { RotateCcw, Users } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useMemo, useState, useTransition } from 'react'
+import { useMemo, useState, useTransition, type ReactNode } from 'react'
 
 import { voidMoneyAccountAction, voidMoneyPaymentAction } from '@/actions/money'
-import { PageHeader } from '@/components/layout/PageHeader'
 import { MoneyAccountDialog } from '@/components/money/MoneyAccountDialog'
 import { MoneyPaymentAmountDialog } from '@/components/money/MoneyPaymentAmountDialog'
 import { MoneyPaymentDialog } from '@/components/money/MoneyPaymentDialog'
 import { MoneyPagination } from '@/components/money/MoneyPagination'
 import { MoneyPersonBalances } from '@/components/money/MoneyPersonBalances'
 import { MoneyRecordsTable } from '@/components/money/MoneyRecordsTable'
-import { MoneyTabs } from '@/components/money/MoneyTabs'
+import { MoneyPageHeading } from '@/components/money/MoneyPageHeading'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
@@ -42,6 +41,7 @@ export function MoneyPageClient({
   invoices,
   initialInvoiceId,
   initialSearch,
+  beforeFilters,
   locale,
   products,
   today,
@@ -52,6 +52,7 @@ export function MoneyPageClient({
   invoices: MoneyInvoiceOption[]
   initialInvoiceId?: string
   initialSearch?: string
+  beforeFilters?: ReactNode
   locale: Locale
   products: Product[]
   today: string
@@ -127,18 +128,18 @@ export function MoneyPageClient({
   }
 
   return <div className="space-y-5">
-    <MoneyTabs dictionary={dictionary} />
-    <PageHeader title={direction === 'owedToUs' ? dictionary.owedToUs : dictionary.weOwe}
-      description={direction === 'owedToUs' ? dictionary.owedToUsDescription : dictionary.weOweDescription} />
-    <section className="flex flex-wrap gap-2">
-      <Button variant="add" size="lg" onClick={() => setAccountDialog(null)}>
-        {direction === 'owedToUs' ? dictionary.addOwedToUs : dictionary.addWeOwe}
-      </Button>
-      <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/people" />}>
-        <Users aria-hidden="true" />
-        {dictionary.managePeople}
-      </Button>
-    </section>
+    <MoneyPageHeading dictionary={dictionary} title={direction === 'owedToUs' ? dictionary.owedToUs : dictionary.weOwe}
+      description={direction === 'owedToUs' ? dictionary.owedToUsDescription : dictionary.weOweDescription}
+      actions={<>
+        <Button variant="add" size="lg" onClick={() => setAccountDialog(null)}>
+          {direction === 'owedToUs' ? dictionary.addOwedToUs : dictionary.addWeOwe}
+        </Button>
+        <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/people" />}>
+          <Users aria-hidden="true" />
+          {dictionary.managePeople}
+        </Button>
+      </>} />
+    {beforeFilters}
     <section aria-label={dictionary.moneyFilters} className="space-y-2 rounded-xl bg-card p-4">
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">
         <Input type="search" aria-label={dictionary.searchMoneyRecords} className="lg:col-span-2" placeholder={dictionary.searchMoneyRecords} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1) }} />

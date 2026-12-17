@@ -85,6 +85,8 @@ export interface Config {
     'money-people': MoneyPerson;
     'money-accounts': MoneyAccount;
     'money-payments': MoneyPayment;
+    'savings-goals': SavingsGoal;
+    'savings-entries': SavingsEntry;
     'stock-purchases': StockPurchase;
     'stock-movements': StockMovement;
     'stock-unit-definitions': StockUnitDefinition;
@@ -121,6 +123,8 @@ export interface Config {
     'money-people': MoneyPeopleSelect<false> | MoneyPeopleSelect<true>;
     'money-accounts': MoneyAccountsSelect<false> | MoneyAccountsSelect<true>;
     'money-payments': MoneyPaymentsSelect<false> | MoneyPaymentsSelect<true>;
+    'savings-goals': SavingsGoalsSelect<false> | SavingsGoalsSelect<true>;
+    'savings-entries': SavingsEntriesSelect<false> | SavingsEntriesSelect<true>;
     'stock-purchases': StockPurchasesSelect<false> | StockPurchasesSelect<true>;
     'stock-movements': StockMovementsSelect<false> | StockMovementsSelect<true>;
     'stock-unit-definitions': StockUnitDefinitionsSelect<false> | StockUnitDefinitionsSelect<true>;
@@ -856,6 +860,44 @@ export interface ReceiptVoucher {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "savings-goals".
+ */
+export interface SavingsGoal {
+  id: string;
+  requestId: string;
+  name: string;
+  sourceKind: 'custom' | 'expense' | 'recurringBill' | 'payroll' | 'payable' | 'person';
+  sourceId?: string | null;
+  sourcePeriod?: string | null;
+  targetMinor?: number | null;
+  targetSetAt?: string | null;
+  startsOn: string;
+  dueOn: string;
+  countryCode: string;
+  currencyCode: string;
+  currencyMinorUnitDigits: number;
+  timeZone: string;
+  closedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "savings-entries".
+ */
+export interface SavingsEntry {
+  id: string;
+  requestId: string;
+  goal: string | SavingsGoal;
+  businessDate: string;
+  deltaMinor: number;
+  priorSavings?: boolean | null;
+  note?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "stock-movements".
  */
 export interface StockMovement {
@@ -1090,6 +1132,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'money-payments';
         value: string | MoneyPayment;
+      } | null)
+    | ({
+        relationTo: 'savings-goals';
+        value: string | SavingsGoal;
+      } | null)
+    | ({
+        relationTo: 'savings-entries';
+        value: string | SavingsEntry;
       } | null)
     | ({
         relationTo: 'stock-purchases';
@@ -1736,6 +1786,44 @@ export interface MoneyPaymentsSelect<T extends boolean = true> {
   timeZone?: T;
   voidReason?: T;
   voidedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "savings-goals_select".
+ */
+export interface SavingsGoalsSelect<T extends boolean = true> {
+  id?: T;
+  requestId?: T;
+  name?: T;
+  sourceKind?: T;
+  sourceId?: T;
+  sourcePeriod?: T;
+  targetMinor?: T;
+  targetSetAt?: T;
+  startsOn?: T;
+  dueOn?: T;
+  countryCode?: T;
+  currencyCode?: T;
+  currencyMinorUnitDigits?: T;
+  timeZone?: T;
+  closedAt?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "savings-entries_select".
+ */
+export interface SavingsEntriesSelect<T extends boolean = true> {
+  id?: T;
+  requestId?: T;
+  goal?: T;
+  businessDate?: T;
+  deltaMinor?: T;
+  priorSavings?: T;
+  note?: T;
   updatedAt?: T;
   createdAt?: T;
 }

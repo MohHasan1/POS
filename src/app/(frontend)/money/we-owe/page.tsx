@@ -22,5 +22,9 @@ export default async function WeOwePage({ searchParams }: { searchParams: Promis
     getOutstandingRefunds(),
   ])
   const record = typeof params.record === 'string' ? params.record : undefined
-  return <div className="mx-auto max-w-7xl space-y-4"><OutstandingRefunds refunds={refunds} dictionary={dictionary} locale={marketLocale(dashboard.market, locale)} /><MoneyPageClient key={record} dashboard={dashboard} dictionary={dictionary} direction="weOwe" initialSearch={record} invoices={[]} locale={locale} products={products} today={todayDateInput(dashboard.market)} /></div>
+  return <div className="mx-auto max-w-7xl">
+    <MoneyPageClient key={record} dashboard={dashboard} dictionary={dictionary} direction="weOwe"
+      initialSearch={record} invoices={[]} locale={locale} products={products} today={todayDateInput(dashboard.market)}
+      beforeFilters={<OutstandingRefunds refunds={refunds} dictionary={dictionary} locale={marketLocale(dashboard.market, locale)} />} />
+  </div>
 }

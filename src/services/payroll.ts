@@ -39,6 +39,15 @@ export type PayrollEntryInput = {
   salaryMonth?: string
 }
 
+export function payrollCommissionAmount(
+  item: Invoice['items'][number],
+  overrides: ReadonlyMap<string, EmployeeCommissionOverride>,
+) {
+  const original = item.commission?.amountMinor
+  if (original == null) return
+  return (item.id ? overrides.get(item.id)?.correctedAmountMinor : undefined) ?? original
+}
+
 function relationshipId(value: { id: string } | null | string | undefined): string | undefined {
   return typeof value === 'string' ? value : value?.id
 }
@@ -592,7 +601,7 @@ export function buildPayrollDashboard(input: {
       const original = item.commission?.amountMinor
       if (original === undefined || original === null) continue
       const override = item.id ? overrideByItem.get(item.id) : undefined
-      const amount = override?.correctedAmountMinor ?? original
+      const amount = payrollCommissionAmount(item, overrideByItem) ?? original
       summary.currentBalanceMinor += amount
       if (!invoiceIsInPeriod) continue
       summary.commissionEarnedMinor += amount

@@ -34,6 +34,8 @@ import * as migration_20261203_093204_cash_movement_shift from './20261203_09320
 import * as migration_20261210_114740_shared_stock_units from './20261210_114740_shared_stock_units';
 import * as migration_20261211_134121_checkout_purchase from './20261211_134121_checkout_purchase';
 import * as migration_20261212_102252_invoice_credit_notes from './20261212_102252_invoice_credit_notes';
+import * as migration_20261216_191550_savings_goals from './20261216_191550_savings_goals';
+import * as migration_20261216_220956_savings_goal_amounts from './20261216_220956_savings_goal_amounts';
 
 export const migrations = [
   {
@@ -214,6 +216,16 @@ export const migrations = [
   {
     up: migration_20261212_102252_invoice_credit_notes.up,
     down: migration_20261212_102252_invoice_credit_notes.down,
-    name: '20261212_102252_invoice_credit_notes'
+    name: '20261212_102252_invoice_credit_notes',
+  },
+  {
+    up: migration_20261216_191550_savings_goals.up,
+    down: migration_20261216_191550_savings_goals.down,
+    name: '20261216_191550_savings_goals',
+  },
+  {
+    up: migration_20261216_220956_savings_goal_amounts.up,
+    down: migration_20261216_220956_savings_goal_amounts.down,
+    name: '20261216_220956_savings_goal_amounts'
   },
 ];

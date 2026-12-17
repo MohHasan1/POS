@@ -644,7 +644,7 @@ export async function voidMoneyPayment(id: string, reason: string): Promise<Mone
   }
 }
 
-function buildViews(
+export function buildMoneyAccountViews(
   accounts: MoneyAccount[],
   payments: MoneyPayment[],
   now = new Date(),
@@ -713,7 +713,7 @@ export async function getMoneyDashboard(direction: MoneyDirection): Promise<Mone
   const notes = direction === 'owedToUs'
     ? await findCreditsForInvoices(payload, accountResult.docs.flatMap(({ invoice }) => relationshipId(invoice) ?? []))
     : []
-  const accounts = buildViews(accountResult.docs, paymentResult.docs, new Date(), notes)
+  const accounts = buildMoneyAccountViews(accountResult.docs, paymentResult.docs, new Date(), notes)
   return {
     accounts,
     market: profile,
@@ -772,7 +772,7 @@ export async function getInvoiceMoneyAccount(invoiceId: string): Promise<MoneyAc
     pagination: false,
     where: { account: { equals: account.id } },
   })
-  return buildViews([account], payments.docs, new Date(), await findCreditsForInvoices(payload, [invoiceId]))[0] || null
+  return buildMoneyAccountViews([account], payments.docs, new Date(), await findCreditsForInvoices(payload, [invoiceId]))[0] || null
 }
 
 export async function getInvoicePaymentSummaries(

@@ -11,6 +11,7 @@ import {
   History,
   Package,
   PackagePlus,
+  PiggyBank,
   ReceiptCent,
   ReceiptText,
   Ruler,
@@ -31,16 +32,21 @@ export type NavigationItem = {
   label: string
 }
 
+export function getMoneyNavigation(dictionary: Dictionary): NavigationItem[] {
+  return [
+    { href: '/money/owed-to-us', icon: ArrowDownLeft, label: dictionary.owedToUs },
+    { href: '/money/we-owe', icon: ArrowUpRight, label: dictionary.weOwe },
+    { href: '/money/goals', icon: PiggyBank, label: dictionary.savingsGoals.title },
+  ]
+}
+
 export function getAppNavigation(dictionary: Dictionary, market: MarketProfile) {
   const primary: NavigationItem[] = [
     { href: '/checkout', icon: ShoppingCart, label: dictionary.checkout },
     { href: '/service-board', icon: Columns3, label: dictionary.serviceBoard },
     { href: '/receipt-vouchers', icon: ReceiptText, label: dictionary.receiptVouchers },
   ]
-  const money: NavigationItem[] = [
-    { href: '/money/owed-to-us', icon: ArrowDownLeft, label: dictionary.owedToUs },
-    { href: '/money/we-owe', icon: ArrowUpRight, label: dictionary.weOwe },
-  ]
+  const money = getMoneyNavigation(dictionary)
   const inventory: NavigationItem[] = [
     { href: '/products', icon: Boxes, label: dictionary.products },
     { href: '/stock', icon: Warehouse, label: dictionary.stock.title },
