@@ -54,14 +54,16 @@ export default async function StockPage({ searchParams }: {
       {rows.length ? (
         <Table>
           <TableHeader><TableRow>
+            <TableHead className="w-12 text-center" aria-label={dictionary.productOverview.rowNumber}>#</TableHead>
             <TableHead>{dictionary.products}</TableHead><TableHead>SKU</TableHead>
             <TableHead className="text-right">{copy.onHand} ({copy.pieces})</TableHead>
             <TableHead>{dictionary.status}</TableHead><TableHead className="text-right">{dictionary.actions}</TableHead>
           </TableRow></TableHeader>
-          <TableBody>{rows.map((product) => {
+          <TableBody>{rows.map((product, index) => {
             const level = stockLevel(product)
             return (
               <TableRow key={product.id}>
+                <TableCell className="text-center tabular-nums text-muted-foreground">{pieces.format((page - 1) * pageSize + index + 1)}</TableCell>
                 <TableCell>
                   <Link className="font-medium underline underline-offset-4" href={`/stock/products/${product.id}`}>{product.nameEnglish}</Link>
                   {!product.active && <p className="text-xs text-muted-foreground">{dictionary.inactive}</p>}

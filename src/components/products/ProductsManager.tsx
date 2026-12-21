@@ -1,15 +1,14 @@
 'use client'
 
-import { Barcode, ChartNoAxesCombined, Pencil, Search, Tag } from 'lucide-react'
+import { Search } from 'lucide-react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
-import { useState, useTransition } from 'react'
+import { type RefObject, useRef, useState } from 'react'
 
-import { setProductActiveAction } from '@/actions/products'
 import { ProductEditorDialog } from '@/components/products/ProductEditorDialog'
 import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
 import { ProductPriceCells } from '@/components/products/ProductPriceCells'
-import { AddButtonLink, Button, buttonVariants } from '@/components/ui/button'
+import { ProductRowActions } from '@/components/products/ProductRowActions'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
   Table,
@@ -29,7 +28,6 @@ import {
 } from '@/lib/market'
 import type { ProductSummary } from '@/lib/pos-types'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
-import { stockRestockHref } from '@/lib/stock'
 import type { StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 
 export function ProductsManager({
@@ -38,6 +36,7 @@ export function ProductsManager({
   dictionary,
   products,
   market,
+  numberLocale,
   secondaryLanguage,
   autoTranslateProducts,
   stockUnitDefinitions,
@@ -47,16 +46,16 @@ export function ProductsManager({
   dictionary: Dictionary
   products: ProductSummary[]
   market: MarketProfile
+  numberLocale: string
   secondaryLanguage: SecondaryLanguage
   autoTranslateProducts: boolean
   stockUnitDefinitions: StockUnitDefinitionSummary[]
 }) {
-  const router = useRouter()
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState<ProductSummary | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [actionError, setActionError] = useState('')
-  const [pending, startTransition] = useTransition()
+  const addButton = useRef<HTMLButtonElement>(null)
+  const formReturnFocus = useRef<RefObject<HTMLButtonElement | null>>(addButton)
   const query = search.trim().toLocaleLowerCase()
   const filtered = products.filter((product) =>
     [product.nameEnglish, product.nameBangla, product.nameArabic, product.sku]
@@ -64,18 +63,10 @@ export function ProductsManager({
       .some((value) => value!.toLocaleLowerCase().includes(query)),
   )
 
-  function openForm(product: ProductSummary | null) {
+  function openForm(product: ProductSummary | null, focus = addButton) {
+    formReturnFocus.current = focus
     setEditing(product)
     setDialogOpen(true)
-  }
-
-  function toggleActive(product: ProductSummary) {
-    setActionError('')
-    startTransition(async () => {
-      const result = await setProductActiveAction(product.id, !product.active)
-      if (!result.ok) setActionError(result.error)
-      else router.refresh()
-    })
   }
 
   return (
@@ -95,18 +86,19 @@ export function ProductsManager({
             value={search}
           />
         </div>
-        <Button variant="add" size="lg" onClick={() => openForm(null)}>
+        {query && <p role="status" className="text-sm text-muted-foreground">
+          {dictionary.productOverview.matching
+            .replace('{count}', filtered.length.toLocaleString(numberLocale))
+            .replace('{total}', products.length.toLocaleString(numberLocale))}
+        </p>}
+        <Button ref={addButton} variant="add" size="lg" onClick={() => openForm(null)}>
           {dictionary.addProduct}
         </Button>
       </div>
-      {actionError && (
-        <p className="border-b p-3 text-sm text-destructive" role="alert">
-          {actionError}
-        </p>
-      )}
       <Table>
         <TableHeader>
           <TableRow>
+            <TableHead className="w-12 text-center" aria-label={dictionary.productOverview.rowNumber}>#</TableHead>
             <TableHead>{dictionary.nameEnglish}</TableHead>
             {secondaryLanguage !== 'none' && (
               <TableHead>{dictionary.secondaryProductLanguage}</TableHead>
@@ -119,12 +111,13 @@ export function ProductsManager({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {filtered.map((product) => {
+          {filtered.map((product, index) => {
             const translatedName = localizedName(
               normalizedTranslations(product.translations, { ar: product.nameArabic, bn: product.nameBangla }),
               secondaryLanguage,
             )
             return <TableRow key={product.id}>
+              <TableCell className="text-center tabular-nums text-muted-foreground">{(index + 1).toLocaleString(numberLocale)}</TableCell>
               <TableCell>
                 <div className="flex max-w-56 items-center gap-1">
                   <Link href={`/products/${encodeURIComponent(product.id)}`} prefetch={false}
@@ -148,38 +141,12 @@ export function ProductsManager({
                 </span>
               </TableCell>
               <TableCell>
-                <div className="flex justify-end gap-1">
-                  <Link className={buttonVariants({ size: 'sm', variant: 'outline' })}
-                    href={`/products/${encodeURIComponent(product.id)}`} prefetch={false}>
-                    <ChartNoAxesCombined aria-hidden="true" />{dictionary.productDetails.stats}
-                  </Link>
-                  {product.active && product.trackStock && (
-                    <AddButtonLink size="sm" href={stockRestockHref(product.id)}>
-                      {dictionary.stock.restock}
-                    </AddButtonLink>
-                  )}
-                  <Link className={buttonVariants({ size: 'sm', variant: 'outline' })} href={`/stock/products/${product.id}`}>
-                    {product.trackStock ? <Tag aria-hidden="true" /> : <Barcode aria-hidden="true" />}
-                    {dictionary.stock.settings}
-                  </Link>
-                  <Button size="sm" variant="ghost" onClick={() => openForm(product)}>
-                    <Pencil aria-hidden="true" />
-                    {dictionary.edit}
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={pending}
-                    onClick={() => toggleActive(product)}
-                  >
-                    {product.active ? dictionary.deactivate : dictionary.activate}
-                  </Button>
-                </div>
+                <ProductRowActions product={product} dictionary={dictionary} onEdit={openForm} />
               </TableCell>
             </TableRow>
           })}
           {filtered.length === 0 && (
-            <TableEmpty colSpan={secondaryLanguage === 'none' ? 6 : 7}>{dictionary.noProducts}</TableEmpty>
+            <TableEmpty colSpan={secondaryLanguage === 'none' ? 7 : 8}>{dictionary.noProducts}</TableEmpty>
           )}
         </TableBody>
       </Table>
@@ -187,6 +154,7 @@ export function ProductsManager({
       <ProductEditorDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
+        returnFocus={() => formReturnFocus.current.current}
         defaultPriceIncludesVat={defaultPriceIncludesVat}
         dictionary={dictionary}
         market={market}

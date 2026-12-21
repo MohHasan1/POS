@@ -4,6 +4,15 @@
     "title": "কর্মীদের নোট",
     "show": "{product}-এর কর্মীদের নোট দেখুন"
   },
+  "productOverview": {
+    "total": "মোট পণ্য",
+    "stockTracked": "স্টক ট্র্যাক করা পণ্য",
+    "matching": "{total}টি পণ্যের মধ্যে {count}টি",
+    "rowNumber": "ক্রমিক নম্বর",
+    "actionsFor": "{product}-এর কার্যক্রম",
+    "activateWarning": "{product} সক্রিয় করবেন? নতুন বিক্রয়ের জন্য এটি উপলভ্য হবে।",
+    "deactivateWarning": "{product} নিষ্ক্রিয় করবেন? নতুন বিক্রয়ের জন্য এটি উপলভ্য থাকবে না।"
+  },
   "savingsGoals": {
     "title": "সঞ্চয়ের লক্ষ্য",
     "description": "বিল, বেতন ও ব্যক্তিগত লক্ষ্যের জন্য আজকের বিক্রির কিছু অংশ রাখুন।",

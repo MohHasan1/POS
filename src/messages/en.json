@@ -4,6 +4,15 @@
     "title": "Staff notes",
     "show": "View staff notes for {product}"
   },
+  "productOverview": {
+    "total": "Total products",
+    "stockTracked": "Stock-tracked products",
+    "matching": "{count} of {total} products",
+    "rowNumber": "Row number",
+    "actionsFor": "Actions for {product}",
+    "activateWarning": "Activate {product}? It will be available for new sales.",
+    "deactivateWarning": "Deactivate {product}? It will be unavailable for new sales."
+  },
   "savingsGoals": {
     "title": "Savings Goals",
     "description": "Set aside part of today’s sales for bills, payroll, and personal goals.",
