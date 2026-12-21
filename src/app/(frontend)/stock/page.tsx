@@ -71,7 +71,11 @@ export default async function StockPage({ searchParams }: {
                   <span className="font-semibold tabular-nums">{pieces.format(product.stockOnHand ?? 0)}</span>
                   <StockUnitEquivalents product={product} dictionary={dictionary} locale={numberLocale} />
                 </TableCell>
-                <TableCell><Badge variant={level === 'negative' ? 'destructive' : level === 'inStock' ? 'secondary' : 'outline'}>{copy[level]}</Badge></TableCell>
+                <TableCell>
+                  <Badge variant={level === 'inStock' ? 'success' : level === 'low' ? 'warning' : 'destructive'}>
+                    {copy[level]}
+                  </Badge>
+                </TableCell>
                 <TableCell className="text-right">{product.active && <StockCountDialog dictionary={dictionary} market={profile} product={product} />}</TableCell>
               </TableRow>
             )

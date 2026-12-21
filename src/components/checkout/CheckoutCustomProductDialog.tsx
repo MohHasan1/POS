@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { type SubmitEvent, useState, useTransition } from 'react'
 
 import { createProductAction } from '@/actions/products'
+import { ProductInternalInfoField } from '@/components/products/ProductInternalInfoField'
 import { ProductSellingPriceFields } from '@/components/products/ProductSellingPriceFields'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -174,6 +175,7 @@ export function CheckoutCustomProductDialog({
           nameArabic: base.descriptionArabic,
           translations: base.translations,
           sku: String(formData.get('sku') || ''),
+          internalInfo: String(formData.get('internalInfo') ?? ''),
           priceMinor: base.unitPriceMinor,
           vatCategory: base.vatCategory,
           priceIncludesVat: base.priceIncludesVat,
@@ -311,6 +313,7 @@ export function CheckoutCustomProductDialog({
                 {dictionary.stock.tracked}
               </Label>
             )}
+            {saveToCatalog && <ProductInternalInfoField id="custom-product-internal-info" dictionary={dictionary} />}
             <ProductSellingPriceFields currencyCode={market.currencyCode} dictionary={dictionary}
               stockUnit={stockItem
                 ? { definitions: stockUnitDefinitions, selectedId: initialStockUnitId, onChange: setInitialStockUnitId }

@@ -1,11 +1,13 @@
 import type { Employee, Product } from '@/payload-types'
 
 export const DEFAULT_INVOICE_ADDRESS = 'Riyadh, Saudi Arabia'
+export const PRODUCT_INTERNAL_INFO_MAX_LENGTH = 250
 
 export type ProductSummary = Pick<
   Product,
   | 'active'
   | 'id'
+  | 'internalInfo'
   | 'lastStockUnitCostMinor'
   | 'nameArabic'
   | 'nameBangla'

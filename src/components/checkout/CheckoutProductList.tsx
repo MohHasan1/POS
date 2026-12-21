@@ -1,6 +1,7 @@
 import { ExternalLink } from 'lucide-react'
 import Link from 'next/link'
 
+import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { configuredCheckoutCost } from '@/lib/checkout-cost'
 import type { Dictionary } from '@/lib/localization'
@@ -58,6 +59,7 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
             <ExternalLink aria-hidden="true" />
           </Link>
         )
+        const internalInfo = <ProductInternalInfoButton name={product.nameEnglish} info={product.internalInfo} dictionary={dictionary} />
 
         if (units.length === 1) {
           return (
@@ -72,14 +74,17 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
                 </span>
                 {prices(first)}
               </Button>
-              {details && <div className="pr-2">{details}</div>}
+              {(details || product.internalInfo) && <div className="flex shrink-0 items-center gap-1 pr-2">{internalInfo}{details}</div>}
             </div>
           )
         }
 
         return (
           <div key={product.id} className="space-y-2 bg-muted/20 px-3 py-2.5 dark:bg-card">
-            <div className="flex items-center justify-between gap-2">{names}{details}</div>
+            <div className="flex items-center justify-between gap-2">
+              {names}
+              {(details || product.internalInfo) && <div className="flex shrink-0 items-center gap-1">{internalInfo}{details}</div>}
+            </div>
             <div role="group" aria-label={copy.chooseSaleUnit.replace('{product}', product.nameEnglish)} className="flex flex-wrap items-center gap-1.5">
               <div className="flex w-full items-center justify-between gap-2">
                 <span className="text-xs font-medium text-muted-foreground">{copy.sellBy}</span>{available}

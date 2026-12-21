@@ -22,6 +22,7 @@ import { StockSaleWarning } from '@/components/stock/StockSaleWarning'
 import type { CashAccount } from '@/lib/cash'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ChoiceGroup } from '@/components/ui/choice-group'
 import {
@@ -293,6 +294,7 @@ export function CheckoutClient({
         {
           key,
           productId: product.id,
+          internalInfo: product.internalInfo,
           descriptionEnglish: product.nameEnglish,
           descriptionBangla: product.nameBangla || undefined,
           descriptionArabic: product.nameArabic || product.nameEnglish,
@@ -574,7 +576,8 @@ export function CheckoutClient({
             const cost = cartCosts[index]
             const unitCost = cost && { ...cost, amountMinor: Math.round(cost.amountMinor * 1_000 / item.quantityMilliunits) }
             const tracked = Boolean(item.productId && item.stockUnitKey)
-            const restockProduct = tracked ? products.find(({ id }) => id === item.productId) : undefined
+            const product = item.productId ? products.find(({ id }) => id === item.productId) : undefined
+            const restockProduct = tracked ? product : undefined
             const buyingEstimate = item.productId && item.stockUnitKey
               ? buyingEstimates?.[item.productId]?.[item.stockUnitKey]
               : undefined
@@ -605,6 +608,8 @@ export function CheckoutClient({
                     </p>}
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
+                    <ProductInternalInfoButton dictionary={dictionary} name={item.descriptionEnglish}
+                      info={product ? product.internalInfo : item.internalInfo} />
                     {restockProduct?.trackStock && stockUnits(restockProduct).some(({ buy }) => buy) && (
                       <CheckoutQuickRestock dictionary={dictionary} market={market} people={people} today={saleToday}
                         productId={restockProduct.id} preferredUnitKey={item.stockUnitKey}

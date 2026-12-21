@@ -5,7 +5,7 @@ import { requirePosAccess } from '@/lib/require-pos-access'
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
-import type { ProductSummary } from '@/lib/pos-types'
+import { PRODUCT_INTERNAL_INFO_MAX_LENGTH, type ProductSummary } from '@/lib/pos-types'
 import { stockUnitDefinitionIdSchema } from '@/lib/stock-unit-definitions'
 import {
   createProduct,
@@ -33,6 +33,8 @@ const productSchema = z.object({
     )
     .default([]),
   sku: optionalText,
+  internalInfo: z.string().trim().max(PRODUCT_INTERNAL_INFO_MAX_LENGTH).regex(/^[^\r\n]*$/)
+    .transform((value) => value || null).nullable().optional(),
   priceMinor: z.number().int().min(0).max(100_000_000),
   unitCostMinor: z.number().int().min(0).max(100_000_000).nullable().optional(),
   vatCategory: z.enum(['standard', 'zero', 'exempt']),

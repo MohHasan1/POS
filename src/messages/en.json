@@ -1,4 +1,9 @@
 {
+  "productInternalInfo": {
+    "field": "Staff notes (optional)",
+    "title": "Staff notes",
+    "show": "View staff notes for {product}"
+  },
   "savingsGoals": {
     "title": "Savings Goals",
     "description": "Set aside part of today’s sales for bills, payroll, and personal goals.",
@@ -1081,6 +1086,8 @@
     "productCost": "Cost",
     "latestCostLabel": "Last restock cost per piece",
     "fallbackCostLabel": "Fallback buying price per unit",
+    "applyFallbackToLegacyCounts": "Apply fallback to earlier zero-cost counts",
+    "applyFallbackToLegacyCountsHint": "Set the cost of stock still on hand using the fallback price. Select only if those earlier counts were entered without a cost.",
     "fallbackCost": "Enter the price for one full unit. QuickPOS uses it before a restock price is available.",
     "restockHint": "Choose items and enter the supplier price for each buying unit.",
     "postedHint": "Saving updates stock and records any payment or balance due.",
@@ -1091,6 +1098,7 @@
     "deductHint": "Use when these items are still included in your current count.",
     "shortages": "This sale will take stock below zero for {products}. You can continue.",
     "estimated": "Estimated cost",
+    "costNotSet": "Cost not set",
     "searchPurchases": "Search purchase number, supplier, reference, or product",
     "invalidRows": "Check the quantity, price, and VAT on every item.",
     "selectPayment": "Choose payment status",

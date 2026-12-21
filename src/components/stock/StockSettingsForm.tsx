@@ -18,12 +18,13 @@ import type { Product } from '@/payload-types'
 
 import { PrintStockLabel, StockUnitSettings, type StockUnitDraft } from './StockUnitSettings'
 
-export function StockSettingsForm({ dictionary, market, product, definitions, estimates }: {
+export function StockSettingsForm({ dictionary, market, product, definitions, estimates, hasLegacyZeroCostCounts }: {
   dictionary: Dictionary
   market: MarketProfile
   product: Product
   definitions: StockUnitDefinitionSummary[]
   estimates: Record<string, BuyingEstimate>
+  hasLegacyZeroCostCounts: boolean
 }) {
   const router = useRouter()
   const copy = dictionary.stock
@@ -44,6 +45,7 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
     }))
   })
   const [error, setError] = useState('')
+  const [applyFallbackToLegacyCounts, setApplyFallbackToLegacyCounts] = useState(false)
   const [saved, setSaved] = useState(false)
   const [pending, startTransition] = useTransition()
 
@@ -93,9 +95,11 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
     startTransition(async () => {
       const result = await saveStockSettingsAction({
         productId: product.id, trackStock: track, units: rows,
+        applyFallbackToLegacyCounts,
         lowStockThreshold: threshold.trim() ? Number(threshold) : undefined,
       })
       if (!result.ok) { setError(result.error); return }
+      setApplyFallbackToLegacyCounts(false)
       setSaved(true)
       router.refresh()
     })
@@ -130,6 +134,17 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
           </Label>
           <PrintStockLabel productId={product.id} unit={baseStockUnit} label={copy.printLabel} />
         </div>
+      )}
+      {track && hasLegacyZeroCostCounts && (
+        <Label className="flex items-start gap-2">
+          <Checkbox checked={applyFallbackToLegacyCounts} onCheckedChange={(checked) => {
+            setSaved(false)
+            setApplyFallbackToLegacyCounts(checked === true)
+          }} />
+          <span>{copy.applyFallbackToLegacyCounts}
+            <span className="block text-xs text-muted-foreground">{copy.applyFallbackToLegacyCountsHint}</span>
+          </span>
+        </Label>
       )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
       {saved && <p role="status" className="text-sm text-foreground">{dictionary.saved}</p>}

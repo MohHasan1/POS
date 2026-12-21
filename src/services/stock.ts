@@ -8,10 +8,48 @@ import {
 } from '@/lib/stock'
 import type { Product, StockPurchase } from '@/payload-types'
 import { stockUnitDefinitionIdentity } from '@/lib/stock-unit-definitions'
-import { getTrackedProduct, prepareStockMovement, resolveStockUnit, saveStockMovement, withStockTransaction } from './stock-ledger'
+import { getTrackedProduct, prepareStockMovement, resolveStockUnit, saveStockMovement, withStockTransaction, type StockRequest } from './stock-ledger'
 import { requireActiveStockUnitDefinition } from './stock-unit-definitions'
 
 const pageSize = 20
+
+function unpricedCountFilter(productId: string, estimateFilter: Where): Where {
+  return {
+    and: [
+      { product: { equals: productId }, kind: { equals: 'count' }, quantityPieces: { greater_than: 0 },
+        remainingPieces: { greater_than: 0 }, costMinor: { equals: 0 } },
+      estimateFilter,
+    ],
+  }
+}
+
+const legacyCountCostFilter: Where = { estimatedPieces: { exists: false } }
+
+export async function hasLegacyZeroCostCounts(productId: string) {
+  const payload = await getPayload({ config })
+  const { totalDocs } = await payload.count({
+    collection: 'stock-movements', where: unpricedCountFilter(productId, legacyCountCostFilter),
+  })
+  return totalDocs > 0
+}
+
+async function applyFallbackToCountStock(req: StockRequest, product: Product, includeLegacy: boolean) {
+  const fallback = stockCountFallback(product)
+  if (!fallback || !fallback.costMinor) return
+  const pendingCost: Where = { estimatedPieces: { greater_than: 0 } }
+  const { docs } = await req.payload.find({
+    collection: 'stock-movements', req, depth: 0, pagination: false,
+    where: unpricedCountFilter(product.id, includeLegacy ? { or: [pendingCost, legacyCountCostFilter] } : pendingCost),
+  })
+  for (const lot of docs) {
+    // Only value the unsold stock. Any previously allocated cost remains as posted.
+    const cost = checkedStockAmount(proportionalStockCost(fallback.costMinor, lot.remainingPieces, fallback.pieces))
+    await req.payload.update({
+      collection: 'stock-movements', req, id: lot.id, depth: 0,
+      data: { costMinor: cost, remainingCostMinor: cost, estimatedPieces: cost ? lot.remainingPieces : 0 },
+    })
+  }
+}
 
 export async function saveStockSettings(input: StockSettingsInput): Promise<Product> {
   const settings = stockSettingsSchema.parse(input)
@@ -83,7 +121,7 @@ export async function saveStockSettings(input: StockSettingsInput): Promise<Prod
       })
       if (totalDocs) throw new Error('This barcode is already assigned to another product.')
     }
-    return payload.update({
+    const updated = await payload.update({
       collection: 'products', id: product.id, req, depth: 0,
       data: {
         trackStock: settings.trackStock, lowStockThreshold: settings.lowStockThreshold ?? null,
@@ -91,6 +129,8 @@ export async function saveStockSettings(input: StockSettingsInput): Promise<Prod
         stockUnits: units,
       },
     })
+    await applyFallbackToCountStock(req, updated, settings.applyFallbackToLegacyCounts === true)
+    return updated
   })
 }
 
@@ -113,6 +153,11 @@ export async function adjustStockCount(input: StockCountInput) {
       : piecesAdded * (unitCost ?? 0)
     const movement = await prepareStockMovement(req, product, quantity, new Date().toISOString(),
       { kind: 'count', note: count.note, fallback }, checkedStockAmount(incomingCost))
+    // A positive count with no known cost remains eligible for a later fallback.
+    // An explicitly priced count (including a free item) has zero unpriced pieces.
+    if (quantity > 0) {
+      movement.estimatedPieces = unitCost == null && !fallback ? quantity : 0
+    }
     return saveStockMovement(req, movement, count.id)
   })
 }
@@ -138,6 +183,7 @@ export async function addExistingStock(input: ExistingStockInput) {
       : defaultCost
     const movement = await prepareStockMovement(req, product, pieces, new Date().toISOString(),
       { kind: 'count', note: 'Existing stock added from Quick Restock' }, checkedStockAmount(incomingCost))
+    movement.estimatedPieces = configuredCost == null && product.lastStockUnitCostMinor == null && !fallback ? pieces : 0
     return saveStockMovement(req, movement, id)
   })
 }

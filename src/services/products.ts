@@ -9,6 +9,7 @@ import { requireActiveStockUnitDefinition } from './stock-unit-definitions'
 
 export type ProductInput = Pick<
   Product,
+  | 'internalInfo'
   | 'nameArabic'
   | 'nameBangla'
   | 'nameEnglish'

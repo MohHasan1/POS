@@ -5,6 +5,8 @@ import { after, describe, it } from 'node:test'
 import { getPayload } from 'payload'
 
 import { allocateProductSku } from '@/lib/product-sku'
+import { serializeProductsCsv } from '@/lib/product-csv'
+import { PRODUCT_INTERNAL_INFO_MAX_LENGTH } from '@/lib/pos-types'
 import { importProducts } from '@/services/product-transfer'
 import { createProduct, updateProduct } from '@/services/products'
 
@@ -36,6 +38,7 @@ describe('product import', () => {
         active: true,
         nameArabic: 'قديم',
         nameEnglish: 'Old name',
+        internalInfo: 'Staff reference only',
         priceIncludesVat: true,
         priceMinor: 100,
         sku: existingSku,
@@ -72,6 +75,8 @@ describe('product import', () => {
     assert.equal(updated.priceMinor, 1_050)
     assert.equal(updated.unitCostMinor, 0)
     assert.equal(updated.active, false)
+    assert.equal(updated.internalInfo, 'Staff reference only')
+    assert(!serializeProductsCsv([updated]).includes('Staff reference only'))
 
     const created = await payload.find({
       collection: 'products',
@@ -80,6 +85,7 @@ describe('product import', () => {
     })
     assert.equal(created.docs[0]?.nameEnglish, 'Coffee')
     assert.equal(created.docs[0]?.unitCostMinor, 0)
+    assert.equal(created.docs[0]?.internalInfo ?? null, null)
   })
 
   it('assigns distinct SKUs to blank products from forms and imports and preserves them on rename', async () => {
@@ -115,5 +121,25 @@ describe('product import', () => {
     const sku = await allocateProductSku(() => ++attempts === 1)
     assert.match(sku, /^SKU-[A-F0-9]{8}$/)
     assert.equal(attempts, 2)
+  })
+
+  it('keeps internal product information optional, private to the catalog and editable', async () => {
+    const form = {
+      nameEnglish: `${generatedFixture} internal info`,
+      priceIncludesVat: false,
+      priceMinor: 1000,
+      vatCategory: 'standard' as const,
+    }
+    const product = await createProduct({ ...form, internalInfo: '  Staff-only reference  ' })
+    assert.equal(product.internalInfo, 'Staff-only reference')
+    assert.equal((await updateProduct(product.id, form)).internalInfo, product.internalInfo)
+    await assert.rejects(updateProduct(product.id, {
+      ...form, internalInfo: 'x'.repeat(PRODUCT_INTERNAL_INFO_MAX_LENGTH + 1),
+    }))
+    await assert.rejects(updateProduct(product.id, { ...form, internalInfo: 'first\nsecond' }))
+    const changed = await updateProduct(product.id, { ...form, internalInfo: 'New reference' })
+    assert.equal(changed.internalInfo, 'New reference')
+    const cleared = await updateProduct(product.id, { ...form, internalInfo: ' ' })
+    assert.equal(cleared.internalInfo, null)
   })
 })

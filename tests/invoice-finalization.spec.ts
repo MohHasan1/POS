@@ -9,14 +9,19 @@ import { DEFAULT_INVOICE_ADDRESS } from '@/lib/pos-types'
 import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine, invoiceLineAdjustmentMinor } from '@/lib/vat'
 import { decodeZatcaQr } from '@/lib/zatca-qr'
 import { finalizeInvoice, getAdjacentInvoiceIds, getInvoices } from '@/services/invoices'
+import { createProduct } from '@/services/products'
 
 const createdInvoiceIds: string[] = []
+const createdProductIds: string[] = []
 
 describe('invoice finalization', () => {
   after(async () => {
     const payload = await getPayload({ config })
     for (const id of createdInvoiceIds) {
       await payload.delete({ collection: 'invoices', id })
+    }
+    for (const id of createdProductIds) {
+      await payload.delete({ collection: 'products', id })
     }
   })
 
@@ -94,6 +99,29 @@ describe('invoice finalization', () => {
     assert.equal(invoice.buyer?.address, 'Jeddah, Saudi Arabia')
     assert.equal(invoice.buyer?.vatNumber, null)
     assert.equal(invoice.buyer?.identification, null)
+  })
+
+  it('excludes internal product information from invoice snapshots and QR data', async () => {
+    const info = 'Staff-only reference for ' + randomUUID()
+    const product = await createProduct({
+      nameEnglish: 'Staff reference test product', internalInfo: info,
+      priceMinor: 1000, priceIncludesVat: false, vatCategory: 'standard',
+    })
+    createdProductIds.push(product.id)
+    const invoice = await finalizeInvoice({
+      idempotencyKey: randomUUID(),
+      invoiceType: 'simplified',
+      items: [{
+        productId: product.id, descriptionEnglish: product.nameEnglish,
+        unitPriceMinor: product.priceMinor, quantityMilliunits: 1000,
+        vatCategory: product.vatCategory, priceIncludesVat: false,
+      }],
+    })
+    createdInvoiceIds.push(invoice.id)
+    assert.equal(invoice.totalMinor, 1150)
+    assert.equal(invoice.items[0].descriptionEnglish, product.nameEnglish)
+    assert(!JSON.stringify(invoice).includes(info))
+    assert(!JSON.stringify(decodeZatcaQr(invoice.qrPayload!)).includes(info))
   })
 
   it('finds adjacent invoices in list order, including matching issue times and filtered results', async () => {

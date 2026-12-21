@@ -17,6 +17,7 @@ const optionalText = (length: number) => z.string().trim().max(length).optional(
 export const stockSettingsSchema = z.object({
   productId: z.uuid(),
   trackStock: z.boolean(),
+  applyFallbackToLegacyCounts: z.boolean().optional(),
   lowStockThreshold: z.int().min(0).max(maxStockPieces).optional(),
   units: z.array(z.object({
     key: stockUnitKeySchema,

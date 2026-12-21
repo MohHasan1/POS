@@ -2,12 +2,14 @@ import type { CollectionConfig } from 'payload'
 import { randomUUID } from 'node:crypto'
 
 import { allocateProductSku } from '@/lib/product-sku'
+import { PRODUCT_INTERNAL_INFO_MAX_LENGTH } from '@/lib/pos-types'
 
 const authenticated = ({ req }: { req: { user: unknown } }) => Boolean(req.user)
 const stockManaged = { admin: { hidden: true }, access: { create: () => false, update: () => false } }
 
 export const Products: CollectionConfig = {
   slug: 'products',
+  defaultPopulate: { internalInfo: false },
   admin: {
     defaultColumns: ['nameEnglish', 'sku', 'priceMinor', 'vatCategory', 'active'],
     useAsTitle: 'nameEnglish',
@@ -47,6 +49,19 @@ export const Products: CollectionConfig = {
       ],
     },
     { name: 'sku', type: 'text', unique: true },
+    {
+      name: 'internalInfo',
+      type: 'text',
+      maxLength: PRODUCT_INTERNAL_INFO_MAX_LENGTH,
+      hooks: {
+        beforeValidate: [({ value }) => typeof value === 'string' ? value.trim() || null : value],
+      },
+      validate: (value: unknown) => {
+        if (value == null || value === '') return true
+        return typeof value === 'string' && value.length <= PRODUCT_INTERNAL_INFO_MAX_LENGTH && !/[\r\n]/.test(value)
+          || `Enter a single line of up to ${PRODUCT_INTERNAL_INFO_MAX_LENGTH} characters.`
+      },
+    },
     { name: 'trackStock', type: 'checkbox', defaultValue: false, index: true, ...stockManaged },
     { name: 'stockOnHand', type: 'number', index: true, ...stockManaged },
     { name: 'stockRevision', type: 'number', ...stockManaged },

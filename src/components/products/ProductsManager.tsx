@@ -7,8 +7,8 @@ import { useState, useTransition } from 'react'
 
 import { setProductActiveAction } from '@/actions/products'
 import { ProductEditorDialog } from '@/components/products/ProductEditorDialog'
+import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
 import { ProductPriceCells } from '@/components/products/ProductPriceCells'
-import { Badge } from '@/components/ui/badge'
 import { AddButtonLink, Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -114,45 +114,38 @@ export function ProductsManager({
             <TableHead>{dictionary.sku}</TableHead>
             <TableHead>{dictionary.stock.sellingPrice}</TableHead>
             <TableHead>{dictionary.productDetails.buyingCost}</TableHead>
-            {market.taxMode === 'saudiVat' && <TableHead>{dictionary.vatCategory}</TableHead>}
-            <TableHead>{dictionary.status}</TableHead>
+            <TableHead className="w-14 text-center">{dictionary.status}</TableHead>
             <TableHead className="text-right">{dictionary.actions}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {filtered.map((product) => (
-            <TableRow key={product.id}>
+          {filtered.map((product) => {
+            const translatedName = localizedName(
+              normalizedTranslations(product.translations, { ar: product.nameArabic, bn: product.nameBangla }),
+              secondaryLanguage,
+            )
+            return <TableRow key={product.id}>
               <TableCell>
-                <Link href={`/products/${encodeURIComponent(product.id)}`} prefetch={false} className="font-medium underline underline-offset-4">
-                  {product.nameEnglish}
-                </Link>
+                <div className="flex max-w-56 items-center gap-1">
+                  <Link href={`/products/${encodeURIComponent(product.id)}`} prefetch={false}
+                    title={product.nameEnglish} className="min-w-0 truncate font-medium underline underline-offset-4">
+                    {product.nameEnglish}
+                  </Link>
+                  <ProductInternalInfoButton name={product.nameEnglish} info={product.internalInfo} dictionary={dictionary} />
+                </div>
               </TableCell>
               {secondaryLanguage !== 'none' && (
                 <TableCell dir={secondaryLanguage === 'ar' ? 'rtl' : undefined}>
-                  {localizedName(
-                    normalizedTranslations(product.translations, {
-                      ar: product.nameArabic,
-                      bn: product.nameBangla,
-                    }),
-                    secondaryLanguage,
-                  ) || '—'}
+                  <span className="block max-w-48 truncate" title={translatedName ?? undefined}>{translatedName || '—'}</span>
                 </TableCell>
               )}
-              <TableCell>{product.sku || '—'}</TableCell>
+              <TableCell><span className="block max-w-36 truncate" title={product.sku ?? undefined}>{product.sku || '—'}</span></TableCell>
               <ProductPriceCells product={product} estimates={buyingEstimates[product.id]} market={market} dictionary={dictionary} />
-              {market.taxMode === 'saudiVat' && (
-                <TableCell>
-                  {product.vatCategory === 'standard'
-                    ? '15%'
-                    : product.vatCategory === 'zero'
-                      ? '0%'
-                      : dictionary.exempt}
-                </TableCell>
-              )}
-              <TableCell>
-                <Badge variant={product.active ? 'secondary' : 'outline'}>
-                  {product.active ? dictionary.active : dictionary.inactive}
-                </Badge>
+              <TableCell className="text-center">
+                <span className="inline-flex size-6 items-center justify-center" title={product.active ? dictionary.active : dictionary.inactive}>
+                  <span aria-hidden="true" className={`size-2.5 rounded-full ${product.active ? 'bg-success' : 'bg-destructive'}`} />
+                  <span className="sr-only">{product.active ? dictionary.active : dictionary.inactive}</span>
+                </span>
               </TableCell>
               <TableCell>
                 <div className="flex justify-end gap-1">
@@ -184,9 +177,9 @@ export function ProductsManager({
                 </div>
               </TableCell>
             </TableRow>
-          ))}
+          })}
           {filtered.length === 0 && (
-            <TableEmpty colSpan={8}>{dictionary.noProducts}</TableEmpty>
+            <TableEmpty colSpan={secondaryLanguage === 'none' ? 6 : 7}>{dictionary.noProducts}</TableEmpty>
           )}
         </TableBody>
       </Table>

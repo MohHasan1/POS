@@ -302,6 +302,7 @@ export interface Product {
       }[]
     | null;
   sku?: string | null;
+  internalInfo?: string | null;
   trackStock?: boolean | null;
   stockOnHand?: number | null;
   stockRevision?: number | null;
@@ -1335,6 +1336,7 @@ export interface ProductsSelect<T extends boolean = true> {
         id?: T;
       };
   sku?: T;
+  internalInfo?: T;
   trackStock?: T;
   stockOnHand?: T;
   stockRevision?: T;

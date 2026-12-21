@@ -3,6 +3,7 @@ import type { BuyerInput, ProductSummary } from '@/lib/pos-types'
 export type CartItem = {
   key: string
   productId?: string
+  internalInfo?: string | null
   stockUnitKey?: string
   stockUnitName?: string
   piecesPerUnit?: number

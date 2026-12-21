@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 
 import { ProductBuyingDetails } from '@/components/products/ProductBuyingDetails'
+import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
 import { ProductSellingDetails } from '@/components/products/ProductSellingDetails'
 import { buttonVariants } from '@/components/ui/button'
 import { getDictionary } from '@/lib/localization'
@@ -31,7 +32,10 @@ export default async function ProductDetailsPage({ params }: { params: Promise<{
     <div className="mx-auto max-w-6xl space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
-          <h1 className="text-2xl font-semibold wrap-anywhere tracking-tight">{product.nameEnglish}</h1>
+          <div className="flex items-center gap-2">
+            <h1 className="min-w-0 text-2xl font-semibold wrap-anywhere tracking-tight">{product.nameEnglish}</h1>
+            <ProductInternalInfoButton name={product.nameEnglish} info={product.internalInfo} dictionary={dictionary} />
+          </div>
           {secondaryName && secondaryName !== product.nameEnglish && (
             <p lang={secondaryLanguage} dir="auto" className="w-fit max-w-full text-sm wrap-anywhere text-muted-foreground">
               {secondaryName}

@@ -39,6 +39,7 @@ import {
 } from '@/services/browser-translator'
 
 import { ProductSellingPriceFields } from './ProductSellingPriceFields'
+import { ProductInternalInfoField } from './ProductInternalInfoField'
 
 type CreateProductAction = (input: ProductActionInput) => Promise<ActionResult<unknown>>
 
@@ -178,6 +179,7 @@ export function ProductForm({
           : []),
       ],
       sku: String(formData.get('sku') || ''),
+      internalInfo: String(formData.get('internalInfo') ?? ''),
       priceMinor,
       unitCostMinor: product?.unitCostMinor,
       vatCategory: String(formData.get('vatCategory')) as ProductSummary['vatCategory'],
@@ -277,6 +279,7 @@ export function ProductForm({
           </Select>
         </div>
       </div>
+      <ProductInternalInfoField id="product-internal-info" dictionary={dictionary} defaultValue={product?.internalInfo} />
       {!product && (
         <Label className="flex items-start gap-2">
           <Checkbox checked={trackStock} onCheckedChange={(checked) => setTrackStock(checked === true)} />

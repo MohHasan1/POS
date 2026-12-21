@@ -47,8 +47,12 @@ export function StockHistoryTable({ dictionary, market, rows, showProduct }: {
             <TableCell className="text-right tabular-nums">{row.quantityPieces > 0 ? '+' : ''}{row.quantityPieces}</TableCell>
             <TableCell className="text-right tabular-nums">{row.balancePieces}</TableCell>
             <TableCell className="text-right tabular-nums">
-              {formatMoney(row.costMinor, market)}
-              {!!row.estimatedPieces && <Badge variant="outline" className="ml-2">{copy.estimated}</Badge>}
+              {row.kind === 'count' && row.quantityPieces > 0 && row.costMinor === 0 && !!row.estimatedPieces
+                ? <span className="text-muted-foreground">{copy.costNotSet}</span>
+                : <>
+                  {formatMoney(row.costMinor, market)}
+                  {!!row.estimatedPieces && <Badge variant="outline" className="ml-2">{copy.estimated}</Badge>}
+                </>}
             </TableCell>
           </TableRow>
         ))}

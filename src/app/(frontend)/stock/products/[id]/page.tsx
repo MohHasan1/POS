@@ -16,7 +16,7 @@ import { requirePosAccess } from '@/lib/require-pos-access'
 import { stockRestockHref } from '@/lib/stock'
 import { stockHref, stockQuery } from '@/lib/stock-query'
 import { getShopSettings, marketContextFromSettings } from '@/services/settings'
-import { getStockHistory, getStockProduct } from '@/services/stock'
+import { getStockHistory, getStockProduct, hasLegacyZeroCostCounts } from '@/services/stock'
 import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
 import { getConfiguredBuyingUnitPrices } from '@/services/product-pricing'
 
@@ -28,9 +28,9 @@ export default async function StockProductPage({ params, searchParams }: {
   const path = `/stock/products/${id}`
   await requirePosAccess(path, query)
   const { page } = stockQuery(query)
-  const [product, { dictionary, locale }, settings, history, definitions] = await Promise.all([
+  const [product, { dictionary, locale }, settings, history, definitions, legacyZeroCostCounts] = await Promise.all([
     getStockProduct(id), getDictionary(), getShopSettings(), getStockHistory({ product: id, page }),
-    getStockUnitDefinitions(),
+    getStockUnitDefinitions(), hasLegacyZeroCostCounts(id),
   ])
   if (!product) notFound()
   const pricing = (await getConfiguredBuyingUnitPrices([product])).get(id) ?? []
@@ -81,7 +81,8 @@ export default async function StockProductPage({ params, searchParams }: {
             includeSinglePieceUnits className="space-y-0 text-base font-medium text-foreground sm:flex sm:flex-wrap sm:gap-x-5" />
         </section>
       )}
-      <StockSettingsForm dictionary={dictionary} market={profile} product={product} definitions={definitions} estimates={estimates} />
+      <StockSettingsForm dictionary={dictionary} market={profile} product={product} definitions={definitions}
+        estimates={estimates} hasLegacyZeroCostCounts={legacyZeroCostCounts} />
       {product.trackStock && <section className="space-y-3">
         <h2 className="text-lg font-semibold">{copy.history}</h2>
         <StockHistoryTable dictionary={dictionary} market={profile} rows={history.docs} />

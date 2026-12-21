@@ -21,7 +21,7 @@ import { createProduct, updateProduct } from '@/services/products'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { addServiceBoardColumn, createServiceBoardSale, getServiceBoardView, removeServiceBoardColumn } from '@/services/service-board'
 import { updateShopSettings } from '@/services/settings'
-import { addExistingStock, adjustStockCount, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, saveStockSettings } from '@/services/stock'
+import { addExistingStock, adjustStockCount, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, hasLegacyZeroCostCounts, saveStockSettings } from '@/services/stock'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
 import { getDailyStockPayments } from '@/services/stock-payments'
 import { createStockUnitDefinition, getStockUnitDefinitions, setStockUnitDefinitionArchived } from '@/services/stock-unit-definitions'
@@ -349,6 +349,72 @@ describe('retail stock and supplier purchases', () => {
     await assert.rejects(finalizeInvoice({
       idempotencyKey: randomUUID(), invoiceType: 'simplified', items: [line],
     }, { cashAccount: 'cash' }), /available unit/)
+  })
+
+  it('applies a later fallback price to unsold unpriced count stock and uses that cost when selling', async () => {
+    await configure('SA')
+    const product = await newProduct('Unpriced opening stock')
+    const definition = await getPackDefinition()
+    const settings = {
+      productId: product.id, trackStock: true, units: [
+        { key: 'piece', definitionId: 'piece', buy: true, sell: true, priceMinor: 500 },
+        { key: pack, definitionId: definition.id, buy: true, sell: true, priceMinor: 4_500 },
+      ],
+    }
+    await saveStockSettings(settings)
+    const count = await adjustStockCount({
+      id: randomUUID(), productId: product.id, countedPieces: 200, expectedRevision: 0, note: 'Opening count',
+    })
+    assert.equal(count.costMinor, 0)
+    assert.equal(count.estimatedPieces, 200)
+    const sell = (quantity: number) => finalizeInvoice({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, stockUnitKey: 'piece', quantityMilliunits: quantity * 1000, unitPriceMinor: 500 }],
+    }, { cashAccount: 'cash' })
+    const earlier = await sell(20)
+    const configured = await saveStockSettings({
+      ...settings, units: [settings.units[0], { ...settings.units[1], fallbackCostMinor: 2500 }],
+    })
+    const payload = await getPayload({ config })
+    const lot = () => payload.findByID({ collection: 'stock-movements', id: count.id, depth: 0 })
+    assert.deepEqual([(await lot()).remainingPieces, (await lot()).costMinor, (await lot()).remainingCostMinor], [180, 45_000, 45_000])
+    assert.equal(configured.stockOnHand, 180)
+    assert.equal((await payload.findByID({ collection: 'invoices', id: earlier.id, depth: 0 })).items[0].cost?.totalCostMinor, 0)
+    assert.equal(estimateStockCost((await getCheckoutStockCosts([configured]))[product.id], 2)?.amountMinor, 500)
+    const later = await sell(2)
+    assert.equal(later.items[0].cost?.totalCostMinor, 500)
+    await saveStockSettings({
+      ...settings, units: [settings.units[0], { ...settings.units[1], fallbackCostMinor: 3000 }],
+    })
+    assert.deepEqual([(await lot()).costMinor, (await lot()).remainingCostMinor], [45_000, 44_500])
+  })
+
+  it('repairs older zero-cost count stock only when selected and preserves explicitly free stock', async () => {
+    await configure('SA')
+    const product = await newProduct('Older opening stock')
+    const settings = {
+      productId: product.id, trackStock: true, units: [
+        { key: 'piece', definitionId: 'piece', buy: true, sell: true, priceMinor: 500 },
+      ],
+    }
+    await saveStockSettings(settings)
+    const count = await adjustStockCount({
+      id: randomUUID(), productId: product.id, countedPieces: 10, expectedRevision: 0, note: 'Legacy count',
+    })
+    const free = await adjustStockCount({
+      id: randomUUID(), productId: product.id, countedPieces: 15, expectedRevision: 1, note: 'Free stock', unitCostMinor: 0,
+    })
+    const payload = await getPayload({ config })
+    await payload.update({ collection: 'stock-movements', id: count.id, data: { estimatedPieces: null } })
+    assert.equal(await hasLegacyZeroCostCounts(product.id), true)
+    const priced = { ...settings, units: [{ ...settings.units[0], fallbackCostMinor: 100 }] }
+    await saveStockSettings(priced)
+    const lot = (id: string) => payload.findByID({ collection: 'stock-movements', id, depth: 0 })
+    assert.equal((await lot(count.id)).costMinor, 0)
+    await saveStockSettings({ ...priced, applyFallbackToLegacyCounts: true })
+    assert.equal((await lot(count.id)).remainingCostMinor, 1000)
+    assert.equal((await lot(free.id)).costMinor, 0)
+    assert.equal(await hasLegacyZeroCostCounts(product.id), false)
   })
 
   it('preserves SKUs and identifies the correct buying or selling pack without collisions', async () => {
