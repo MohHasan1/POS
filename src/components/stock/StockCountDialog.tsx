@@ -12,7 +12,8 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import { decimalToMinor, formatMoney } from '@/lib/money'
+import { parseStockCostRate } from '@/lib/stock-cost-rate'
+import { formatMoney } from '@/lib/money'
 import { countPriceUnits, countValue, resolveCountPrice } from '@/lib/stock-count-cost'
 import type { BuyingEstimate } from '@/lib/product-pricing'
 import { CountCostFields } from './CountCostFields'
@@ -39,9 +40,9 @@ export function StockCountDialog({ dictionary, market, product, estimates }: {
   const initialCount = product.stockOnHand ?? 0
 
   const added = Math.max(0, Number(counted) - initialCount)
-  const manualMinor = manual.trim() ? decimalToMinor(manual, market) : undefined
+  const manualSubminor = manual.trim() ? parseStockCostRate(manual, market) : undefined
   const suggested = resolveCountPrice(product, estimates, unitKey)
-  const price = manualMinor === null ? undefined : resolveCountPrice(product, estimates, unitKey, manualMinor)
+  const price = manualSubminor === null ? undefined : resolveCountPrice(product, estimates, unitKey, undefined, manualSubminor)
   const preview = price && Number.isSafeInteger(added) ? countValue(price, added) : undefined
 
   function changeOpen(value: boolean) {
@@ -60,13 +61,13 @@ export function StockCountDialog({ dictionary, market, product, estimates }: {
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
-    const unitCostMinor = added > 0 ? manualMinor : undefined
-    if (unitCostMinor === null) { setError(copy.invalidRows); return }
+    const unitCostSubminor = added > 0 ? manualSubminor : undefined
+    if (unitCostSubminor === null) { setError(copy.invalidRows); return }
     setError('')
     startTransition(async () => {
       const result = await adjustStockCountAction({
         id: requestId, productId: product.id, countedPieces: Number(counted), expectedRevision: revision,
-        unitCostMinor, costUnitKey: unitKey, note: String(fields.get('note') ?? ''),
+        unitCostSubminor, costUnitKey: unitKey, note: String(fields.get('note') ?? ''),
       })
       if (!result.ok) { setError(result.error); router.refresh(); return }
       toast.success(dictionary.saved)

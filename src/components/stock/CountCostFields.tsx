@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import { formatMoney, minorToDecimal } from '@/lib/money'
+import { formatStockRate, stockRateDecimal } from '@/lib/stock-cost-rate'
 import { buyingPriceSourceLabel } from '@/lib/product-pricing'
 import { countPriceUnits, type CountPrice } from '@/lib/stock-count-cost'
 import { stockUnitLabel } from '@/lib/stock-unit-definitions'
@@ -34,11 +34,12 @@ export function CountCostFields({ dictionary, market, product, unitKey, onUnitCh
         </div>
         <Label className="grid gap-1.5">{market.taxMode === 'saudiVat' ? copy.existingStockUnitCostExVat : copy.manualCost}
           <Input inputMode="decimal" value={manual} onChange={(event) => onManualChange(event.target.value)}
-            placeholder={suggested?.unitKey === unitKey ? minorToDecimal(suggested.amountMinor, market) : ''} />
+            placeholder={suggested?.unitKey === unitKey ? stockRateDecimal(suggested.amountMinor, suggested.amountSubminor, market) : ''} />
+          <span className="text-xs font-normal text-muted-foreground">{copy.buyingRatePrecision}</span>
         </Label>
       </div>
       <p className="text-xs text-muted-foreground">{suggested
-        ? `${copy.suggestedCost} · ${formatMoney(suggested.amountMinor, market)} / ${suggested.unitName} · ${suggested.source === 'manual' ? copy.manualPrice : buyingPriceSourceLabel(dictionary.productDetails, suggested.source)}`
+        ? `${copy.suggestedCost} · ${formatStockRate(suggested.amountMinor, suggested.amountSubminor, market, market.locale)} / ${suggested.unitName} · ${suggested.source === 'manual' ? copy.manualPrice : buyingPriceSourceLabel(dictionary.productDetails, suggested.source)}`
         : copy.costNotSet}.{suggested && ' ' + copy.nextPriceHint}</p>
     </div>
   )

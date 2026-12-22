@@ -35,6 +35,7 @@ import { up as addSavingsGoalAmounts } from '@/migrations/20261216_220956_saving
 import { up as addProductInternalInfo } from '@/migrations/20261220_174107_product_internal_info'
 import { up as addStockCountHistory } from '@/migrations/20261221_173429_stock_count_history'
 import { up as addProductCategories } from '@/migrations/20261221_185210_product_categories'
+import { up as addStockRatePrecision } from '@/migrations/20261222_153222_stock_cost_rate_precision'
 import { up as addCountCostCorrections } from '@/migrations/20261222_101432_stock_count_cost_corrections'
 import { up as addCategoryDetails } from '@/migrations/20261222_092017_category_details'
 import { up as addEmployeePayroll } from '@/lib/payroll-migration'
@@ -96,6 +97,9 @@ describe('SQLite migration reconciliation', () => {
     await addCategoryDetails(args)
     await addCountCostCorrections(args)
     await addCountCostCorrections(args)
+    await addStockRatePrecision(args)
+    await addStockRatePrecision(args)
+    assert((await db.run(sql`PRAGMA table_info(products_stock_units);`)).rows.some(({ name }) => name === 'fallback_cost_subminor'))
     assert((await db.run(sql`PRAGMA table_info(stock_movements);`)).rows.some(({ name }) => name === 'count_cost_source'))
     assert((await db.run(sql`PRAGMA table_info('product_categories');`)).rows.some(({ name }) => name === 'description'))
     assert((await db.run(sql`PRAGMA table_info('products');`)).rows.some(({ name }) => name === 'category_id'))

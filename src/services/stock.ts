@@ -9,6 +9,7 @@ import {
 import type { Product, StockPurchase } from '@/payload-types'
 import { stockUnitDefinitionIdentity } from '@/lib/stock-unit-definitions'
 import { getTrackedProduct, prepareStockMovement, resolveStockUnit, saveStockMovement, withStockTransaction } from './stock-ledger'
+import { stockRateSnapshot } from '@/lib/stock-cost-rate'
 import { countValue, resolveCountPrice, countPriceUnits } from '@/lib/stock-count-cost'
 import { getProductBuyingEstimates } from './product-pricing'
 import { fillUnpricedCountStock } from './stock-count-cost'
@@ -16,6 +17,16 @@ import { assertCountRequestAvailable } from './stock-count-purge'
 import { requireActiveStockUnitDefinition } from './stock-unit-definitions'
 
 const pageSize = 20
+
+function savedUnitRate(minor: number | null | undefined, subminor: number | null | undefined,
+  previousMinor?: number | null, previousSubminor?: number | null) {
+  if (subminor != null) {
+    const rate = stockRateSnapshot(subminor)
+    return { amountMinor: rate.amountMinor, amountSubminor: rate.amountSubminor ?? null }
+  }
+  if (minor !== undefined || subminor === null) return { amountMinor: minor ?? null, amountSubminor: null }
+  return { amountMinor: previousMinor ?? null, amountSubminor: previousSubminor ?? null }
+}
 
 export async function saveStockSettings(input: StockSettingsInput): Promise<Product> {
   const settings = stockSettingsSchema.parse(input)
@@ -55,15 +66,19 @@ export async function saveStockSettings(input: StockSettingsInput): Promise<Prod
       }
       const { name, pieces } = (previous ?? selected)!
       if (unit.key === baseStockUnit && pieces !== 1) throw new Error('The base unit must contain one piece.')
-      const customBuyingPriceMinor = unit.customBuyingPriceMinor === undefined ? previous?.customBuyingPriceMinor : unit.customBuyingPriceMinor
+      const fallback = savedUnitRate(unit.fallbackCostMinor, unit.fallbackCostSubminor,
+        previous?.fallbackCostMinor, previous?.fallbackCostSubminor)
+      const custom = savedUnitRate(unit.customBuyingPriceMinor, unit.customBuyingPriceSubminor,
+        previous?.customBuyingPriceMinor, previous?.customBuyingPriceSubminor)
       const useCustomBuyingPrice = unit.useCustomBuyingPrice ?? previous?.useCustomBuyingPrice ?? false
-      if (useCustomBuyingPrice && customBuyingPriceMinor == null) {
+      if (useCustomBuyingPrice && custom.amountMinor == null) {
         throw new Error('Enter a custom buying price or turn off the override.')
       }
       const externalCode = rawCode?.toUpperCase() || null
       if (externalCode?.startsWith(generatedCodePrefix)) throw new Error('Use a manufacturer code outside the reserved QP- prefix.')
       units.push({ ...unit, id: previous?.id, definition: previousDefinition ?? selected?.id, name, pieces,
-        externalCode, customBuyingPriceMinor, useCustomBuyingPrice })
+        externalCode, fallbackCostMinor: fallback.amountMinor, fallbackCostSubminor: fallback.amountSubminor,
+        customBuyingPriceMinor: custom.amountMinor, customBuyingPriceSubminor: custom.amountSubminor, useCustomBuyingPrice })
     }
     const sellUnit = units.find(({ sell }) => sell)
     if (settings.trackStock && (!sellUnit || !units.some(({ buy }) => buy))) {
@@ -112,10 +127,10 @@ export async function adjustStockCount(input: StockCountInput) {
     }
     const quantity = count.countedPieces - (product.stockOnHand ?? 0)
     if (!quantity) throw new Error('The counted quantity already matches recorded stock.')
-    const costUnitKey = count.costUnitKey ?? (count.unitCostMinor !== undefined ? baseStockUnit : countPriceUnits(product).find(({ sell }) => sell)?.key)
+    const costUnitKey = count.costUnitKey ?? ((count.unitCostMinor !== undefined || count.unitCostSubminor !== undefined) ? baseStockUnit : countPriceUnits(product).find(({ sell }) => sell)?.key)
     const estimates = quantity > 0 ? await getProductBuyingEstimates([product], req) : {}
     const price = quantity > 0 ? resolveCountPrice(product, estimates[product.id] ?? {},
-      costUnitKey, count.unitCostMinor) : undefined
+      costUnitKey, count.unitCostMinor, count.unitCostSubminor) : undefined
     const movement = await prepareStockMovement(req, product, quantity, new Date().toISOString(),
       { kind: 'count', note: count.note, fallback: stockCountFallback(product) },
       checkedStockAmount(countValue(price, Math.max(0, quantity))))
@@ -129,7 +144,7 @@ export async function adjustStockCount(input: StockCountInput) {
 }
 
 export async function addExistingStock(input: ExistingStockInput) {
-  const { id, productId, unitKey, quantity, unitCostMinor } = existingStockSchema.parse(input)
+  const { id, productId, unitKey, quantity, unitCostMinor, unitCostSubminor } = existingStockSchema.parse(input)
   return withStockTransaction(async (req) => {
     const existing = await req.payload.findByID({ collection: 'stock-movements', id, req, depth: 0, disableErrors: true })
     if (existing) return existing
@@ -141,7 +156,7 @@ export async function addExistingStock(input: ExistingStockInput) {
     const unit = resolveStockUnit(product, unitKey, 'buy')
     const pieces = quantity * unit.pieces
     const estimates = await getProductBuyingEstimates([product], req)
-    const price = resolveCountPrice(product, estimates[product.id] ?? {}, unit.key, unitCostMinor)
+    const price = resolveCountPrice(product, estimates[product.id] ?? {}, unit.key, unitCostMinor, unitCostSubminor)
     const movement = await prepareStockMovement(req, product, pieces, new Date().toISOString(),
       { kind: 'count', note: 'Existing stock added from Quick Restock' }, checkedStockAmount(countValue(price, pieces)))
     movement.countCostUnitKey = unit.key

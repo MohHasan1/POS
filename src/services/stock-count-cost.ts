@@ -45,7 +45,7 @@ async function applyCountCost(req: StockRequest, lot: StockMovement, price: Coun
     collection: 'stock-cost-corrections', req, depth: 0,
     data: { id, product, lotId: lot.id, postedAt: new Date().toISOString(),
       remainingPieces: lot.remainingPieces, previousCostMinor, newCostMinor, source: price.source,
-      unitName: price.unitName, piecesPerUnit: price.pieces, unitCostMinor: price.amountMinor, note },
+      unitName: price.unitName, piecesPerUnit: price.pieces, unitCostMinor: price.amountMinor, unitCostSubminor: price.amountSubminor, note },
   })
   await req.payload.update({
     collection: 'stock-movements', req, depth: 0, id: lot.id,
@@ -99,7 +99,7 @@ export async function correctCountCosts(inputs: CountCostCorrectionInput[], miss
       if (lot.remainingPieces !== input.expectedRemainingPieces || lot.remainingCostMinor !== input.expectedRemainingCostMinor) {
         throw new Error('The remaining stock changed. Refresh and review the correction.')
       }
-      const price = resolveCountPrice(product, estimates[product.id] ?? {}, input.unitKey, input.manualMinor)
+      const price = resolveCountPrice(product, estimates[product.id] ?? {}, input.unitKey, input.manualMinor, input.manualSubminor)
       if (!price || countValue(price, lot.remainingPieces) !== input.expectedNewCostMinor) {
         throw new Error('The buying price changed or is missing. Refresh and review the correction.')
       }

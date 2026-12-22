@@ -7,7 +7,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import { decimalToMinor, formatMoney, minorToDecimal } from '@/lib/money'
+import { formatStockRate, parseStockCostRate, stockRateDecimal, stockRateSnapshot } from '@/lib/stock-cost-rate'
+import { formatMoney } from '@/lib/money'
 import { countValue, type CountPrice } from '@/lib/stock-count-cost'
 import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 
@@ -31,9 +32,9 @@ export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, 
 }) {
   const copy = dictionary.stock
   const [manual, setManual] = useState('')
-  const manualMinor = manual.trim() ? decimalToMinor(manual, market) : undefined
-  const price = manualMinor === undefined ? countPrice : manualMinor === null ? undefined :
-    { unitKey: row.unit.key, unitName: row.unit.name, pieces: row.unit.pieces, amountMinor: manualMinor, source: 'manual' as const }
+  const manualSubminor = manual.trim() ? parseStockCostRate(manual, market) : undefined
+  const price = manualSubminor === undefined ? countPrice : manualSubminor === null ? undefined :
+    { unitKey: row.unit.key, unitName: row.unit.name, pieces: row.unit.pieces, ...stockRateSnapshot(manualSubminor), source: 'manual' as const }
   const pieces = Number(row.quantity) * row.unit.pieces
   const preview = price && Number.isSafeInteger(pieces) && pieces > 0 ? countValue(price, pieces) : undefined
   const unitId = 'restock-unit-' + row.key
@@ -72,7 +73,7 @@ export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, 
           <Label key="inventory-cost" className="grid gap-1.5 leading-snug">
             {market.taxMode === 'saudiVat' ? copy.existingStockUnitCostExVat : copy.existingStockUnitCost}
             <Input name="inventoryUnitCost" inputMode="decimal" value={manual} onChange={(event) => setManual(event.target.value)}
-              placeholder={countPrice?.unitKey === row.unit.key ? minorToDecimal(countPrice.amountMinor, market) : ''} />
+              placeholder={countPrice?.unitKey === row.unit.key ? stockRateDecimal(countPrice.amountMinor, countPrice.amountSubminor, market) : ''} />
           </Label>
         ) : (
           <Label key="purchase-price" className="grid gap-1.5 leading-snug">{exactTotal ? copy.totalBuyingPrice : copy.buyingPriceForUnit.replace('{unit}', () => unitLabel(row.unit))}
@@ -91,7 +92,7 @@ export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, 
       </div>
       {stockOnly && <div className="flex flex-wrap justify-between gap-2 text-sm">
         <span className="text-muted-foreground">{countPrice
-          ? `${copy.suggestedCost} · ${formatMoney(countPrice.amountMinor, market)} / ${countPrice.unitName}`
+          ? `${copy.suggestedCost} · ${formatStockRate(countPrice.amountMinor, countPrice.amountSubminor, market, market.locale)} / ${countPrice.unitName}`
           : copy.noSuggestedCost}</span>
         <span>{copy.initialCost} <strong>{preview === undefined ? copy.costNotSet : formatMoney(preview, market)}</strong></span>
       </div>}

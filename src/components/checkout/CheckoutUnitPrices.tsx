@@ -1,6 +1,7 @@
 import type { CheckoutCost } from '@/lib/checkout-cost'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
+import { formatStockRate } from '@/lib/stock-cost-rate'
 import { formatMoney } from '@/lib/money'
 import { buyingPriceSourceLabel, type BuyingEstimate } from '@/lib/product-pricing'
 
@@ -53,7 +54,7 @@ export function CheckoutBuyingPrice({ estimate, dictionary, market, moneyLocale,
       <span className="block text-muted-foreground">{buyingPriceLabel(dictionary, market)}</span>
       {estimate ? (
         <span className="block font-medium">
-          {formatMoney(estimate.amountMinor, market, moneyLocale)}
+          {formatStockRate(estimate.amountMinor, estimate.amountSubminor, market, moneyLocale)}
           <span className="font-normal text-muted-foreground"> · {source}</span>
         </span>
       ) : <span className="block text-muted-foreground">—</span>}

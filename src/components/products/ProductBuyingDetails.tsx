@@ -2,6 +2,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
+import { formatStockRate } from '@/lib/stock-cost-rate'
 import { formatMoney } from '@/lib/money'
 import { buyingPriceSourceLabel, preferredBuyingEstimate, type BuyingUnitPrices, type PurchasePricePoint } from '@/lib/product-pricing'
 
@@ -62,7 +63,7 @@ export function ProductBuyingDetails({ units, chart, dictionary, market, locale 
                       </span>
                     </TableCell>
                     <TableCell className="text-right font-medium tabular-nums">
-                      {money(buyingPrice?.amountMinor)}
+                      {buyingPrice ? formatStockRate(buyingPrice.amountMinor, buyingPrice.amountSubminor, market, locale) : '—'}
                       {buyingPrice && <span className="block text-xs font-normal text-muted-foreground">{buyingPriceSourceLabel(copy, buyingPrice.source)}</span>}
                     </TableCell>
                     {hasPurchases && (

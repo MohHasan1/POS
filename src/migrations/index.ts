@@ -41,6 +41,7 @@ import * as migration_20261221_173429_stock_count_history from './20261221_17342
 import * as migration_20261221_185210_product_categories from './20261221_185210_product_categories';
 import * as migration_20261222_092017_category_details from './20261222_092017_category_details';
 import * as migration_20261222_101432_stock_count_cost_corrections from './20261222_101432_stock_count_cost_corrections';
+import * as migration_20261222_153222_stock_cost_rate_precision from './20261222_153222_stock_cost_rate_precision';
 
 export const migrations = [
   {
@@ -256,6 +257,11 @@ export const migrations = [
   {
     up: migration_20261222_101432_stock_count_cost_corrections.up,
     down: migration_20261222_101432_stock_count_cost_corrections.down,
-    name: '20261222_101432_stock_count_cost_corrections'
+    name: '20261222_101432_stock_count_cost_corrections',
+  },
+  {
+    up: migration_20261222_153222_stock_cost_rate_precision.up,
+    down: migration_20261222_153222_stock_cost_rate_precision.down,
+    name: '20261222_153222_stock_cost_rate_precision'
   },
 ];

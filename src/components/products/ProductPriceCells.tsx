@@ -1,6 +1,7 @@
 import { TableCell } from '@/components/ui/table'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
+import { formatStockRate } from '@/lib/stock-cost-rate'
 import { formatMoney } from '@/lib/money'
 import type { ProductSummary } from '@/lib/pos-types'
 import { buyingPriceSourceLabel, type ProductBuyingEstimates } from '@/lib/product-pricing'
@@ -43,7 +44,7 @@ export function ProductPriceCells({ product, estimates, market, dictionary }: {
             const estimate = estimates?.[key]
             return (
               <div key={key}>
-                <p className="tabular-nums">{estimate ? money(estimate.amountMinor) : '—'}</p>
+                <p className="tabular-nums">{estimate ? formatStockRate(estimate.amountMinor, estimate.amountSubminor, market, market.locale) : '—'}</p>
                 <p className="text-xs text-muted-foreground">
                   {stockUnitLabel(name, pieces, dictionary.stock.pieces)}{estimate && ` · ${buyingPriceSourceLabel(copy, estimate.source)}`}
                 </p>

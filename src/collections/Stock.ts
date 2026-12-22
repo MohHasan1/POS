@@ -100,6 +100,7 @@ export const StockCostCorrections: CollectionConfig = {
     { name: 'unitName', type: 'text', required: true },
     { name: 'piecesPerUnit', type: 'number', required: true },
     { name: 'unitCostMinor', type: 'number', required: true },
+    { name: 'unitCostSubminor', type: 'number', min: 0 },
     { name: 'note', type: 'text' },
   ],
 }

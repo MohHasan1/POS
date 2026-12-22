@@ -2,7 +2,7 @@ import { stockUnits } from './stock'
 import type { Dictionary } from './localization'
 import type { Product } from '@/payload-types'
 
-export type BuyingEstimate = { amountMinor: number; source: 'sameUnit' | 'allPurchases' | 'configured' | 'custom' }
+export type BuyingEstimate = { amountMinor: number; amountSubminor?: number; source: 'sameUnit' | 'allPurchases' | 'configured' | 'custom' }
 export type ProductBuyingEstimates = Record<string, Record<string, BuyingEstimate>>
 
 type PriceRange = { minMinor: number; maxMinor: number; averageMinor: number }
@@ -14,7 +14,9 @@ export type BuyingUnitPrices = {
   observed?: PriceRange
   allPurchasesMinor?: number
   fallbackMinor?: number
+  fallbackSubminor?: number
   customMinor?: number
+  customSubminor?: number
 }
 
 export type PurchasePricePoint = {
@@ -97,14 +99,17 @@ export class BuyingPriceHistory {
 
   prices(product: Product, purchasedUnits: Iterable<HistoricalBuyingUnit> = []): BuyingUnitPrices[] {
     const units = stockUnits(product)
-    const configured: BuyingUnitPrices[] = units.flatMap(({ key, name, pieces, buy, sell, fallbackCostMinor, useCustomBuyingPrice, customBuyingPriceMinor }) => {
+    const configured: BuyingUnitPrices[] = units.flatMap(({ key, name, pieces, buy, sell, fallbackCostMinor, fallbackCostSubminor, useCustomBuyingPrice, customBuyingPriceMinor, customBuyingPriceSubminor }) => {
       const observed = this.byUnit.get(key)?.range()
       const allPurchasesMinor = this.all.average(pieces)
       const fallbackMinor = fallbackCostMinor ?? undefined
       const customMinor = useCustomBuyingPrice ? customBuyingPriceMinor ?? undefined : undefined
       return buy || sell || observed
         ? [{ key, name, pieces, observed, allPurchasesMinor,
-            ...(fallbackMinor !== undefined && { fallbackMinor }), ...(customMinor !== undefined && { customMinor }) }]
+            ...(fallbackMinor !== undefined && { fallbackMinor }),
+            ...(fallbackCostSubminor != null && { fallbackSubminor: fallbackCostSubminor }),
+            ...(customMinor !== undefined && { customMinor }),
+            ...(useCustomBuyingPrice && customBuyingPriceSubminor != null && { customSubminor: customBuyingPriceSubminor }) }]
         : []
     })
     const configuredKeys = new Set(units.map(({ key }) => key))
@@ -126,9 +131,11 @@ export function calculatedBuyingEstimate({ observed, allPurchasesMinor }: Buying
 }
 
 export function preferredBuyingEstimate(unit: BuyingUnitPrices): BuyingEstimate | undefined {
-  if (unit.customMinor !== undefined) return { amountMinor: unit.customMinor, source: 'custom' }
+  if (unit.customMinor !== undefined) return { amountMinor: unit.customMinor, source: 'custom',
+    ...(unit.customSubminor !== undefined && { amountSubminor: unit.customSubminor }) }
   return calculatedBuyingEstimate(unit) ?? (unit.fallbackMinor === undefined
-    ? undefined : { amountMinor: unit.fallbackMinor, source: 'configured' })
+    ? undefined : { amountMinor: unit.fallbackMinor, source: 'configured',
+      ...(unit.fallbackSubminor !== undefined && { amountSubminor: unit.fallbackSubminor }) })
 }
 
 export function buyingPriceSourceLabel(copy: Dictionary['productDetails'], source: BuyingEstimate['source']) {

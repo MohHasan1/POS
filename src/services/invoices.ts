@@ -1,3 +1,4 @@
+import { stockRateTotal } from '@/lib/stock-cost-rate'
 import config from '@payload-config'
 import { getPayload, type PayloadRequest, type Where } from 'payload'
 
@@ -231,7 +232,7 @@ export async function finalizeInvoice(
         : undefined
       if (postsStock && !movement) throw new Error('Stock changes require a database transaction.')
       if (movement) movements.push(movement)
-      const cost = movement?.costMinor ?? (unit.fallbackCostMinor ?? 0) * quantity
+      const cost = movement?.costMinor ?? stockRateTotal(unit.fallbackCostMinor ?? 0, unit.fallbackCostSubminor, quantity)
       items.push({
         ...line,
         cost: { unitCostMinor: Math.round(cost / quantity), totalCostMinor: cost },

@@ -13,6 +13,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatMarketDateTime } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
+import { formatStockRate } from '@/lib/stock-cost-rate'
 import { formatMoney } from '@/lib/money'
 import { countValue, type MissingCountCostRow } from '@/lib/stock-count-cost'
 
@@ -82,7 +83,7 @@ export function MissingCountCostsTable({ rows, dictionary, market }: {
               {lot.note && <p className="text-xs text-muted-foreground">{lot.note}</p>}</TableCell>
             <TableCell>{formatMarketDateTime(lot.postedAt, market, market.locale)}</TableCell>
             <TableCell className="text-right">{lot.remainingPieces}</TableCell>
-            <TableCell>{price ? `${formatMoney(price.amountMinor, market)} / ${price.unitName}` : copy.noSuggestedCost}</TableCell>
+            <TableCell>{price ? `${formatStockRate(price.amountMinor, price.amountSubminor, market, market.locale)} / ${price.unitName}` : copy.noSuggestedCost}</TableCell>
             <TableCell className="text-right font-medium">{price ? formatMoney(countValue(price, lot.remainingPieces), market) : '—'}</TableCell>
           </TableRow>
         ))}</TableBody>

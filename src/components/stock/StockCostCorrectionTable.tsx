@@ -2,6 +2,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatMarketDateTime } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
+import { formatStockRate } from '@/lib/stock-cost-rate'
 import { formatMoney } from '@/lib/money'
 import { buyingPriceSourceLabel } from '@/lib/product-pricing'
 import type { StockCostCorrection } from '@/payload-types'
@@ -25,7 +26,7 @@ export function StockCostCorrectionTable({ dictionary, market, rows }: {
         <TableRow key={row.id}>
           <TableCell>{formatMarketDateTime(row.postedAt, market, market.locale)}</TableCell>
           <TableCell>
-            <p>{formatMoney(row.unitCostMinor, market)} / {row.unitName} ({row.piecesPerUnit} {copy.pieces})</p>
+            <p>{formatStockRate(row.unitCostMinor, row.unitCostSubminor, market, market.locale)} / {row.unitName} ({row.piecesPerUnit} {copy.pieces})</p>
             <p className="text-xs text-muted-foreground">{row.source === 'manual' ? copy.manualPrice : buyingPriceSourceLabel(dictionary.productDetails, row.source)}</p>
           </TableCell>
           <TableCell className="text-right">{row.remainingPieces}</TableCell>

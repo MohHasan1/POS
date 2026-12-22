@@ -12,7 +12,8 @@ import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import { decimalToMinor, formatMoney } from '@/lib/money'
+import { parseStockCostRate } from '@/lib/stock-cost-rate'
+import { formatMoney } from '@/lib/money'
 import type { BuyingEstimate } from '@/lib/product-pricing'
 import { countPriceUnits, countValue, formatCountCostPerPiece, isUnpricedCount, resolveCountPrice } from '@/lib/stock-count-cost'
 import type { Product, StockMovement } from '@/payload-types'
@@ -32,22 +33,22 @@ export function StockCostCorrectionDialog({ dictionary, market, product, lot, es
   const [id, setId] = useState('')
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
-  const manualMinor = manual.trim() ? decimalToMinor(manual, market) : undefined
+  const manualSubminor = manual.trim() ? parseStockCostRate(manual, market) : undefined
   const suggested = resolveCountPrice(product, estimates, unitKey)
-  const price = manualMinor === null ? undefined : resolveCountPrice(product, estimates, unitKey, manualMinor)
+  const price = manualSubminor === null ? undefined : resolveCountPrice(product, estimates, unitKey, undefined, manualSubminor)
   const newCost = price ? countValue(price, lot.remainingPieces) : undefined
   const money = (amount: number) => formatMoney(amount, market, market.locale)
   const missing = isUnpricedCount(lot)
   const currentPerPiece = missing ? '—' : formatCountCostPerPiece(lot.remainingCostMinor, lot.remainingPieces, market)
-  const correctedPerPiece = price ? formatCountCostPerPiece(price.amountMinor, price.pieces, market) : '—'
+  const correctedPerPiece = price ? formatCountCostPerPiece(price.amountMinor, price.pieces, market, price.amountSubminor) : '—'
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (newCost === undefined || manualMinor === null) return
+    if (newCost === undefined || manualSubminor === null) return
     const note = String(new FormData(event.currentTarget).get('note') ?? '')
     const input = { id, productId: product.id, movementId: lot.id,
       expectedRemainingPieces: lot.remainingPieces, expectedRemainingCostMinor: lot.remainingCostMinor,
-      expectedNewCostMinor: newCost, unitKey, manualMinor, note }
+      expectedNewCostMinor: newCost, unitKey, manualSubminor, note }
     setError('')
     startTransition(async () => {
       const result = await correctCountCostsAction([input])

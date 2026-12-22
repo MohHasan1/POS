@@ -10,6 +10,7 @@ import { previewCheckoutPurchase } from '@/lib/checkout-purchase-preview'
 import { MARKET_PROFILES } from '@/lib/market'
 import { filterInventory, inventoryByCategory, inventoryQuery, summarizeInventory } from '@/lib/inventory-stats'
 import { productCategoryId, uncategorized } from '@/lib/product-categories'
+import { formatStockRate, parseStockCostRate, stockRateDecimal } from '@/lib/stock-cost-rate'
 import { formatCountCostPerPiece } from '@/lib/stock-count-cost'
 import { findScan, stockSalePiecesByProduct, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
 import { getBusinessReport } from '@/services/business-reporting'
@@ -557,8 +558,76 @@ describe('retail stock and supplier purchases', () => {
     assert.equal(formatCountCostPerPiece(5000, 10, sa), formatCountCostPerPiece(500, 1, sa))
     assert.match(formatCountCostPerPiece(7750, 12, sa), /^≈ .*6\.4583/)
     assert.match(formatCountCostPerPiece(7750, 12, bd), /^≈ ৳6\.4583/)
-    assert.match(formatCountCostPerPiece(1, 2, sa), /0\.0050/)
+    assert.match(formatCountCostPerPiece(1, 2, sa), /0\.005\b/)
     assert.match(formatCountCostPerPiece(0, 10, bd), /৳0\.00/)
+  })
+
+  it('preserves six-decimal unit buying rates while rounding only posted totals', async () => {
+    const market = await configure('SA')
+    const product = await newProduct('Precise stock rate fixture')
+    const base = { key: 'piece', definitionId: 'piece', buy: true, sell: true, priceMinor: 12000 }
+    const settings = { productId: product.id, trackStock: true, units: [base] }
+    await saveStockSettings(settings)
+    const count = await adjustStockCount({
+      id: randomUUID(), productId: product.id, countedPieces: 120, expectedRevision: 0, note: 'Opening',
+    })
+    const rate = parseStockCostRate('4.166667', market)!
+    assert.equal(rate, 4166667)
+    assert.equal(parseStockCostRate('4.1666671', market), null)
+    const priced = await saveStockSettings({ ...settings, units: [{ ...base, fallbackCostSubminor: rate }] })
+    const unit = stockUnits(priced)[0]
+    assert.equal(unit.fallbackCostMinor, 417)
+    assert.equal(unit.fallbackCostSubminor, rate)
+    assert.equal(stockRateDecimal(unit.fallbackCostMinor!, unit.fallbackCostSubminor, market), '4.166667')
+    const estimate = (await getProductBuyingEstimates([priced]))[product.id].piece
+    assert.deepEqual(estimate, { amountMinor: 417, amountSubminor: rate, source: 'configured' })
+    assert.match(formatStockRate(estimate.amountMinor, estimate.amountSubminor, market), /4\.166667/)
+    assert.equal((await getInventorySnapshot(market, product.id)).rows[0].stockCostMinor, 50000)
+    const customRate = parseStockCostRate('6.123456', market)!
+    const custom = await saveStockSettings({ ...settings, units: [{ ...base, fallbackCostSubminor: rate,
+      useCustomBuyingPrice: true, customBuyingPriceSubminor: customRate }] })
+    assert.equal((await getProductBuyingEstimates([custom]))[product.id].piece.amountSubminor, customRate)
+    const added = await addExistingStock({ id: randomUUID(), productId: product.id, unitKey: 'piece', quantity: 3 })
+    assert.equal(added.costMinor, 1837)
+    const newRate = parseStockCostRate('4.333333', market)!
+    const [correction] = await correctCountCosts([{
+      id: randomUUID(), productId: product.id, movementId: count.id, expectedRemainingPieces: 120,
+      expectedRemainingCostMinor: 50000, expectedNewCostMinor: 52000, unitKey: 'piece', manualSubminor: newRate,
+    }])
+    assert.equal(correction.unitCostSubminor, newRate)
+    assert.equal((await getInventorySnapshot(market, product.id)).rows[0].stockCostMinor, 53837)
+    const stocked = (await getStockProduct(product.id))!
+    const item = { productId: product.id, stockUnitKey: 'piece', quantityMilliunits: 135000, unitPriceMinor: 12000 }
+    const cost = estimateCartCosts(await getCheckoutStockCosts([stocked]), [{ ...item, piecesPerUnit: 1 }])[0]
+    assert.equal(cost?.amountMinor, 58837)
+    const sale = await finalizeInvoice({ idempotencyKey: randomUUID(), invoiceType: 'simplified', items: [item] },
+      { cashAccount: 'cash' })
+    assert.equal(sale.items[0].cost?.totalCostMinor, 58837)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, -12)
+    // Replacing older two-decimal settings clears the high-precision override safely.
+    const reset = await saveStockSettings({ ...settings, units: [{ ...base, fallbackCostMinor: 500,
+      useCustomBuyingPrice: false, customBuyingPriceMinor: null }] })
+    assert.equal(stockUnits(reset)[0].fallbackCostSubminor ?? null, null)
+    assert.deepEqual((await getProductBuyingEstimates([reset]))[product.id].piece, { amountMinor: 500, source: 'configured' })
+  })
+
+  it('supports precise fallback costs for Bangladesh historical sales and manual stock additions', async () => {
+    const market = await configure('BD')
+    const product = await newProduct('BD precise rate fixture')
+    const base = { key: 'piece', definitionId: 'piece', buy: true, sell: true, priceMinor: 12000 }
+    const rate = parseStockCostRate('0.333333', market)!
+    const current = await saveStockSettings({ productId: product.id, trackStock: true,
+      units: [{ ...base, fallbackCostSubminor: rate }] })
+    const item = { productId: product.id, stockUnitKey: 'piece', quantityMilliunits: 3000, unitPriceMinor: 12000 }
+    assert.deepEqual(estimateCartCosts(await getCheckoutStockCosts([current]), [{ ...item, piecesPerUnit: 1 }], false),
+      [{ amountMinor: 100, source: 'configured' }])
+    assert.equal(formatStockRate(33, rate, market), '৳0.333333')
+    const count = await adjustStockCount({ id: randomUUID(), productId: product.id, countedPieces: 3,
+      expectedRevision: 0, note: 'Manual', unitCostSubminor: rate })
+    assert.equal(count.costMinor, 100)
+    const added = await addExistingStock({ id: randomUUID(), productId: product.id, quantity: 3, unitKey: 'piece', unitCostSubminor: 166667 })
+    assert.equal(added.costMinor, 50)
+    assert.equal((await getInventorySnapshot(market, product.id)).rows[0].stockCostMinor, 150)
   })
 
   it('values count adjustments by unit and preferred price, then corrects only remaining cost', async () => {

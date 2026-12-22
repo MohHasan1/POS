@@ -325,7 +325,9 @@ export interface Product {
         sell: boolean;
         priceMinor?: number | null;
         fallbackCostMinor?: number | null;
+        fallbackCostSubminor?: number | null;
         customBuyingPriceMinor?: number | null;
+        customBuyingPriceSubminor?: number | null;
         useCustomBuyingPrice?: boolean | null;
         externalCode?: string | null;
         id?: string | null;
@@ -970,6 +972,7 @@ export interface StockCostCorrection {
   unitName: string;
   piecesPerUnit: number;
   unitCostMinor: number;
+  unitCostSubminor?: number | null;
   note?: string | null;
   updatedAt: string;
   createdAt: string;
@@ -1419,7 +1422,9 @@ export interface ProductsSelect<T extends boolean = true> {
         sell?: T;
         priceMinor?: T;
         fallbackCostMinor?: T;
+        fallbackCostSubminor?: T;
         customBuyingPriceMinor?: T;
+        customBuyingPriceSubminor?: T;
         useCustomBuyingPrice?: T;
         externalCode?: T;
         id?: T;
@@ -1986,6 +1991,7 @@ export interface StockCostCorrectionsSelect<T extends boolean = true> {
   unitName?: T;
   piecesPerUnit?: T;
   unitCostMinor?: T;
+  unitCostSubminor?: T;
   note?: T;
   updatedAt?: T;
   createdAt?: T;

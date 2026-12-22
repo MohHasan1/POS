@@ -2,9 +2,9 @@ import { z } from 'zod'
 
 import type { Product, StockMovement } from '@/payload-types'
 import type { MarketProfile } from './market'
-import { formatMoney } from './money'
+import { formatStockRate, stockCostRateSubminor, stockRateSnapshot, stockRateTotal } from './stock-cost-rate'
 import type { BuyingEstimate } from './product-pricing'
-import { baseStockUnit, maxStockAmount, maxStockPieces, proportionalStockCost, stockUnitKeySchema, stockUnits } from './stock'
+import { baseStockUnit, maxStockAmount, maxStockPieces, proportionalStockCost, stockCostRateSchema, stockUnitKeySchema, stockUnits } from './stock'
 
 type CountProduct = Pick<Product, 'id' | 'trackStock' | 'stockUnits' | 'priceMinor'>
 export type CountPrice = {
@@ -12,6 +12,7 @@ export type CountPrice = {
   unitName: string
   pieces: number
   amountMinor: number
+  amountSubminor?: number
   source: BuyingEstimate['source'] | 'manual'
 }
 
@@ -24,11 +25,14 @@ export function countPriceUnits(product: CountProduct) {
 
 export function resolveCountPrice(
   product: CountProduct, estimates: Record<string, BuyingEstimate>,
-  unitKey?: string, manualMinor?: number,
+  unitKey?: string, manualMinor?: number, manualSubminor?: number,
 ): CountPrice | undefined {
   const units = countPriceUnits(product)
   const selected = unitKey ? units.find(({ key }) => key === unitKey) : units.find(({ sell }) => sell) ?? units[0]
   if (!selected) throw new Error('Choose an available cost unit.')
+  if (manualSubminor !== undefined) {
+    return { unitKey: selected.key, unitName: selected.name, pieces: selected.pieces, ...stockRateSnapshot(manualSubminor), source: 'manual' }
+  }
   if (manualMinor !== undefined) {
     return { unitKey: selected.key, unitName: selected.name, pieces: selected.pieces, amountMinor: manualMinor, source: 'manual' }
   }
@@ -46,18 +50,15 @@ export function resolveCountPrice(
 }
 
 export function countValue(price: CountPrice | undefined, pieces: number) {
-  return price ? proportionalStockCost(price.amountMinor, pieces, price.pieces) : 0
+  return price ? stockRateTotal(price.amountMinor, price.amountSubminor, pieces, price.pieces) : 0
 }
 
 /** Show sub-minor-unit buying rates with extra precision without rounding stored lot costs. */
-export function formatCountCostPerPiece(amountMinor: number, pieces: number, market: MarketProfile) {
-  const perPiece = amountMinor / pieces
-  if (Number.isInteger(perPiece)) return formatMoney(perPiece, market, market.locale)
-  const extraDigits = 2
-  const scale = 10 ** extraDigits
-  const rounded = proportionalStockCost(amountMinor, scale, pieces)
-  const approximate = BigInt(rounded) * BigInt(pieces) !== BigInt(amountMinor) * BigInt(scale)
-  const formatted = formatMoney(rounded, { ...market, minorUnitDigits: market.minorUnitDigits + extraDigits }, market.locale)
+export function formatCountCostPerPiece(amountMinor: number, pieces: number, market: MarketProfile, amountSubminor?: number) {
+  const rate = stockCostRateSubminor(amountMinor, amountSubminor)
+  const rounded = proportionalStockCost(rate, 1, pieces)
+  const approximate = BigInt(rounded) * BigInt(pieces) !== BigInt(rate)
+  const formatted = formatStockRate(0, rounded, market, market.locale)
   return approximate ? '≈ ' + formatted : formatted
 }
 
@@ -78,6 +79,7 @@ export const countCostCorrectionSchema = z.object({
   expectedNewCostMinor: z.int().min(0).max(maxStockAmount),
   unitKey: stockUnitKeySchema.optional(),
   manualMinor: z.int().min(0).max(maxStockAmount).optional(),
+  manualSubminor: stockCostRateSchema.optional(),
   note: z.string().trim().max(500).optional(),
 })
 export type CountCostCorrectionInput = z.input<typeof countCostCorrectionSchema>

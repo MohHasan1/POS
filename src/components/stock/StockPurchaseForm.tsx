@@ -17,6 +17,7 @@ import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { decimalToMinor, formatMoney, minorToDecimal } from '@/lib/money'
 import type { BuyingEstimate } from '@/lib/product-pricing'
+import { parseStockCostRate } from '@/lib/stock-cost-rate'
 import { resolveCountPrice } from '@/lib/stock-count-cost'
 import type { ProductSummary } from '@/lib/pos-types'
 import {
@@ -168,7 +169,7 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
       const cost = text('inventoryUnitCost')
       const result = existingStockSchema.safeParse({
         id, productId: row?.product.id, unitKey: row?.unit.key, quantity: Number(row?.quantity),
-        unitCostMinor: cost === undefined ? undefined : decimalToMinor(cost, market),
+        unitCostSubminor: cost === undefined ? undefined : parseStockCostRate(cost, market),
       })
       if (!result.success) { setError(copy.invalidRows); return }
       saveStockChange(() => addExistingStockAction(result.data))

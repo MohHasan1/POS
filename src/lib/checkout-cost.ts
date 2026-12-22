@@ -1,4 +1,5 @@
-import { allocatedPurchaseCost, proportionalStockCost } from './stock'
+import { stockRateTotal } from './stock-cost-rate'
+import { allocatedPurchaseCost, proportionalStockCost, type StockFallback } from './stock'
 
 type CostLot = {
   remainingPieces: number
@@ -8,8 +9,8 @@ type CostLot = {
 
 export type CheckoutStockCosts = Record<string, {
   lots: CostLot[]
-  fallback: { pieces: number; costMinor: number } | null
-  unitFallbacks: Record<string, { pieces: number; costMinor: number }>
+  fallback: StockFallback | null
+  unitFallbacks: Record<string, StockFallback>
 }>
 
 type CostPosition = { index: number; remainder?: CostLot }
@@ -47,7 +48,7 @@ export function estimateStockCost(
   const fallback = stock.fallback ?? (stockUnitKey ? stock.unitFallbacks[stockUnitKey] : undefined)
   if (!fallback) return undefined
   return {
-    amountMinor: cost + proportionalStockCost(fallback.costMinor, remaining, fallback.pieces),
+    amountMinor: cost + stockRateTotal(fallback.costMinor, fallback.costSubminor, remaining, fallback.pieces),
     source: 'estimated',
   }
 }
@@ -62,14 +63,14 @@ export function estimateCartCosts(stock: CheckoutStockCosts, lines: readonly {
   piecesPerUnit?: number
   stockUnitKey?: string
   unitCostMinor?: number | null
-}[], deductFromStock = true) {
+}[], deductFromStock = true): (CheckoutCost | undefined)[] {
   const positions = new Map<string, CostPosition>()
   return lines.map(({ productId, quantityMilliunits, piecesPerUnit, stockUnitKey, unitCostMinor }) => {
     const inventory = productId ? stock[productId] : undefined
     if (inventory && productId && piecesPerUnit) {
       if (!deductFromStock) {
         const fallback = stockUnitKey ? inventory.unitFallbacks[stockUnitKey] : undefined
-        return configuredCheckoutCost(fallback?.costMinor, quantityMilliunits)
+        return fallback ? { amountMinor: stockRateTotal(fallback.costMinor, fallback.costSubminor, quantityMilliunits, 1000), source: 'configured' } : undefined
       }
       const position = positions.get(productId) ?? { index: 0 }
       positions.set(productId, position)

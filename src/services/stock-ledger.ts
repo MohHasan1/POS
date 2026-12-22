@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import config from '@payload-config'
 import { getPayload, type PayloadRequest } from 'payload'
 
+import { stockRateTotal } from '@/lib/stock-cost-rate'
 import { allocatedPurchaseCost, checkedStockAmount, maxStockPieces, proportionalStockCost, stockFallback, stockUnits } from '@/lib/stock'
 import type { MoneyPerson, Product, StockMovement } from '@/payload-types'
 
@@ -90,7 +91,7 @@ async function consumeLots(req: StockRequest, product: Product, pieces: number,
     })
     estimatedCost = latest
       ? proportionalStockCost(latest.costMinor, missingPieces, latest.quantityPieces)
-      : fallback ? proportionalStockCost(fallback.costMinor, missingPieces, fallback.pieces) : 0
+      : fallback ? stockRateTotal(fallback.costMinor, fallback.costSubminor, missingPieces, fallback.pieces) : 0
   }
   const cost = allocations.reduce((sum, entry) => sum + entry.costMinor, estimatedCost)
   return { allocations, estimatedPieces: missingPieces, costMinor: checkedStockAmount(cost) }

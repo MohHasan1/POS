@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
+import { parseStockCostRate, stockRateDecimal } from '@/lib/stock-cost-rate'
 import { decimalToMinor, minorToDecimal } from '@/lib/money'
 import type { BuyingEstimate } from '@/lib/product-pricing'
 import { baseStockUnit, stockUnitDefinitionId, stockUnits } from '@/lib/stock'
@@ -38,8 +39,8 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
       key: unit.key, name: unit.name, pieces: unit.pieces, buy: unit.buy, sell: unit.sell,
       definitionId: stockUnitDefinitionId(unit.definition),
       price: minorToDecimal(unit.priceMinor, market),
-      fallback: unit.fallbackCostMinor == null ? '' : minorToDecimal(unit.fallbackCostMinor, market),
-      customBuyingPrice: unit.customBuyingPriceMinor == null ? '' : minorToDecimal(unit.customBuyingPriceMinor, market),
+      fallback: unit.fallbackCostMinor == null ? '' : stockRateDecimal(unit.fallbackCostMinor, unit.fallbackCostSubminor, market),
+      customBuyingPrice: unit.customBuyingPriceMinor == null ? '' : stockRateDecimal(unit.customBuyingPriceMinor, unit.customBuyingPriceSubminor, market),
       useCustomBuyingPrice: unit.useCustomBuyingPrice ?? false,
       externalCode: unit.externalCode ?? '',
     }))
@@ -62,9 +63,9 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
     const rows = units.map(({ key, definitionId, buy, sell, externalCode, price, fallback, customBuyingPrice, useCustomBuyingPrice }) => ({
       key, definitionId, buy, sell, externalCode,
       priceMinor: decimalToMinor(price, market) ?? undefined,
-      fallbackCostMinor: decimalToMinor(fallback, market),
+      fallbackCostSubminor: parseStockCostRate(fallback, market),
       useCustomBuyingPrice,
-      customBuyingPriceMinor: decimalToMinor(customBuyingPrice, market),
+      customBuyingPriceSubminor: parseStockCostRate(customBuyingPrice, market),
     }))
     const form = event.currentTarget
     const missingPrice = track && rows.find(({ sell, priceMinor }) => sell && priceMinor === undefined)
@@ -73,15 +74,15 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
       form.querySelector<HTMLInputElement>('#stock-selling-price-' + missingPrice.key)?.focus()
       return
     }
-    const invalidFallback = track && rows.find(({ fallbackCostMinor }, index) =>
-      units[index].fallback.trim() && fallbackCostMinor === null)
+    const invalidFallback = track && rows.find(({ fallbackCostSubminor }, index) =>
+      units[index].fallback.trim() && fallbackCostSubminor === null)
     if (invalidFallback) {
       setError(copy.invalidFallbackPrice)
       form.querySelector<HTMLInputElement>('#stock-fallback-price-' + invalidFallback.key)?.focus()
       return
     }
-    const invalidCustom = track && rows.find(({ useCustomBuyingPrice, customBuyingPriceMinor }) =>
-      useCustomBuyingPrice && customBuyingPriceMinor === null)
+    const invalidCustom = track && rows.find(({ useCustomBuyingPrice, customBuyingPriceSubminor }) =>
+      useCustomBuyingPrice && customBuyingPriceSubminor === null)
     if (invalidCustom) {
       setError(copy.invalidCustomBuyingPrice)
       form.querySelector<HTMLInputElement>('#stock-custom-price-' + invalidCustom.key)?.focus()

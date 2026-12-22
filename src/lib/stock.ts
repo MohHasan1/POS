@@ -1,11 +1,13 @@
 import type { Invoice, Product } from '@/payload-types'
 import { z } from 'zod'
 
+import { stockCostRateScale } from './stock-cost-rate'
 import { pieceDefinition, stockUnitDefinitionIdSchema } from './stock-unit-definitions'
 
 export const baseStockUnit = pieceDefinition.id
 export const generatedCodePrefix = 'QP-'
 export const maxStockAmount = 99_999_999_999
+export const stockCostRateSchema = z.int().min(0).max(maxStockAmount * stockCostRateScale)
 export const maxStockPieces = 1_000_000_000
 const maxPurchaseQuantity = 100_000
 export const stockLevels = ['allStock', 'inStock', 'low', 'zero', 'negative'] as const
@@ -25,7 +27,9 @@ export const stockSettingsSchema = z.object({
     sell: z.boolean(),
     priceMinor: z.int().min(0).max(100_000_000).optional(),
     fallbackCostMinor: z.int().min(0).max(maxStockAmount).nullable().optional(),
+    fallbackCostSubminor: stockCostRateSchema.nullable().optional(),
     customBuyingPriceMinor: z.int().min(0).max(maxStockAmount).nullable().optional(),
+    customBuyingPriceSubminor: stockCostRateSchema.nullable().optional(),
     useCustomBuyingPrice: z.boolean().optional(),
     externalCode: optionalText(80),
   })).min(1).max(30),
@@ -67,6 +71,7 @@ export const stockCountSchema = z.object({
   countedPieces: z.int().min(0).max(maxStockPieces),
   expectedRevision: z.int().min(0),
   unitCostMinor: z.int().min(0).max(maxStockAmount).optional(),
+  unitCostSubminor: stockCostRateSchema.optional(),
   costUnitKey: stockUnitKeySchema.optional(),
   note: z.string().trim().min(1).max(500),
 })
@@ -74,6 +79,7 @@ export const stockCountSchema = z.object({
 export const existingStockSchema = stockUnitQuantity.extend({
   id: z.uuid(),
   unitCostMinor: purchaseMoneySchema.optional(),
+  unitCostSubminor: stockCostRateSchema.optional(),
 })
 
 export const countHistoryChangeSchema = z.object({
@@ -117,10 +123,13 @@ export function stockUnits(product: StockProduct) {
   }))
 }
 
-type FallbackUnit = { fallbackCostMinor?: number | null; pieces: number }
+type FallbackUnit = { fallbackCostMinor?: number | null; fallbackCostSubminor?: number | null; pieces: number }
+export type StockFallback = { pieces: number; costMinor: number; costSubminor?: number }
 
-export function stockFallback(unit?: FallbackUnit) {
-  return unit?.fallbackCostMinor == null ? null : { pieces: unit.pieces, costMinor: unit.fallbackCostMinor }
+export function stockFallback(unit?: FallbackUnit): StockFallback | null {
+  if (unit?.fallbackCostMinor == null) return null
+  return { pieces: unit.pieces, costMinor: unit.fallbackCostMinor,
+    ...(unit.fallbackCostSubminor != null && { costSubminor: unit.fallbackCostSubminor }) }
 }
 
 export function stockCountFallback(product: StockProduct) {

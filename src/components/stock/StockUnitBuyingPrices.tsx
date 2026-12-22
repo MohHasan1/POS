@@ -3,7 +3,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import { formatMoney } from '@/lib/money'
+import { formatStockRate } from '@/lib/stock-cost-rate'
 import { buyingPriceSourceLabel, type BuyingEstimate } from '@/lib/product-pricing'
 
 import type { StockUnitDraft } from './StockUnitSettings'
@@ -24,7 +24,7 @@ export function StockUnitBuyingPrices({ dictionary, market, unit, estimate, onCh
         <div className="space-y-1.5">
           <p className="text-sm font-medium">{dictionary.productDetails.buyingEstimate}</p>
           <p className="text-sm tabular-nums">
-            {estimate ? formatMoney(estimate.amountMinor, market) : '—'}
+            {estimate ? formatStockRate(estimate.amountMinor, estimate.amountSubminor, market, market.locale) : '—'}
             {estimate && <span className="text-xs text-muted-foreground"> · {buyingPriceSourceLabel(dictionary.productDetails, estimate.source)}</span>}
           </p>
         </div>
@@ -32,6 +32,7 @@ export function StockUnitBuyingPrices({ dictionary, market, unit, estimate, onCh
           {copy.fallbackCostLabel} ({market.currencyCode})
           <Input id={`stock-fallback-price-${unit.key}`} inputMode="decimal" value={unit.fallback}
             onChange={(event) => onChange({ fallback: event.target.value })} />
+          <span className="text-xs font-normal text-muted-foreground">{copy.buyingRatePrecision}</span>
         </Label>
       </div>
       <Label className="leading-snug">
@@ -44,6 +45,7 @@ export function StockUnitBuyingPrices({ dictionary, market, unit, estimate, onCh
           {dictionary.productDetails.customBuyingPrice} ({market.currencyCode})
           <Input id={`stock-custom-price-${unit.key}`} inputMode="decimal" value={unit.customBuyingPrice}
             onChange={(event) => onChange({ customBuyingPrice: event.target.value })} />
+          <span className="text-xs font-normal text-muted-foreground">{copy.buyingRatePrecision}</span>
         </Label>
       )}
     </div>

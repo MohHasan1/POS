@@ -11,7 +11,9 @@ export function StockUnitEquivalents({ product, dictionary, locale, includeSingl
   includeSinglePieceUnits?: boolean
   className?: string
 }) {
-  const units = stockUnits(product).filter(({ pieces, buy, sell }) => (includeSinglePieceUnits || pieces > 1) && (buy || sell))
+  const units = stockUnits(product)
+    .filter(({ pieces, buy, sell }) => (includeSinglePieceUnits || pieces > 1) && (buy || sell))
+    .sort((a, b) => a.pieces - b.pieces || a.name.localeCompare(b.name, locale))
   if (!units.length) return null
 
   const onHand = product.stockOnHand ?? 0
