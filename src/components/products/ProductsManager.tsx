@@ -8,6 +8,7 @@ import { ProductEditorDialog } from '@/components/products/ProductEditorDialog'
 import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
 import { ProductPriceCells } from '@/components/products/ProductPriceCells'
 import { ProductRowActions } from '@/components/products/ProductRowActions'
+import { ProductCategorySelect } from '@/components/products/ProductCategorySelect'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -27,6 +28,7 @@ import {
   type SecondaryLanguage,
 } from '@/lib/market'
 import type { ProductSummary } from '@/lib/pos-types'
+import { allCategories, productCategoryId, uncategorized, type ProductCategorySummary } from '@/lib/product-categories'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
 import type { StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 
@@ -40,6 +42,7 @@ export function ProductsManager({
   secondaryLanguage,
   autoTranslateProducts,
   stockUnitDefinitions,
+  categories,
 }: {
   buyingEstimates: ProductBuyingEstimates
   defaultPriceIncludesVat: boolean
@@ -50,14 +53,17 @@ export function ProductsManager({
   secondaryLanguage: SecondaryLanguage
   autoTranslateProducts: boolean
   stockUnitDefinitions: StockUnitDefinitionSummary[]
+  categories: ProductCategorySummary[]
 }) {
   const [search, setSearch] = useState('')
+  const [category, setCategory] = useState(allCategories)
   const [editing, setEditing] = useState<ProductSummary | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
   const formReturnFocus = useRef<RefObject<HTMLButtonElement | null>>(addButton)
   const query = search.trim().toLocaleLowerCase()
   const filtered = products.filter((product) =>
+    (category === allCategories || (productCategoryId(product.category) ?? uncategorized) === category) &&
     [product.nameEnglish, product.nameBangla, product.nameArabic, product.sku]
       .filter(Boolean)
       .some((value) => value!.toLocaleLowerCase().includes(query)),
@@ -86,7 +92,10 @@ export function ProductsManager({
             value={search}
           />
         </div>
-        {query && <p role="status" className="text-sm text-muted-foreground">
+        <div className="w-full sm:max-w-48">
+          <ProductCategorySelect categories={categories} dictionary={dictionary} value={category} onChange={setCategory} filter />
+        </div>
+        {(query || category !== allCategories) && <p role="status" className="text-sm text-muted-foreground">
           {dictionary.productOverview.matching
             .replace('{count}', filtered.length.toLocaleString(numberLocale))
             .replace('{total}', products.length.toLocaleString(numberLocale))}
@@ -104,6 +113,7 @@ export function ProductsManager({
               <TableHead>{dictionary.secondaryProductLanguage}</TableHead>
             )}
             <TableHead>{dictionary.sku}</TableHead>
+            <TableHead>{dictionary.productCategories.category}</TableHead>
             <TableHead>{dictionary.stock.sellingPrice}</TableHead>
             <TableHead>{dictionary.productDetails.buyingCost}</TableHead>
             <TableHead className="w-14 text-center">{dictionary.status}</TableHead>
@@ -119,7 +129,7 @@ export function ProductsManager({
             return <TableRow key={product.id}>
               <TableCell className="text-center tabular-nums text-muted-foreground">{(index + 1).toLocaleString(numberLocale)}</TableCell>
               <TableCell>
-                <div className="flex max-w-56 items-center gap-1">
+                <div className="flex max-w-80 items-center gap-1">
                   <Link href={`/products/${encodeURIComponent(product.id)}`} prefetch={false}
                     title={product.nameEnglish} className="min-w-0 truncate font-medium underline underline-offset-4">
                     {product.nameEnglish}
@@ -133,6 +143,9 @@ export function ProductsManager({
                 </TableCell>
               )}
               <TableCell><span className="block max-w-36 truncate" title={product.sku ?? undefined}>{product.sku || '—'}</span></TableCell>
+              <TableCell className="text-muted-foreground">
+                {categories.find(({ id }) => id === productCategoryId(product.category))?.name ?? dictionary.productCategories.uncategorized}
+              </TableCell>
               <ProductPriceCells product={product} estimates={buyingEstimates[product.id]} market={market} dictionary={dictionary} />
               <TableCell className="text-center">
                 <span className="inline-flex size-6 items-center justify-center" title={product.active ? dictionary.active : dictionary.inactive}>
@@ -146,7 +159,7 @@ export function ProductsManager({
             </TableRow>
           })}
           {filtered.length === 0 && (
-            <TableEmpty colSpan={secondaryLanguage === 'none' ? 7 : 8}>{dictionary.noProducts}</TableEmpty>
+            <TableEmpty colSpan={secondaryLanguage === 'none' ? 8 : 9}>{dictionary.noProducts}</TableEmpty>
           )}
         </TableBody>
       </Table>
@@ -162,6 +175,7 @@ export function ProductsManager({
         autoTranslateProducts={autoTranslateProducts}
         product={editing}
         stockUnitDefinitions={stockUnitDefinitions}
+        categories={categories}
       />
     </section>
   )

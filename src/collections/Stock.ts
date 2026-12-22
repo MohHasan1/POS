@@ -63,6 +63,7 @@ export const StockMovements: CollectionConfig = {
     { name: 'remainingPieces', type: 'number', required: true, index: true },
     { name: 'remainingCostMinor', type: 'number', required: true },
     { name: 'estimatedPieces', type: 'number' },
+    { name: 'historyDeletedAt', type: 'date' },
     { name: 'note', type: 'textarea' },
     { name: 'person', type: 'relationship', relationTo: 'money-people', index: true },
     { name: 'personName', type: 'text' },

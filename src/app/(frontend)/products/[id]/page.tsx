@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation'
 
 import { ProductBuyingDetails } from '@/components/products/ProductBuyingDetails'
 import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
+import { InventoryValueCards } from '@/components/products/InventoryValueCards'
 import { ProductSellingDetails } from '@/components/products/ProductSellingDetails'
 import { buttonVariants } from '@/components/ui/button'
 import { getDictionary } from '@/lib/localization'
@@ -11,6 +12,7 @@ import { requirePosAccess } from '@/lib/require-pos-access'
 import { getProductBuyingHistory, getProductSellingHistory } from '@/services/product-pricing'
 import { getMarketContext } from '@/services/settings'
 import { getStockProduct } from '@/services/stock'
+import { getInventorySnapshot } from '@/services/inventory-stats'
 
 export default async function ProductDetailsPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -20,8 +22,9 @@ export default async function ProductDetailsPage({ params }: { params: Promise<{
     getStockProduct(id), getDictionary(), getMarketContext(),
   ])
   if (!product) notFound()
-  const [buying, selling] = await Promise.all([
+  const [buying, selling, inventory] = await Promise.all([
     getProductBuyingHistory(product), getProductSellingHistory(product),
+    product.trackStock ? getInventorySnapshot(profile, id) : undefined,
   ])
   const moneyLocale = marketLocale(profile, locale)
   const secondaryName = localizedName(normalizedTranslations(product.translations, {
@@ -52,6 +55,8 @@ export default async function ProductDetailsPage({ params }: { params: Promise<{
           )}
         </div>
       </header>
+      {inventory && <InventoryValueCards rows={inventory.rows} dictionary={dictionary} market={profile}
+        numberLocale={moneyLocale} singleProduct />}
       <ProductBuyingDetails {...buying} dictionary={dictionary} market={profile} locale={moneyLocale} />
       <ProductSellingDetails {...selling} product={product} dictionary={dictionary} market={profile} locale={moneyLocale} />
     </div>

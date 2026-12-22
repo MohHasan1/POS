@@ -40,6 +40,8 @@ import {
 
 import { ProductSellingPriceFields } from './ProductSellingPriceFields'
 import { ProductInternalInfoField } from './ProductInternalInfoField'
+import { ProductCategoryField } from './ProductCategorySelect'
+import { categoryFormValue, productCategoryId, type ProductCategorySummary } from '@/lib/product-categories'
 
 type CreateProductAction = (input: ProductActionInput) => Promise<ActionResult<unknown>>
 
@@ -53,6 +55,7 @@ export type ProductFormProps = {
   secondaryLanguage: SecondaryLanguage
   autoTranslateProducts: boolean
   stockUnitDefinitions?: StockUnitDefinitionSummary[]
+  categories: ProductCategorySummary[]
 }
 
 export function ProductForm({
@@ -65,6 +68,7 @@ export function ProductForm({
   secondaryLanguage,
   autoTranslateProducts,
   stockUnitDefinitions = [pieceDefinition],
+  categories,
 }: ProductFormProps) {
   const router = useRouter()
   const [nameEnglish, setNameEnglish] = useState(product?.nameEnglish ?? '')
@@ -179,6 +183,7 @@ export function ProductForm({
           : []),
       ],
       sku: String(formData.get('sku') || ''),
+      category: categoryFormValue(formData),
       internalInfo: String(formData.get('internalInfo') ?? ''),
       priceMinor,
       unitCostMinor: product?.unitCostMinor,
@@ -265,6 +270,7 @@ export function ProductForm({
           <Label htmlFor="sku">{dictionary.sku}</Label>
           <Input id="sku" name="sku" defaultValue={product?.sku || ''} placeholder={dictionary.skuAutoPlaceholder} />
         </div>
+        <ProductCategoryField categories={categories} dictionary={dictionary} defaultCategory={productCategoryId(product?.category)} />
         <div className="space-y-1.5">
           <Label htmlFor="vatCategory">{dictionary.vatCategory}</Label>
           <Select name="vatCategory" defaultValue={product?.vatCategory || 'standard'}>

@@ -6,6 +6,7 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import { PRODUCT_INTERNAL_INFO_MAX_LENGTH, type ProductSummary } from '@/lib/pos-types'
+import { categoryInputSchema } from '@/lib/product-categories'
 import { stockUnitDefinitionIdSchema } from '@/lib/stock-unit-definitions'
 import {
   createProduct,
@@ -33,6 +34,7 @@ const productSchema = z.object({
     )
     .default([]),
   sku: optionalText,
+  category: categoryInputSchema,
   internalInfo: z.string().trim().max(PRODUCT_INTERNAL_INFO_MAX_LENGTH).regex(/^[^\r\n]*$/)
     .transform((value) => value || null).nullable().optional(),
   priceMinor: z.number().int().min(0).max(100_000_000),
@@ -70,6 +72,8 @@ export async function createProductAction(
       vatCategory: settings.countryCode === 'SA' ? parsed.data.vatCategory : 'exempt',
     })
     revalidatePath('/products')
+    revalidatePath('/products/stats')
+    revalidatePath('/products/categories')
     revalidatePath('/checkout')
     revalidatePath('/historical-sales')
     revalidatePath('/service-board')
@@ -91,9 +95,12 @@ export async function updateProductAction(
   try {
     const product = await updateProduct(id, parsed.data as ProductInput)
     revalidatePath('/products')
+    revalidatePath('/products/stats')
+    revalidatePath('/products/categories')
     revalidatePath('/checkout')
     revalidatePath('/historical-sales')
     revalidatePath('/service-board')
+    revalidatePath('/stock', 'layout')
     return { ok: true, data: product }
   } catch (error) {
     return { ok: false, error: messageFrom(error) }
@@ -105,6 +112,7 @@ export async function setProductActiveAction(id: string, active: boolean): Promi
   try {
     await setProductActive(id, active)
     revalidatePath('/products')
+    revalidatePath('/products/stats')
     revalidatePath('/checkout')
     revalidatePath('/historical-sales')
     revalidatePath('/service-board')

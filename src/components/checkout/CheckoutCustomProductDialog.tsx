@@ -6,6 +6,8 @@ import { type SubmitEvent, useState, useTransition } from 'react'
 
 import { createProductAction } from '@/actions/products'
 import { ProductInternalInfoField } from '@/components/products/ProductInternalInfoField'
+import { ProductCategoryField } from '@/components/products/ProductCategorySelect'
+import { categoryFormValue, type ProductCategorySummary } from '@/lib/product-categories'
 import { ProductSellingPriceFields } from '@/components/products/ProductSellingPriceFields'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -35,6 +37,7 @@ export function CheckoutCustomProductDialog({
   secondaryLanguage,
   autoTranslateProducts,
   stockUnitDefinitions,
+  categories,
   onAddCustom,
   onAddProduct,
 }: {
@@ -44,6 +47,7 @@ export function CheckoutCustomProductDialog({
   secondaryLanguage: SecondaryLanguage
   autoTranslateProducts: boolean
   stockUnitDefinitions: StockUnitDefinitionSummary[]
+  categories: ProductCategorySummary[]
   onAddCustom: (item: CartItem) => void
   onAddProduct: (product: ProductSummary, unit: ReturnType<typeof stockUnits>[number], quantityMilliunits: number) => void
 }) {
@@ -175,6 +179,7 @@ export function CheckoutCustomProductDialog({
           nameArabic: base.descriptionArabic,
           translations: base.translations,
           sku: String(formData.get('sku') || ''),
+          category: categoryFormValue(formData),
           internalInfo: String(formData.get('internalInfo') ?? ''),
           priceMinor: base.unitPriceMinor,
           vatCategory: base.vatCategory,
@@ -313,7 +318,10 @@ export function CheckoutCustomProductDialog({
                 {dictionary.stock.tracked}
               </Label>
             )}
-            {saveToCatalog && <ProductInternalInfoField id="custom-product-internal-info" dictionary={dictionary} />}
+            {saveToCatalog && <>
+              <ProductCategoryField categories={categories} dictionary={dictionary} />
+              <ProductInternalInfoField id="custom-product-internal-info" dictionary={dictionary} />
+            </>}
             <ProductSellingPriceFields currencyCode={market.currencyCode} dictionary={dictionary}
               stockUnit={stockItem
                 ? { definitions: stockUnitDefinitions, selectedId: initialStockUnitId, onChange: setInitialStockUnitId }

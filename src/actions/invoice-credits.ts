@@ -11,10 +11,11 @@ export async function issueInvoiceCreditAction(input: InvoiceCreditInput) {
   try {
     const parsed = invoiceCreditSchema.parse(input)
     const note = await issueInvoiceCredit(parsed)
-    for (const path of ['/', '/invoices', '/credit-notes', '/money/owed-to-us', '/money/we-owe', '/payroll', '/reports', '/reports/cash', '/service-board', '/stock', '/products']) {
+    for (const path of ['/', '/invoices', '/credit-notes', '/money/owed-to-us', '/money/we-owe', '/payroll', '/reports', '/reports/cash', '/service-board', '/stock', '/products', '/products/stats']) {
       revalidatePath(path)
     }
     revalidatePath(`/invoices/${parsed.invoiceId}`)
+    revalidatePath('/products/[id]', 'page')
     return { ok: true as const, id: note.id }
   } catch (error) {
     return { ok: false as const, error: error instanceof Error ? error.message : 'Unable to issue the credit note.' }

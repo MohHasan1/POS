@@ -57,6 +57,7 @@ import type { MoneyPerson } from '@/payload-types'
 
 import { updateCartItemPricing, type CartItem, type ReplacementDraft } from './checkout-cart'
 import { CheckoutCustomProductDialog } from './CheckoutCustomProductDialog'
+import type { ProductCategorySummary } from '@/lib/product-categories'
 import { CheckoutLineTotals } from './CheckoutLineTotals'
 import { CheckoutProductList } from './CheckoutProductList'
 import { CheckoutProductNames } from './CheckoutProductNames'
@@ -93,6 +94,7 @@ export function CheckoutClient({
   settingsReady,
   stockCosts,
   stockUnitDefinitions,
+  categories,
 }: {
   autoTranslateProducts: boolean
   buyingEstimates?: ProductBuyingEstimates
@@ -111,6 +113,7 @@ export function CheckoutClient({
   settingsReady: boolean
   stockCosts?: CheckoutStockCosts
   stockUnitDefinitions: StockUnitDefinitionSummary[]
+  categories: ProductCategorySummary[]
 }) {
   const router = useRouter()
   const [search, setSearch] = useState('')
@@ -493,6 +496,7 @@ export function CheckoutClient({
               onAddCustom={addCustom}
               onAddProduct={addProduct}
               stockUnitDefinitions={stockUnitDefinitions}
+              categories={categories}
             />
           </div>
           {scanError && <p role="status" className="mt-1 text-xs text-destructive">{dictionary.stock.invalidCode}</p>}

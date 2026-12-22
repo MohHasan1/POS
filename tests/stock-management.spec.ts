@@ -8,20 +8,24 @@ import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { estimateCartCosts, estimateStockCost } from '@/lib/checkout-cost'
 import { previewCheckoutPurchase } from '@/lib/checkout-purchase-preview'
 import { MARKET_PROFILES } from '@/lib/market'
+import { filterInventory, inventoryByCategory, inventoryQuery, summarizeInventory } from '@/lib/inventory-stats'
+import { productCategoryId, uncategorized } from '@/lib/product-categories'
 import { findScan, stockSalePiecesByProduct, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getCheckoutStockCosts } from '@/services/checkout-costs'
+import { getInventorySnapshot } from '@/services/inventory-stats'
 import { finalizeCheckoutSale } from '@/services/checkout-sale'
 import { dailyOpeningId } from '@/services/cash-opening'
 import { getCashReport, getExpenseCashLinks } from '@/services/cash-report'
 import { finalizeInvoice, findByIdempotencyKey } from '@/services/invoices'
 import { createMoneyPayment, createMoneyPerson, voidMoneyPayment } from '@/services/money'
 import { getProductBuyingEstimates, getProductBuyingHistory, getProductSellingHistory } from '@/services/product-pricing'
-import { createProduct, updateProduct } from '@/services/products'
+import { createProduct, updateProduct, setProductActive } from '@/services/products'
+import { getProductCategories, saveProductCategory, setProductCategoryArchived } from '@/services/product-categories'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { addServiceBoardColumn, createServiceBoardSale, getServiceBoardView, removeServiceBoardColumn } from '@/services/service-board'
 import { updateShopSettings } from '@/services/settings'
-import { addExistingStock, adjustStockCount, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, hasLegacyZeroCostCounts, saveStockSettings } from '@/services/stock'
+import { addExistingStock, adjustStockCount, changeCountHistory, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, getVisibleStockCountTotal, hasLegacyZeroCostCounts, saveStockSettings } from '@/services/stock'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
 import { getDailyStockPayments } from '@/services/stock-payments'
 import { createStockUnitDefinition, getStockUnitDefinitions, setStockUnitDefinitionArchived } from '@/services/stock-unit-definitions'
@@ -29,6 +33,7 @@ import { createStockUnitDefinition, getStockUnitDefinitions, setStockUnitDefinit
 describe('retail stock and supplier purchases', () => {
   const products: string[] = []
   const people: string[] = []
+  const categoryIds: string[] = []
   const boardColumns: string[] = []
   const pack = randomUUID()
 
@@ -96,8 +101,121 @@ describe('retail stock and supplier purchases', () => {
       await db.delete({ collection: 'stock-purchases', id })
     }
     for (const id of products.splice(0)) await db.delete({ collection: 'products', id })
+    for (const id of categoryIds.splice(0)) await db.delete({ collection: 'product-categories', id })
     for (const id of people.splice(0)) await db.delete({ collection: 'money-people', id })
     await configure('SA')
+  })
+
+  it('manages categories, prevents duplicates and preserves archived assignments until changed', async () => {
+    const category = await saveProductCategory({ name: '  Clothes  ' })
+    categoryIds.push(category.id)
+    assert.equal(category.name, 'Clothes')
+    await assert.rejects(saveProductCategory({ name: 'clothes' }), /already exists/)
+    const input = { nameEnglish: 'Category fixture', priceMinor: 1000, priceIncludesVat: false, vatCategory: 'exempt' as const }
+    const product = await createProduct({ ...input, category: category.id })
+    products.push(product.id)
+    assert.equal(productCategoryId(product.category), category.id)
+    await setProductCategoryArchived(category.id, true)
+    await assert.rejects(createProduct({ ...input, category: category.id }), /active product category/)
+    const updated = await updateProduct(product.id, { ...input, category: category.id })
+    assert.equal(productCategoryId(updated.category), category.id)
+    assert.equal(productCategoryId((await updateProduct(product.id, input)).category), category.id)
+    await saveProductCategory({ id: category.id, name: 'Clothing' })
+    assert((await getProductCategories()).some((row) => row.id === category.id && row.name === 'Clothing' && row.archived))
+    await setProductCategoryArchived(category.id, false)
+    assert.equal(productCategoryId((await updateProduct(product.id, { ...input, category: null })).category), undefined)
+    assert.equal(productCategoryId((await updateProduct(product.id, { ...input, category: category.id })).category), category.id)
+  })
+
+  it('values remaining FIFO stock by category using default selling units and excluding VAT', async () => {
+    const market = await configure('SA')
+    const category = await saveProductCategory({ name: 'Inventory category' })
+    categoryIds.push(category.id)
+    const definition = await getPackDefinition()
+    const product = await createProduct({
+      nameEnglish: 'Valued inventory', category: category.id, priceMinor: 11500,
+      priceIncludesVat: true, vatCategory: 'standard',
+    })
+    products.push(product.id)
+    await saveStockSettings({
+      productId: product.id, trackStock: true, units: [
+        { key: pack, definitionId: definition.id, buy: true, sell: true, priceMinor: 11500, fallbackCostMinor: 6000 },
+        { key: 'piece', definitionId: 'piece', buy: true, sell: true, priceMinor: 1200 },
+      ],
+    })
+    const count = await adjustStockCount({
+      id: randomUUID(), productId: product.id, expectedRevision: 0, countedPieces: 12, note: 'Initial count',
+    })
+    await postStockPurchase({
+      id: randomUUID(), paymentMode: 'paid', paymentAccount: 'cash',
+      items: [{ productId: product.id, unitKey: pack, quantity: 2, unitPriceMinor: 11500, excludedVatMinor: 3000 }],
+    })
+    const invoice = await finalizeInvoice({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, stockUnitKey: pack, quantityMilliunits: 1000, unitPriceMinor: 11500 }],
+    }, { cashAccount: 'cash' })
+    assert.equal(invoice.items[0].cost?.totalCostMinor, 6000)
+    await changeCountHistory({ productId: product.id, movementId: count.id, deleted: true })
+    await setProductActive(product.id, false)
+    const row = (await getInventorySnapshot(market, product.id)).rows[0]
+    assert.deepEqual([row.pieces, row.stockCostMinor, row.sellingValueMinor, row.grossProfitMinor, row.missingCostPieces],
+      [22, 21200, 22000, 800, 0])
+    assert.equal(row.product.active, false)
+
+    const unknown = await createProduct({
+      nameEnglish: 'Unpriced inventory', category: category.id, priceMinor: 1000,
+      priceIncludesVat: false, vatCategory: 'exempt', trackStock: true,
+    })
+    products.push(unknown.id)
+    await adjustStockCount({ id: randomUUID(), productId: unknown.id, expectedRevision: 0, countedPieces: 4, note: 'Unpriced count' })
+    const unknownRow = (await getInventorySnapshot(market, unknown.id)).rows[0]
+    assert.equal(unknownRow.missingCostPieces, 4)
+    assert.equal(unknownRow.grossProfitMinor, null)
+    const negative = await createProduct({ nameEnglish: 'Negative inventory', priceMinor: 1500, priceIncludesVat: false, vatCategory: 'exempt', trackStock: true })
+    products.push(negative.id)
+    await finalizeInvoice({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: negative.id, stockUnitKey: 'piece', quantityMilliunits: 1000, unitPriceMinor: 1500 }],
+    })
+    const negativeRow = (await getInventorySnapshot(market, negative.id)).rows[0]
+    assert.deepEqual([negativeRow.onHand, negativeRow.pieces, negativeRow.stockCostMinor, negativeRow.sellingValueMinor], [-1, 0, 0, 0])
+    assert.equal(negativeRow.category, uncategorized)
+    const rows = [unknownRow, negativeRow, row]
+    const filter = inventoryQuery({ category: category.id })
+    assert.deepEqual(filterInventory(rows, filter).map(({ product }) => product.id), [product.id, unknown.id])
+    assert.deepEqual(filterInventory(rows, { ...filter, level: 'missingCost' }).map(({ product }) => product.id), [unknown.id])
+    const summary = summarizeInventory(rows)
+    assert.deepEqual([summary.pieces, summary.stockCostMinor, summary.sellingValueMinor, summary.grossProfitMinor, summary.negative],
+      [26, 21200, 26000, null, 1])
+    assert.equal(inventoryByCategory(rows)[0].stockCostMinor, 21200)
+    assert.equal(inventoryByCategory(rows)[0].productCount, 2)
+  })
+
+  it('values Bangladesh inventory without VAT and distinguishes free stock from missing costs', async () => {
+    const market = await configure('BD')
+    const product = await createProduct({ nameEnglish: 'Free inventory fixture', priceMinor: 1250, priceIncludesVat: false,
+      vatCategory: 'exempt', trackStock: true })
+    products.push(product.id)
+    await adjustStockCount({ id: randomUUID(), productId: product.id, expectedRevision: 0, countedPieces: 3, unitCostMinor: 0, note: 'Free stock' })
+    const row = (await getInventorySnapshot(market, product.id)).rows[0]
+    assert.deepEqual([row.pieces, row.stockCostMinor, row.sellingValueMinor, row.grossProfitMinor, row.missingCostPieces],
+      [3, 0, 3750, 3750, 0])
+  })
+
+  it('values all remaining lots across database pagination', async () => {
+    const market = await configure('SA')
+    const product = await createProduct({
+      nameEnglish: 'Paginated inventory fixture', priceMinor: 200, priceIncludesVat: false,
+      vatCategory: 'exempt', trackStock: true,
+    })
+    products.push(product.id)
+    for (let index = 0; index < 103; index++) {
+      await adjustStockCount({ id: randomUUID(), productId: product.id, expectedRevision: index,
+        countedPieces: index + 1, unitCostMinor: 100, note: 'Count lot fixture' })
+    }
+    const row = (await getInventorySnapshot(market, product.id)).rows[0]
+    assert.deepEqual([row.pieces, row.stockCostMinor, row.sellingValueMinor, row.grossProfitMinor, row.inconsistent],
+      [103, 10300, 20600, 10300, false])
   })
 
   it('can start stock tracking on creation with a ready-to-use piece unit', async () => {
@@ -415,6 +533,79 @@ describe('retail stock and supplier purchases', () => {
     assert.equal((await lot(count.id)).remainingCostMinor, 1000)
     assert.equal((await lot(free.id)).costMinor, 0)
     assert.equal(await hasLegacyZeroCostCounts(product.id), false)
+  })
+
+  it('deletes and restores count history across pages without changing stock, FIFO costs or financial records', async () => {
+    const market = await configure('SA')
+    const product = await enable((await newProduct('Count history fixture')).id)
+    const productId = product.id
+    const countIds: string[] = []
+    for (let index = 0; index < 21; index++) {
+      const count = await adjustStockCount({
+        id: randomUUID(), productId, expectedRevision: index, countedPieces: index + 3, note: 'Count fixture',
+      })
+      countIds.push(count.id)
+    }
+    await postStockPurchase({
+      id: randomUUID(), paymentMode: 'paid', paymentAccount: 'cash',
+      items: [{ productId, unitKey: 'piece', quantity: 1, unitPriceMinor: 5000 }],
+    })
+    const sell = () => finalizeInvoice({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId, stockUnitKey: 'piece', quantityMilliunits: 1000, unitPriceMinor: 12000 }],
+    }, { cashAccount: 'cash' })
+    const invoice = await sell()
+    const payload = await getPayload({ config })
+    const stocked = (await getStockProduct(productId))!
+    const costs = await getCheckoutStockCosts([stocked])
+    const beforeReport = (await getBusinessReport({ period: 'today' })).summary
+    const beforeCash = (await getCashReport({ period: 'today' }, market, 1)).activity
+    const history = () => getStockHistory({ product: productId, page: 1 })
+    const allMovements = async () => {
+      const { docs } = await payload.find({
+        collection: 'stock-movements', depth: 0, pagination: false, sort: 'sequence',
+        where: { product: { equals: productId } },
+        select: { id: true, quantityPieces: true, balancePieces: true, costMinor: true,
+          remainingPieces: true, remainingCostMinor: true, allocations: true },
+      })
+      return docs
+    }
+    const ledger = await allMovements()
+    assert.equal((await history()).totalDocs, 23)
+    assert.equal(await getVisibleStockCountTotal(productId), 21)
+    const sale = (await history()).docs.find(({ kind }) => kind === 'sale')!
+    await assert.rejects(changeCountHistory({ productId, movementId: sale.id, deleted: true }), /count adjustment/)
+
+    const first = countIds[0]
+    assert.equal(await changeCountHistory({ productId, movementId: first, deleted: true }), 1)
+    assert.equal(await changeCountHistory({ productId, movementId: first, deleted: true }), 0)
+    assert.equal((await history()).totalDocs, 22)
+    assert.deepEqual((await getStockHistory({ product: productId, page: 1, deletedCounts: true })).docs.map(({ id }) => id), [first])
+    assert.equal(await changeCountHistory({ productId, movementId: first, deleted: false }), 1)
+    assert.equal((await history()).totalDocs, 23)
+
+    assert.equal(await changeCountHistory({ productId, deleted: true }), 21)
+    assert.equal(await changeCountHistory({ productId, deleted: true }), 0)
+    assert.equal(await getVisibleStockCountTotal(productId), 0)
+    assert.deepEqual((await history()).docs.map(({ kind }) => kind).sort(), ['purchase', 'sale'])
+    const deleted = (page: number) => getStockHistory({ product: productId, page, deletedCounts: true })
+    assert.equal((await deleted(1)).totalDocs, 21)
+    assert.equal((await deleted(1)).docs.length, 20)
+    assert.equal((await deleted(2)).docs.length, 1)
+
+    const after = (await getStockProduct(productId))!
+    assert.equal(after.stockOnHand, stocked.stockOnHand)
+    assert.equal(after.stockRevision, stocked.stockRevision)
+    assert.deepEqual(await allMovements(), ledger)
+    assert.deepEqual(await getCheckoutStockCosts([after]), costs)
+    assert.deepEqual((await getBusinessReport({ period: 'today' })).summary, beforeReport)
+    assert.deepEqual((await getCashReport({ period: 'today' }, market, 1)).activity, beforeCash)
+    assert.equal((await payload.findByID({ collection: 'invoices', id: invoice.id, depth: 0 })).items[0].cost?.totalCostMinor, 4000)
+    const laterSale = await sell()
+    assert.equal(laterSale.items[0].cost?.totalCostMinor, 4000)
+    assert.equal(await changeCountHistory({ productId, movementId: first, deleted: false }), 1)
+    assert.equal((await deleted(1)).totalDocs, 20)
+    assert.equal(await getVisibleStockCountTotal(productId), 1)
   })
 
   it('preserves SKUs and identifies the correct buying or selling pack without collisions', async () => {

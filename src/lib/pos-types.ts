@@ -6,6 +6,7 @@ export const PRODUCT_INTERNAL_INFO_MAX_LENGTH = 250
 export type ProductSummary = Pick<
   Product,
   | 'active'
+  | 'category'
   | 'id'
   | 'internalInfo'
   | 'lastStockUnitCostMinor'

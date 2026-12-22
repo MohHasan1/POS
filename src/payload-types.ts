@@ -90,6 +90,7 @@ export interface Config {
     'stock-purchases': StockPurchase;
     'stock-movements': StockMovement;
     'stock-unit-definitions': StockUnitDefinition;
+    'product-categories': ProductCategory;
     'pos-security': PosSecurity;
     'pos-sessions': PosSession;
     'invoice-cost-overrides': InvoiceCostOverride;
@@ -128,6 +129,7 @@ export interface Config {
     'stock-purchases': StockPurchasesSelect<false> | StockPurchasesSelect<true>;
     'stock-movements': StockMovementsSelect<false> | StockMovementsSelect<true>;
     'stock-unit-definitions': StockUnitDefinitionsSelect<false> | StockUnitDefinitionsSelect<true>;
+    'product-categories': ProductCategoriesSelect<false> | ProductCategoriesSelect<true>;
     'pos-security': PosSecuritySelect<false> | PosSecuritySelect<true>;
     'pos-sessions': PosSessionsSelect<false> | PosSessionsSelect<true>;
     'invoice-cost-overrides': InvoiceCostOverridesSelect<false> | InvoiceCostOverridesSelect<true>;
@@ -302,6 +304,7 @@ export interface Product {
       }[]
     | null;
   sku?: string | null;
+  category?: (string | null) | ProductCategory;
   internalInfo?: string | null;
   trackStock?: boolean | null;
   stockOnHand?: number | null;
@@ -335,6 +338,18 @@ export interface Product {
   vatCategory: 'standard' | 'zero' | 'exempt';
   priceIncludesVat: boolean;
   active: boolean;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "product-categories".
+ */
+export interface ProductCategory {
+  id: string;
+  name: string;
+  identity: string;
+  archived: boolean;
   updatedAt: string;
   createdAt: string;
 }
@@ -913,6 +928,7 @@ export interface StockMovement {
   remainingPieces: number;
   remainingCostMinor: number;
   estimatedPieces?: number | null;
+  historyDeletedAt?: string | null;
   note?: string | null;
   person?: (string | null) | MoneyPerson;
   personName?: string | null;
@@ -1155,6 +1171,10 @@ export interface PayloadLockedDocument {
         value: string | StockUnitDefinition;
       } | null)
     | ({
+        relationTo: 'product-categories';
+        value: string | ProductCategory;
+      } | null)
+    | ({
         relationTo: 'pos-security';
         value: string | PosSecurity;
       } | null)
@@ -1336,6 +1356,7 @@ export interface ProductsSelect<T extends boolean = true> {
         id?: T;
       };
   sku?: T;
+  category?: T;
   internalInfo?: T;
   trackStock?: T;
   stockOnHand?: T;
@@ -1884,6 +1905,7 @@ export interface StockMovementsSelect<T extends boolean = true> {
   remainingPieces?: T;
   remainingCostMinor?: T;
   estimatedPieces?: T;
+  historyDeletedAt?: T;
   note?: T;
   person?: T;
   personName?: T;
@@ -1909,6 +1931,18 @@ export interface StockUnitDefinitionsSelect<T extends boolean = true> {
   id?: T;
   name?: T;
   pieces?: T;
+  identity?: T;
+  archived?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "product-categories_select".
+ */
+export interface ProductCategoriesSelect<T extends boolean = true> {
+  id?: T;
+  name?: T;
   identity?: T;
   archived?: T;
   updatedAt?: T;

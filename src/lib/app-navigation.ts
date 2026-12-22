@@ -15,6 +15,7 @@ import {
   ReceiptCent,
   ReceiptText,
   Ruler,
+  Tags,
   Settings,
   ShoppingCart,
   UsersRound,
@@ -49,6 +50,8 @@ export function getAppNavigation(dictionary: Dictionary, market: MarketProfile) 
   const money = getMoneyNavigation(dictionary)
   const inventory: NavigationItem[] = [
     { href: '/products', icon: Boxes, label: dictionary.products },
+    { href: '/products/categories', icon: Tags, label: dictionary.productCategories.title },
+    { href: '/products/stats', icon: ChartNoAxesCombined, label: dictionary.inventoryStats.title },
     { href: '/stock', icon: Warehouse, label: dictionary.stock.title },
     { href: '/stock/restock', icon: PackagePlus, label: dictionary.stock.restock },
     { href: '/stock/units', icon: Ruler, label: dictionary.stock.unitCatalog },

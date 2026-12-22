@@ -83,7 +83,8 @@ export async function finalizeInvoiceAction(
     if (correction) {
       if (purchase) throw new Error('Post purchases separately when replacing an invoice.')
       const note = await issueInvoiceCredit(correction, { invoice: invoiceInput, cashAccount, bankPending, settlement })
-      for (const path of ['/', '/invoices', '/credit-notes', `/invoices/${correction.invoiceId}`, '/money/owed-to-us', '/money/we-owe', '/payroll', '/reports', '/reports/cash', '/service-board', '/stock', '/products']) revalidatePath(path)
+      for (const path of ['/', '/invoices', '/credit-notes', `/invoices/${correction.invoiceId}`, '/money/owed-to-us', '/money/we-owe', '/payroll', '/reports', '/reports/cash', '/service-board', '/stock', '/products', '/products/stats']) revalidatePath(path)
+      revalidatePath('/products/[id]', 'page')
       return { ok: true, data: { id: moneyRelationId(note.replacement)! } }
     }
     const { invoice } = await finalizeCheckoutSale(
@@ -101,12 +102,13 @@ export async function finalizeInvoiceAction(
       revalidatePath('/money/we-owe')
       revalidatePath('/expenses/stock-purchases')
       revalidatePath('/products')
-      revalidatePath('/products/[id]', 'page')
     }
     revalidatePath('/reports')
     revalidatePath('/reports/cash')
     revalidatePath('/service-board')
     revalidatePath('/stock', 'layout')
+    revalidatePath('/products/stats')
+    revalidatePath('/products/[id]', 'page')
     return { ok: true, data: { id: invoice.id } }
   } catch (error) {
     return {

@@ -2,9 +2,9 @@ import config from '@payload-config'
 import { getPayload, type Payload, type Where } from 'payload'
 
 import {
-  baseStockUnit, checkedStockAmount, existingStockSchema, generatedCodePrefix, proportionalStockCost, stockCountFallback,
+  baseStockUnit, checkedStockAmount, countHistoryChangeSchema, existingStockSchema, generatedCodePrefix, proportionalStockCost, stockCountFallback,
   stockCountSchema, stockSettingsSchema, stockUnitDefinitionId,
-  type ExistingStockInput, type ProductStockUnit, type StockCountInput, type StockSettingsInput,
+  type CountHistoryChangeInput, type ExistingStockInput, type ProductStockUnit, type StockCountInput, type StockSettingsInput,
 } from '@/lib/stock'
 import type { Product, StockPurchase } from '@/payload-types'
 import { stockUnitDefinitionIdentity } from '@/lib/stock-unit-definitions'
@@ -208,15 +208,56 @@ export async function getStockPurchases({ person, search, page }: { person?: str
   return payload.find({ collection: 'stock-purchases', depth: 0, page, limit: pageSize, sort: ['-postedAt', '-id'], where: filters.length ? { and: filters } : undefined })
 }
 
-export async function getStockHistory({ product, person, page }: { product?: string; person?: string; page: number }) {
+export async function getStockHistory({ product, person, page, deletedCounts = false }: {
+  product?: string; person?: string; page: number; deletedCounts?: boolean
+}) {
   const payload = await getPayload({ config })
-  const filters: Where[] = []
+  const filters: Where[] = [{ historyDeletedAt: { exists: deletedCounts } }]
+  if (deletedCounts) filters.push({ kind: { equals: 'count' } })
   if (product) filters.push({ product: { equals: product } })
   if (person) filters.push({ person: { equals: person } })
   return payload.find({
     collection: 'stock-movements', depth: 1, page, limit: pageSize, sort: ['-postedAt', '-sequence', '-id'],
     where: filters.length ? { and: filters } : undefined,
     populate: { invoices: { invoiceNumber: true }, 'invoice-credit-notes': { number: true }, products: { nameEnglish: true }, 'stock-purchases': { number: true } },
+  })
+}
+
+function visibleCountFilter(productId: string): Where {
+  return { product: { equals: productId }, kind: { equals: 'count' }, historyDeletedAt: { exists: false } }
+}
+
+export async function getVisibleStockCountTotal(productId: string) {
+  const payload = await getPayload({ config })
+  const { totalDocs } = await payload.count({ collection: 'stock-movements', where: visibleCountFilter(productId) })
+  return totalDocs
+}
+
+export async function changeCountHistory(input: CountHistoryChangeInput) {
+  const { productId, movementId, deleted } = countHistoryChangeSchema.parse(input)
+  return withStockTransaction(async (req) => {
+    const { payload } = req
+    const product = await payload.findByID({ collection: 'products', id: productId, req, depth: 0, disableErrors: true })
+    if (!product?.trackStock) throw new Error('Choose a stocked product.')
+    if (movementId) {
+      const movement = await payload.findByID({ collection: 'stock-movements', id: movementId, req, depth: 0, disableErrors: true })
+      if (!movement || movement.kind !== 'count' || relationId(movement.product) !== productId) {
+        throw new Error('Choose a count adjustment for this product.')
+      }
+      if (Boolean(movement.historyDeletedAt) === deleted) return 0
+      await payload.update({
+        collection: 'stock-movements', id: movementId, req, depth: 0,
+        data: { historyDeletedAt: deleted ? new Date().toISOString() : null },
+      })
+      return 1
+    }
+    // History visibility is separate from the stock ledger and its lot allocations.
+    const result = await payload.update({
+      collection: 'stock-movements', req, depth: 0, where: visibleCountFilter(productId),
+      data: { historyDeletedAt: new Date().toISOString() },
+    })
+    if (result.errors.length) throw new Error(result.errors[0].message)
+    return result.docs.length
   })
 }
 

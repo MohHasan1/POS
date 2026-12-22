@@ -3,12 +3,15 @@ import { randomUUID } from 'node:crypto'
 import { getPayload } from 'payload'
 
 import { pieceDefinition, stockUnitDefinitionIdSchema } from '@/lib/stock-unit-definitions'
+import { productCategoryId } from '@/lib/product-categories'
 import type { Product } from '@/payload-types'
+import { requireProductCategory } from './product-categories'
 import { withStockTransaction } from './stock-ledger'
 import { requireActiveStockUnitDefinition } from './stock-unit-definitions'
 
 export type ProductInput = Pick<
   Product,
+  | 'category'
   | 'internalInfo'
   | 'nameArabic'
   | 'nameBangla'
@@ -41,28 +44,38 @@ type CreateProductInput = ProductInput & Pick<Product, 'trackStock'> & {
 export async function createProduct({
   trackStock = false, initialStockUnitId = pieceDefinition.id, unitCostMinor, ...data
 }: CreateProductInput): Promise<Product> {
-  if (trackStock) {
-    const definitionId = stockUnitDefinitionIdSchema.parse(initialStockUnitId)
-    return withStockTransaction(async (req) => {
+  if (!trackStock && !data.category) {
+    const payload = await getPayload({ config })
+    return payload.create({
+      collection: 'products', depth: 0,
+      data: { ...data, active: true, trackStock: false, unitCostMinor: unitCostMinor ?? 0 },
+    })
+  }
+  return withStockTransaction(async (req) => {
+    const categoryId = productCategoryId(data.category)
+    if (categoryId) await requireProductCategory(categoryId, req)
+    if (trackStock) {
+      const definitionId = stockUnitDefinitionIdSchema.parse(initialStockUnitId)
       const definition = await requireActiveStockUnitDefinition(definitionId, req)
       return req.payload.create({ collection: 'products', req, depth: 0, data: {
-        ...data, active: true, trackStock: true,
+        ...data, category: categoryId, active: true, trackStock: true,
         stockUnits: [{ key: definition.id === pieceDefinition.id ? pieceDefinition.id : randomUUID(),
           definition: definition.id, name: definition.name, pieces: definition.pieces,
           buy: true, sell: true, priceMinor: data.priceMinor }],
       } })
+    }
+    return req.payload.create({
+      collection: 'products', req, depth: 0,
+      data: { ...data, category: categoryId, active: true, trackStock: false, unitCostMinor: unitCostMinor ?? 0 },
     })
-  }
-  const payload = await getPayload({ config })
-  return payload.create({
-    collection: 'products',
-    data: { ...data, active: true, trackStock: false, unitCostMinor: unitCostMinor ?? 0 },
   })
 }
 
 export async function updateProduct(id: string, { priceMinor, unitCostMinor, ...data }: ProductInput): Promise<Product> {
   return withStockTransaction(async (req) => {
     const product = await req.payload.findByID({ collection: 'products', id, req, depth: 0 })
+    const categoryId = productCategoryId(data.category)
+    if (categoryId && categoryId !== productCategoryId(product.category)) await requireProductCategory(categoryId, req)
     return req.payload.update({
       collection: 'products',
       id,

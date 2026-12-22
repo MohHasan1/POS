@@ -23,6 +23,8 @@ export async function importProductsAction(csv: string): Promise<ProductImportAc
     const rows = parseProductsCsv(csv)
     const result = await importProducts(rows)
     revalidatePath('/products')
+    revalidatePath('/products/categories')
+    revalidatePath('/products/stats')
     revalidatePath('/checkout')
     return { ok: true, data: result }
   } catch (error) {

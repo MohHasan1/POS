@@ -76,10 +76,17 @@ export const existingStockSchema = stockUnitQuantity.extend({
   unitCostMinor: purchaseMoneySchema.optional(),
 })
 
+export const countHistoryChangeSchema = z.object({
+  productId: z.uuid(),
+  movementId: z.uuid().optional(),
+  deleted: z.boolean(),
+}).refine(({ movementId, deleted }) => deleted || !!movementId, 'Choose a count adjustment to restore.')
+
 export type StockSettingsInput = z.input<typeof stockSettingsSchema>
 export type StockPurchaseInput = z.input<typeof stockPurchaseSchema>
 export type CheckoutPurchaseInput = z.input<typeof checkoutPurchaseSchema>
 export type StockCountInput = z.input<typeof stockCountSchema>
+export type CountHistoryChangeInput = z.input<typeof countHistoryChangeSchema>
 export type ExistingStockInput = z.input<typeof existingStockSchema>
 type StockProduct = Pick<Product, 'id' | 'trackStock' | 'stockUnits' | 'priceMinor'>
 export type ProductStockUnit = NonNullable<Product['stockUnits']>[number]

@@ -13,18 +13,20 @@ import { getProducts } from '@/services/products'
 import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from '@/services/settings'
 import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
+import { getProductCategories } from '@/services/product-categories'
 
 export const metadata: Metadata = { title: 'Record Past Sale' }
 
 export default async function HistoricalSalesPage() {
   await requirePosAccess('/historical-sales')
-  const [{ dictionary, locale }, employees, people, products, settings, stockUnitDefinitions] = await Promise.all([
+  const [{ dictionary, locale }, employees, people, products, settings, stockUnitDefinitions, categories] = await Promise.all([
     getDictionary(),
     getEmployees(),
     getMoneyPeople(false),
     getProducts(),
     getShopSettings(),
     getStockUnitDefinitions(),
+    getProductCategories(),
   ])
   const market = marketContextFromSettings(settings)
   if (!marketSupports(market.profile, 'historicalSales')) notFound()
@@ -65,6 +67,7 @@ export default async function HistoricalSalesPage() {
         settingsReady={areShopSettingsComplete(settings)}
         stockCosts={stockCosts}
         stockUnitDefinitions={stockUnitDefinitions}
+        categories={categories}
       />
     </div>
   )

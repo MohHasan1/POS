@@ -13,16 +13,18 @@ import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { getProducts } from '@/services/products'
 import { getShopSettings, marketContextFromSettings } from '@/services/settings'
 import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
+import { getProductCategories } from '@/services/product-categories'
 
 export const metadata: Metadata = { title: 'Products' }
 
 export default async function ProductsPage() {
   await requirePosAccess('/products')
-  const [{ dictionary, locale }, products, settings, stockUnitDefinitions] = await Promise.all([
+  const [{ dictionary, locale }, products, settings, stockUnitDefinitions, categories] = await Promise.all([
     getDictionary(),
     getProducts(true),
     getShopSettings(),
     getStockUnitDefinitions(),
+    getProductCategories(),
   ])
   const market = marketContextFromSettings(settings)
   const numberLocale = marketLocale(market.profile, locale)
@@ -33,7 +35,9 @@ export default async function ProductsPage() {
       <PageHeader
         title={dictionary.products}
         description={dictionary.productDescription}
-        actions={
+        actions={<>
+          <Link href="/products/stats" className={buttonVariants({ variant: 'outline' })}>{dictionary.inventoryStats.title}</Link>
+          <Link href="/products/categories" className={buttonVariants({ variant: 'outline' })}>{dictionary.productCategories.title}</Link>
           <Link
             href="/products/import-export"
             className={buttonVariants({ variant: 'outline' })}
@@ -41,7 +45,7 @@ export default async function ProductsPage() {
             <ArrowUpDown aria-hidden="true" />
             {dictionary.importExportProducts}
           </Link>
-        }
+        </>}
       />
       <ProductOverview products={products} dictionary={dictionary} numberLocale={numberLocale} />
       <ProductsManager
@@ -54,6 +58,7 @@ export default async function ProductsPage() {
         secondaryLanguage={market.secondaryLanguage}
         autoTranslateProducts={market.autoTranslateProducts}
         stockUnitDefinitions={stockUnitDefinitions}
+        categories={categories}
       />
     </div>
   )

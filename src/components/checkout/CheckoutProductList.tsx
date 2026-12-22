@@ -63,7 +63,7 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
 
         if (units.length === 1) {
           return (
-            <div key={product.id} className="flex items-center bg-muted/20 dark:bg-card">
+            <div key={product.id} className="flex items-center gap-2 bg-muted/20 dark:bg-card">
               <Button variant="ghost" type="button" aria-description={dictionary.addToCart} onClick={() => onAdd(product, first)}
                 className="grid h-auto min-h-11 min-w-0 flex-1 grid-cols-1 gap-2 rounded-none px-3 py-2.5 text-left whitespace-normal hover:bg-muted/70 sm:grid-cols-[minmax(0,1fr)_auto] dark:hover:bg-accent">
                 <span className="min-w-0">
@@ -74,16 +74,16 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
                 </span>
                 {prices(first)}
               </Button>
-              {(details || product.internalInfo) && <div className="flex shrink-0 items-center gap-1 pr-2">{internalInfo}{details}</div>}
+              {(details || product.internalInfo) && <div className="flex shrink-0 items-center gap-1.5 pr-3">{internalInfo}{details}</div>}
             </div>
           )
         }
 
         return (
           <div key={product.id} className="space-y-2 bg-muted/20 px-3 py-2.5 dark:bg-card">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-3">
               {names}
-              {(details || product.internalInfo) && <div className="flex shrink-0 items-center gap-1">{internalInfo}{details}</div>}
+              {(details || product.internalInfo) && <div className="flex shrink-0 items-center gap-1.5">{internalInfo}{details}</div>}
             </div>
             <div role="group" aria-label={copy.chooseSaleUnit.replace('{product}', product.nameEnglish)} className="flex flex-wrap items-center gap-1.5">
               <div className="flex w-full items-center justify-between gap-2">

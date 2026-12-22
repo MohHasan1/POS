@@ -16,6 +16,7 @@ import {
 } from '@/services/settings'
 import { getSalesThroughDate } from '@/services/sales-reporting'
 import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
+import { getProductCategories } from '@/services/product-categories'
 
 export const metadata: Metadata = { title: 'Service Board' }
 
@@ -25,7 +26,7 @@ export default async function ServiceBoardPage({
   searchParams: Promise<{ date?: string }>
 }) {
   await requirePosAccess('/service-board', await searchParams)
-  const [{ dictionary, locale }, employees, people, products, settings, { date }, stockUnitDefinitions] = await Promise.all([
+  const [{ dictionary, locale }, employees, people, products, settings, { date }, stockUnitDefinitions, categories] = await Promise.all([
     getDictionary(),
     getEmployees(),
     getMoneyPeople(false),
@@ -33,6 +34,7 @@ export default async function ServiceBoardPage({
     getShopSettings(),
     searchParams,
     getStockUnitDefinitions(),
+    getProductCategories(),
   ])
   const market = marketContextFromSettings(settings)
   const today = todayDateInput(market.profile)
@@ -73,6 +75,7 @@ export default async function ServiceBoardPage({
         view={view}
         salesThroughDate={salesThroughDate}
         stockUnitDefinitions={stockUnitDefinitions}
+        categories={categories}
       />
     </div>
   )

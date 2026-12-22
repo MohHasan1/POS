@@ -8,11 +8,14 @@ import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import type { StockMovement } from '@/payload-types'
 
-export function StockHistoryTable({ dictionary, market, rows, showProduct }: {
+import { StockCountHistoryAction } from './StockCountHistoryAction'
+
+export function StockHistoryTable({ dictionary, market, rows, showProduct, manageProductId, deletedCounts }: {
   dictionary: Dictionary; market: MarketProfile; rows: StockMovement[]; showProduct?: boolean
+  manageProductId?: string; deletedCounts?: boolean
 }) {
   const copy = dictionary.stock
-  if (!rows.length) return <p className="rounded-lg bg-muted/30 p-5 text-sm text-muted-foreground">{copy.noHistory}</p>
+  if (!rows.length) return <p className="rounded-lg bg-muted/30 p-5 text-sm text-muted-foreground">{deletedCounts ? copy.countHistory.emptyDeleted : copy.noHistory}</p>
   return (
     <Table>
       <TableHeader>
@@ -21,6 +24,7 @@ export function StockHistoryTable({ dictionary, market, rows, showProduct }: {
           <TableHead>{dictionary.type}</TableHead><TableHead>{dictionary.person}</TableHead>
           <TableHead className="text-right">{copy.change}</TableHead><TableHead className="text-right">{copy.balance}</TableHead>
           <TableHead className="text-right">{copy.shopCost}</TableHead>
+          {manageProductId && <TableHead className="text-right">{dictionary.actions}</TableHead>}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -54,6 +58,10 @@ export function StockHistoryTable({ dictionary, market, rows, showProduct }: {
                   {!!row.estimatedPieces && <Badge variant="outline" className="ml-2">{copy.estimated}</Badge>}
                 </>}
             </TableCell>
+            {manageProductId && <TableCell className="text-right">
+              {row.kind === 'count' && <StockCountHistoryAction productId={manageProductId} movementId={row.id}
+                restore={deletedCounts} dictionary={dictionary} />}
+            </TableCell>}
           </TableRow>
         ))}
       </TableBody>

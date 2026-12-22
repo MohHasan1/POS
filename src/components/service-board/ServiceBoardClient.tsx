@@ -25,6 +25,7 @@ import { createSaleSettlementDraft, SaleSettlementPanel, saleSettlementInput } f
 import { CashAccountSelector } from '@/components/cash/CashAccountSelector'
 import type { CashAccount } from '@/lib/cash'
 import { ProductForm } from '@/components/products/ProductForm'
+import type { ProductCategorySummary } from '@/lib/product-categories'
 import { Badge } from '@/components/ui/badge'
 import { InvoicePaymentBadge } from '@/components/invoices/InvoicePaymentBadge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -189,6 +190,7 @@ function CreateServiceDialog({
   open,
   view,
   stockUnitDefinitions,
+  categories,
 }: {
   autoTranslateProducts: boolean
   defaultPriceIncludesVat: boolean
@@ -197,6 +199,7 @@ function CreateServiceDialog({
   open: boolean
   view: ServiceBoardView
   stockUnitDefinitions: StockUnitDefinitionSummary[]
+  categories: ProductCategorySummary[]
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -215,6 +218,7 @@ function CreateServiceDialog({
           onDone={() => onOpenChange(false)}
           product={null}
           stockUnitDefinitions={stockUnitDefinitions}
+          categories={categories}
         />
       </DialogContent>
     </Dialog>
@@ -236,6 +240,7 @@ export function ServiceBoardClient({
   view,
   salesThroughDate,
   stockUnitDefinitions,
+  categories,
 }: {
   allProducts: ProductSummary[]
   autoTranslateProducts: boolean
@@ -251,6 +256,7 @@ export function ServiceBoardClient({
   view: ServiceBoardView
   salesThroughDate: SalesPeriodMetric
   stockUnitDefinitions: StockUnitDefinitionSummary[]
+  categories: ProductCategorySummary[]
 }) {
   const router = useRouter()
   const [manageOpen, setManageOpen] = useState(false)
@@ -798,6 +804,7 @@ export function ServiceBoardClient({
         onOpenChange={setCreateServiceOpen}
         view={view}
         stockUnitDefinitions={stockUnitDefinitions}
+        categories={categories}
       />
 
       <Dialog

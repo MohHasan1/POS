@@ -49,6 +49,7 @@ export const Products: CollectionConfig = {
       ],
     },
     { name: 'sku', type: 'text', unique: true },
+    { name: 'category', type: 'relationship', relationTo: 'product-categories', index: true },
     {
       name: 'internalInfo',
       type: 'text',

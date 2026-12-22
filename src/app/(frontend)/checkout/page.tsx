@@ -13,19 +13,21 @@ import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { getMoneyPeople } from '@/services/money'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from '@/services/settings'
 import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
+import { getProductCategories } from '@/services/product-categories'
 
 export const metadata: Metadata = { title: 'Checkout' }
 
 export default async function CheckoutPage({ searchParams }: { searchParams: Promise<{ replace?: string }> }) {
   const params = await searchParams
   await requirePosAccess('/checkout', params)
-  const [{ dictionary, locale }, employees, people, products, settings, stockUnitDefinitions] = await Promise.all([
+  const [{ dictionary, locale }, employees, people, products, settings, stockUnitDefinitions, categories] = await Promise.all([
     getDictionary(),
     getEmployees(),
     getMoneyPeople(false),
     getProducts(),
     getShopSettings(),
     getStockUnitDefinitions(),
+    getProductCategories(),
   ])
   const [stockCosts, buyingEstimates, replacement] = await Promise.all([
     getCheckoutStockCosts(products),
@@ -59,6 +61,7 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
         settingsReady={areShopSettingsComplete(settings)}
         stockCosts={stockCosts}
         stockUnitDefinitions={stockUnitDefinitions}
+        categories={categories}
       />
     </div>
   )

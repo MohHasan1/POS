@@ -15,21 +15,26 @@ import { requirePosAccess } from '@/lib/require-pos-access'
 import { stockLevel, stockUnits } from '@/lib/stock'
 import { stockHref, stockQuery } from '@/lib/stock-query'
 import { getProducts } from '@/services/products'
+import { getProductCategories } from '@/services/product-categories'
+import { allCategories, productCategoryId, uncategorized } from '@/lib/product-categories'
 import { getMarketContext } from '@/services/settings'
 
 export const metadata: Metadata = { title: 'Stock' }
 
 export default async function StockPage({ searchParams }: {
-  searchParams: Promise<{ q?: string; level?: string; page?: string }>
+  searchParams: Promise<{ q?: string; level?: string; page?: string; category?: string }>
 }) {
   const params = await searchParams
   await requirePosAccess('/stock', params)
-  const [{ dictionary, locale }, { profile }, products] = await Promise.all([getDictionary(), getMarketContext(), getProducts(true)])
+  const [{ dictionary, locale }, { profile }, products, categories] = await Promise.all([
+    getDictionary(), getMarketContext(), getProducts(true), getProductCategories(),
+  ])
   const filter = stockQuery(params)
   const copy = dictionary.stock
   const query = filter.search.toLocaleLowerCase()
   const tracked = products.filter(({ trackStock }) => trackStock)
   const matching = tracked.filter((product) =>
+    (filter.category === allCategories || (productCategoryId(product.category) ?? uncategorized) === filter.category) &&
     (filter.level === 'allStock' || stockLevel(product) === filter.level) &&
     (!query || [product.nameEnglish, product.nameBangla, product.nameArabic, product.sku,
       ...stockUnits(product).flatMap(({ code, externalCode }) => [code, externalCode])]
@@ -50,12 +55,14 @@ export default async function StockPage({ searchParams }: {
         }
       />
       <StockNavigation dictionary={dictionary} active="stock" />
-      <StockFilter key={filter.search + ':' + filter.level} path="/stock" dictionary={dictionary} search={filter.search} level={filter.level} />
+      <StockFilter key={filter.search + ':' + filter.level + ':' + filter.category} path="/stock" dictionary={dictionary}
+        search={filter.search} level={filter.level} categories={categories} category={filter.category} />
       {rows.length ? (
         <Table>
           <TableHeader><TableRow>
             <TableHead className="w-12 text-center" aria-label={dictionary.productOverview.rowNumber}>#</TableHead>
             <TableHead>{dictionary.products}</TableHead><TableHead>SKU</TableHead>
+            <TableHead>{dictionary.productCategories.category}</TableHead>
             <TableHead className="text-right">{copy.onHand} ({copy.pieces})</TableHead>
             <TableHead>{dictionary.status}</TableHead><TableHead className="text-right">{dictionary.actions}</TableHead>
           </TableRow></TableHeader>
@@ -69,6 +76,7 @@ export default async function StockPage({ searchParams }: {
                   {!product.active && <p className="text-xs text-muted-foreground">{dictionary.inactive}</p>}
                 </TableCell>
                 <TableCell className="text-muted-foreground">{product.sku || '—'}</TableCell>
+                <TableCell className="text-muted-foreground">{categories.find(({ id }) => id === productCategoryId(product.category))?.name ?? dictionary.productCategories.uncategorized}</TableCell>
                 <TableCell className="text-right">
                   <span className="font-semibold tabular-nums">{pieces.format(product.stockOnHand ?? 0)}</span>
                   <StockUnitEquivalents product={product} dictionary={dictionary} locale={numberLocale} />

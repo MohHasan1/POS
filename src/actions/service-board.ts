@@ -63,6 +63,8 @@ function revalidateBoardData() {
   revalidatePath('/reports')
   revalidatePath('/reports/cash')
   revalidatePath('/stock', 'layout')
+  revalidatePath('/products/stats')
+  revalidatePath('/products/[id]', 'page')
 }
 
 export async function addServiceBoardColumnAction(productId: string): Promise<ActionResult> {

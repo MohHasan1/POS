@@ -22,6 +22,7 @@ import { postInvoiceReceipt } from '@/services/cash-postings'
 import { getCashReport } from '@/services/cash-report'
 import { confirmBankReceipt, getCashSaleReview } from '@/services/cash-sale-review'
 import { getProductSellingHistory } from '@/services/product-pricing'
+import { getInventorySnapshot } from '@/services/inventory-stats'
 import { createEmployee } from '@/services/employees'
 import { getInvoiceCreditContext, issueInvoiceCredit, recordInvoiceRefund } from '@/services/invoice-credits'
 import { finalizeInvoice } from '@/services/invoices'
@@ -32,7 +33,7 @@ import { getReportSalesPayments } from '@/services/report-sales-payments'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { getSalesDashboard } from '@/services/sales-reporting'
 import { updateShopSettings } from '@/services/settings'
-import { getStockProduct, saveStockSettings } from '@/services/stock'
+import { adjustStockCount, getStockProduct, saveStockSettings } from '@/services/stock'
 import { withStockTransaction } from '@/services/stock-ledger'
 import type { FinalizeInvoiceInput } from '@/lib/pos-types'
 import type { Invoice } from '@/payload-types'
@@ -349,5 +350,26 @@ describe('Saudi invoice credits and refunds', () => {
     assert.equal(remaining[0].totalMinor, 11_500)
     await assert.rejects(issueInvoiceCredit({ ...request, kind: 'return', requestId: randomUUID(),
       items: [{ invoiceItemId: original.items[0].id!, quantityMilliunits: 2_000, restock: true }] }), /uncredited/)
+  })
+
+  it('values returned units at their original recorded sale cost', async () => {
+    await configure()
+    const product = await createProduct({ nameEnglish: 'Returned inventory fixture', priceMinor: 10000, priceIncludesVat: false,
+      vatCategory: 'standard', trackStock: true })
+    ids.product.push(product.id)
+    const count = await adjustStockCount({ id: randomUUID(), productId: product.id, expectedRevision: 0,
+      countedPieces: 2, unitCostMinor: 3000, note: 'Opening stock' })
+    const payload = await getPayload({ config })
+    try {
+      const original = await paid(sale([{ productId: product.id, stockUnitKey: 'piece', quantityMilliunits: 2000, unitPriceMinor: 10000 }]), new Date(Date.now() - 1000))
+      assert.equal((await getInventorySnapshot(market, product.id)).rows[0].stockCostMinor, 0)
+      const note = await issueInvoiceCredit({ invoiceId: original.id, kind: 'return', reason, requestId: randomUUID(),
+        items: [{ invoiceItemId: original.items[0].id!, quantityMilliunits: 1000, restock: true }] })
+      ids.credit.push(note.id)
+      const row = (await getInventorySnapshot(market, product.id)).rows[0]
+      assert.deepEqual([row.pieces, row.stockCostMinor, row.sellingValueMinor, row.grossProfitMinor], [1, 3000, 10000, 7000])
+    } finally {
+      await payload.delete({ collection: 'stock-movements', id: count.id })
+    }
   })
 })

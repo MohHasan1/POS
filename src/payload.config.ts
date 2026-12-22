@@ -27,6 +27,7 @@ import { ReceiptVouchers } from './collections/ReceiptVouchers'
 import { SavingsEntries, SavingsGoals } from './collections/SavingsGoals'
 import { StockMovements, StockPurchases } from './collections/Stock'
 import { StockUnitDefinitions } from './collections/StockUnitDefinitions'
+import { ProductCategories } from './collections/ProductCategories'
 import { Supplies, SupplyPurchases, SupplyUsages } from './collections/Supplies'
 import { Users } from './collections/Users'
 import { ShopSettings } from './globals/ShopSettings'
@@ -84,6 +85,7 @@ export default buildConfig({
     StockPurchases,
     StockMovements,
     StockUnitDefinitions,
+    ProductCategories,
     PosSecurity,
     PosSessions,
     InvoiceCostOverrides,

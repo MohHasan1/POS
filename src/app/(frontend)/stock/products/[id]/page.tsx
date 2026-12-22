@@ -3,8 +3,7 @@ import { notFound } from 'next/navigation'
 
 import { ProductEditorDialog } from '@/components/products/ProductEditorDialog'
 import { StockCountDialog } from '@/components/stock/StockCountDialog'
-import { StockHistoryTable } from '@/components/stock/StockHistoryTable'
-import { StockPagination } from '@/components/stock/StockNavigation'
+import { StockHistorySection } from '@/components/stock/StockHistorySection'
 import { StockSettingsForm } from '@/components/stock/StockSettingsForm'
 import { StockUnitEquivalents } from '@/components/stock/StockUnitEquivalents'
 import { Badge } from '@/components/ui/badge'
@@ -14,23 +13,25 @@ import { marketLocale } from '@/lib/market'
 import { calculatedBuyingEstimate } from '@/lib/product-pricing'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { stockRestockHref } from '@/lib/stock'
-import { stockHref, stockQuery } from '@/lib/stock-query'
+import { stockQuery } from '@/lib/stock-query'
 import { getShopSettings, marketContextFromSettings } from '@/services/settings'
-import { getStockHistory, getStockProduct, hasLegacyZeroCostCounts } from '@/services/stock'
+import { getStockHistory, getStockProduct, getVisibleStockCountTotal, hasLegacyZeroCostCounts } from '@/services/stock'
 import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
 import { getConfiguredBuyingUnitPrices } from '@/services/product-pricing'
+import { getProductCategories } from '@/services/product-categories'
 
 export default async function StockProductPage({ params, searchParams }: {
-  params: Promise<{ id: string }>; searchParams: Promise<{ page?: string }>
+  params: Promise<{ id: string }>; searchParams: Promise<{ page?: string; history?: string }>
 }) {
   const { id } = await params
   const query = await searchParams
   const path = `/stock/products/${id}`
   await requirePosAccess(path, query)
   const { page } = stockQuery(query)
-  const [product, { dictionary, locale }, settings, history, definitions, legacyZeroCostCounts] = await Promise.all([
-    getStockProduct(id), getDictionary(), getShopSettings(), getStockHistory({ product: id, page }),
-    getStockUnitDefinitions(), hasLegacyZeroCostCounts(id),
+  const deleted = query.history === 'deleted'
+  const [product, { dictionary, locale }, settings, history, definitions, legacyZeroCostCounts, visibleCountTotal, categories] = await Promise.all([
+    getStockProduct(id), getDictionary(), getShopSettings(), getStockHistory({ product: id, page, deletedCounts: deleted }),
+    getStockUnitDefinitions(), hasLegacyZeroCostCounts(id), getVisibleStockCountTotal(id), getProductCategories(),
   ])
   if (!product) notFound()
   const pricing = (await getConfiguredBuyingUnitPrices([product])).get(id) ?? []
@@ -65,6 +66,7 @@ export default async function StockProductPage({ params, searchParams }: {
             secondaryLanguage={secondaryLanguage}
             autoTranslateProducts={autoTranslateProducts}
             defaultPriceIncludesVat={settings.defaultPriceIncludesVat ?? false}
+            categories={categories}
           />
           {product.trackStock && product.active && (
             <>
@@ -83,11 +85,8 @@ export default async function StockProductPage({ params, searchParams }: {
       )}
       <StockSettingsForm dictionary={dictionary} market={profile} product={product} definitions={definitions}
         estimates={estimates} hasLegacyZeroCostCounts={legacyZeroCostCounts} />
-      {product.trackStock && <section className="space-y-3">
-        <h2 className="text-lg font-semibold">{copy.history}</h2>
-        <StockHistoryTable dictionary={dictionary} market={profile} rows={history.docs} />
-        <StockPagination dictionary={dictionary} page={page} total={history.totalPages} href={(value) => stockHref(path, { page: value })} />
-      </section>}
+      {product.trackStock && <StockHistorySection dictionary={dictionary} market={profile} productId={id}
+        rows={history.docs} page={page} totalPages={history.totalPages} deleted={deleted} visibleCountTotal={visibleCountTotal} />}
     </div>
   )
 }
