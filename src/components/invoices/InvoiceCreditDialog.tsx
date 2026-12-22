@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
@@ -79,7 +80,10 @@ export function InvoiceCreditDialog({ invoice, credit, dictionary, locale, onClo
         refundAccount: immediate && refund > 0 ? account : undefined,
       })
       if (!result.ok) setError(result.error)
-      else router.push(`/credit-notes/${result.id}`)
+      else {
+        toast.success(dictionary.notifications.creditIssued)
+        router.push(`/credit-notes/${result.id}`)
+      }
     })
   }
 
@@ -148,7 +152,10 @@ export function InvoiceCreditDialog({ invoice, credit, dictionary, locale, onClo
             startTransition(async () => {
               const result = await classifyCashSalesAction({ invoiceIds: [invoice.id], account })
               if (!result.ok) setError(result.error)
-              else router.refresh()
+              else {
+                toast.success(dictionary.saved)
+                router.refresh()
+              }
             })
           }}>{copy.verifyReceipt}</Button>
         </div>}
@@ -174,7 +181,7 @@ export function InvoiceCreditDialog({ invoice, credit, dictionary, locale, onClo
         <DialogFooter>
           <Button variant="cancel" disabled={pending} onClick={onClose}>{dictionary.cancel}</Button>
           {kind === 'replace' && canIssue
-            ? <Link className={buttonVariants({ variant: 'success' })} href={`/checkout?replace=${encodeURIComponent(invoice.id)}`}>{copy.continue}</Link>
+            ? <Link className={buttonVariants({ variant: 'outline' })} href={`/checkout?replace=${encodeURIComponent(invoice.id)}`}>{copy.continue}</Link>
             : <Button variant="success" disabled={!canIssue || kind === 'replace'} onClick={submit}>{pending ? dictionary.saving : copy.issue}</Button>}
         </DialogFooter>
       </DialogContent>

@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { Pencil, Search } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
@@ -11,9 +12,10 @@ import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { Dictionary } from '@/lib/localization'
-import type { ProductCategorySummary } from '@/lib/product-categories'
+import { CATEGORY_CODE_MAX_LENGTH, CATEGORY_DESCRIPTION_MAX_LENGTH, type ProductCategorySummary } from '@/lib/product-categories'
 
 export function ProductCategoryManager({ dictionary, categories, counts, numberLocale }: {
   dictionary: Dictionary
@@ -28,7 +30,9 @@ export function ProductCategoryManager({ dictionary, categories, counts, numberL
   const [archive, setArchive] = useState<ProductCategorySummary | null>(null)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
-  const filtered = categories.filter(({ name }) => name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()))
+  const query = search.trim().toLocaleLowerCase()
+  const filtered = categories.filter(({ name, code, description }) =>
+    [name, code, description].some((value) => value?.toLocaleLowerCase().includes(query)))
 
   function openEditor(category: ProductCategorySummary | 'new') {
     setError('')
@@ -37,11 +41,17 @@ export function ProductCategoryManager({ dictionary, categories, counts, numberL
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const name = String(new FormData(event.currentTarget).get('name') ?? '')
+    const fields = new FormData(event.currentTarget)
     setError('')
     startTransition(async () => {
-      const result = await saveProductCategoryAction({ id: editor && editor !== 'new' ? editor.id : undefined, name })
+      const result = await saveProductCategoryAction({
+        id: editor && editor !== 'new' ? editor.id : undefined,
+        name: String(fields.get('name') ?? ''),
+        code: String(fields.get('code') ?? ''),
+        description: String(fields.get('description') ?? ''),
+      })
       if (!result.ok) { setError(result.error); return }
+      toast.success(dictionary.saved)
       setEditor(null)
       router.refresh()
     })
@@ -53,6 +63,7 @@ export function ProductCategoryManager({ dictionary, categories, counts, numberL
     startTransition(async () => {
       const result = await setProductCategoryArchivedAction(archive.id, !archive.archived)
       if (!result.ok) { setError(result.error); return }
+      toast.success(dictionary.saved)
       setArchive(null)
       router.refresh()
     })
@@ -78,7 +89,14 @@ export function ProductCategoryManager({ dictionary, categories, counts, numberL
         <TableBody>
           {filtered.map((category) => (
             <TableRow key={category.id}>
-              <TableCell className="font-medium max-w-80 truncate" title={category.name}>{category.name}</TableCell>
+              <TableCell>
+                <div className="max-w-md space-y-0.5 whitespace-normal">
+                  <p className="font-medium wrap-anywhere">{category.name}</p>
+                  {category.code && <p className="text-xs font-medium text-muted-foreground">{category.code}</p>}
+                  {category.description && <p className="line-clamp-2 wrap-anywhere text-sm text-muted-foreground"
+                    title={category.description}>{category.description}</p>}
+                </div>
+              </TableCell>
               <TableCell className="text-right tabular-nums">{(counts[category.id] ?? 0).toLocaleString(numberLocale)}</TableCell>
               <TableCell><Badge variant={category.archived ? 'outline' : 'success'}>{category.archived ? copy.archived : dictionary.active}</Badge></TableCell>
               <TableCell className="text-right">
@@ -104,6 +122,13 @@ export function ProductCategoryManager({ dictionary, categories, counts, numberL
           <form onSubmit={save} className="space-y-4">
             <Label className="grid gap-1.5">{copy.name}
               <Input name="name" maxLength={80} required defaultValue={editor === 'new' ? '' : editor.name} />
+            </Label>
+            <Label className="grid gap-1.5">{copy.codeLabel}
+              <Input name="code" maxLength={CATEGORY_CODE_MAX_LENGTH} defaultValue={editor === 'new' ? '' : editor.code ?? ''} />
+            </Label>
+            <Label className="grid gap-1.5">{copy.descriptionLabel}
+              <Textarea name="description" rows={3} maxLength={CATEGORY_DESCRIPTION_MAX_LENGTH}
+                defaultValue={editor === 'new' ? '' : editor.description ?? ''} />
             </Label>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <DialogFooter>

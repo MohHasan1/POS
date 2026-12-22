@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { ExpensesNavigation } from '@/components/expenses/ExpensesNavigation'
 import { StockPagination } from '@/components/stock/StockNavigation'
 import { StockPaymentsTable } from '@/components/stock/StockPaymentsTable'
-import { AddButtonLink, Button, buttonVariants } from '@/components/ui/button'
+import { NavigationButtonLink, Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -43,10 +43,10 @@ export default async function StockPurchaseExpensesPage({ searchParams }: { sear
       <PageHeader
         title={dictionary.stock.expensePurchases}
         description={dictionary.stock.expensePurchasesHint}
-        actions={
+        navigation={
           <>
             <Link href="/stock/purchases" className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.purchases}</Link>
-            <AddButtonLink href="/stock/restock" size="xl">{dictionary.stock.restock}</AddButtonLink>
+            <NavigationButtonLink href="/stock/restock">{dictionary.stock.restock}</NavigationButtonLink>
           </>
         }
       />

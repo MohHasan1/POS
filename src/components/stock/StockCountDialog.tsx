@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition, type SubmitEvent } from 'react'
 
@@ -11,28 +12,44 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import { decimalToMinor } from '@/lib/money'
+import { decimalToMinor, formatMoney } from '@/lib/money'
+import { countPriceUnits, countValue, resolveCountPrice } from '@/lib/stock-count-cost'
+import type { BuyingEstimate } from '@/lib/product-pricing'
+import { CountCostFields } from './CountCostFields'
 import type { Product } from '@/payload-types'
 
-export function StockCountDialog({ dictionary, market, product }: {
+export function StockCountDialog({ dictionary, market, product, estimates }: {
   dictionary: Dictionary
   market: MarketProfile
-  product: Pick<Product, 'id' | 'nameEnglish' | 'stockOnHand' | 'stockRevision'>
+  product: Product
+  estimates: Record<string, BuyingEstimate>
 }) {
   const router = useRouter()
   const copy = dictionary.stock
   const [open, setOpen] = useState(false)
   const [counted, setCounted] = useState('')
+  const [manual, setManual] = useState('')
+  const units = countPriceUnits(product)
+  const defaultUnit = units.find(({ sell }) => sell) ?? units[0]
+  const [unitKey, setUnitKey] = useState(defaultUnit.key)
   const [requestId, setRequestId] = useState('')
   const [revision, setRevision] = useState(0)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
   const initialCount = product.stockOnHand ?? 0
 
+  const added = Math.max(0, Number(counted) - initialCount)
+  const manualMinor = manual.trim() ? decimalToMinor(manual, market) : undefined
+  const suggested = resolveCountPrice(product, estimates, unitKey)
+  const price = manualMinor === null ? undefined : resolveCountPrice(product, estimates, unitKey, manualMinor)
+  const preview = price && Number.isSafeInteger(added) ? countValue(price, added) : undefined
+
   function changeOpen(value: boolean) {
     if (pending) return
     if (value) {
       setCounted(String(Math.max(0, initialCount)))
+      setManual('')
+      setUnitKey(defaultUnit.key)
       setRequestId(crypto.randomUUID())
       setRevision(product.stockRevision ?? 0)
       setError('')
@@ -43,16 +60,16 @@ export function StockCountDialog({ dictionary, market, product }: {
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = new FormData(event.currentTarget)
-    const price = String(fields.get('cost') ?? '').trim()
-    const unitCostMinor = price ? decimalToMinor(price, market) : undefined
+    const unitCostMinor = added > 0 ? manualMinor : undefined
     if (unitCostMinor === null) { setError(copy.invalidRows); return }
     setError('')
     startTransition(async () => {
       const result = await adjustStockCountAction({
         id: requestId, productId: product.id, countedPieces: Number(counted), expectedRevision: revision,
-        unitCostMinor, note: String(fields.get('note') ?? ''),
+        unitCostMinor, costUnitKey: unitKey, note: String(fields.get('note') ?? ''),
       })
       if (!result.ok) { setError(result.error); router.refresh(); return }
+      toast.success(dictionary.saved)
       setOpen(false)
       router.refresh()
     })
@@ -60,7 +77,7 @@ export function StockCountDialog({ dictionary, market, product }: {
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogTrigger render={<Button type="button" variant="outline" size="sm" />}>{copy.adjust}</DialogTrigger>
+      <DialogTrigger render={<Button type="button" variant="success" size="sm" />}>{copy.adjust}</DialogTrigger>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{copy.adjust} · {product.nameEnglish}</DialogTitle>
@@ -68,7 +85,13 @@ export function StockCountDialog({ dictionary, market, product }: {
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4">
           <Label className="grid gap-1.5">{copy.counted}<Input type="number" min={0} step={1} required value={counted} onChange={(event) => setCounted(event.target.value)} /></Label>
-          {Number(counted) > initialCount && <Label className="grid gap-1.5">{copy.openingCost}<Input name="cost" inputMode="decimal" /></Label>}
+          {added > 0 && <>
+            <CountCostFields dictionary={dictionary} market={market} product={product} unitKey={unitKey}
+              onUnitChange={(key) => { setUnitKey(key); setManual('') }} manual={manual} onManualChange={setManual} suggested={suggested} />
+            <div className="rounded-lg bg-muted/40 p-3 text-sm">
+              {copy.initialCost} <strong className="float-right">{preview === undefined ? copy.costNotSet : formatMoney(preview, market)}</strong>
+            </div>
+          </>}
           <Label className="grid gap-1.5">{dictionary.reason}<Textarea name="note" required maxLength={500} /></Label>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>

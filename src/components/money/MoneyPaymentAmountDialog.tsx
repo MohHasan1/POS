@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { type FormEvent, useState, useTransition } from 'react'
 
 import { updateReceivedMoneyPaymentAmountAction } from '@/actions/money'
@@ -35,8 +36,10 @@ export function MoneyPaymentAmountDialog({ payment, remainingMinor, market, dict
       const result = await updateReceivedMoneyPaymentAmountAction({
         paymentId: payment.id, expectedAmountMinor: payment.amountMinor, amountMinor,
       })
-      if (result.ok) onSaved()
-      else setError(result.error)
+      if (result.ok) {
+        toast.success(dictionary.saved)
+        onSaved()
+      } else setError(result.error)
     })
   }
 

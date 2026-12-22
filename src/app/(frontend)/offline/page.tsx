@@ -11,7 +11,7 @@ export default function OfflinePage() {
       <p className="mt-2 text-sm text-muted-foreground">
         Reconnect before managing products or finalizing a sale. Offline transactions are not stored.
       </p>
-      <Link href="/" className={buttonVariants({ className: 'mt-5' })}>
+      <Link href="/" className={buttonVariants({ variant: 'outline', className: 'mt-5' })}>
         Try again
       </Link>
     </div>

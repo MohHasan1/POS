@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
 
@@ -119,6 +120,7 @@ export function MoneyAccountDialog({
       const result = await createMoneyPersonAction({ name: newPersonName, phone: newPersonPhone || undefined })
       if (!result.ok) return setError(result.error)
       if (!result.data) return setError(dictionary.genericError)
+      toast.success(dictionary.notifications.created)
       const person: MoneyPerson = {
         active: true,
         createdAt: new Date().toISOString(),
@@ -168,6 +170,7 @@ export function MoneyAccountDialog({
             restoreRevision: voidedAccount?.voidedAt ?? voidedAccount?.updatedAt,
           })
       if (!result.ok) return setError(result.error)
+      toast.success(dictionary.saved)
       onClose()
       router.refresh()
     })

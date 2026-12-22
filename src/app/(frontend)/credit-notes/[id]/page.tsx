@@ -8,6 +8,7 @@ import { PrintButton } from '@/components/invoices/PrintButton'
 import { RecordRefundDialog } from '@/components/invoices/RecordRefundDialog'
 import { DocumentPreview } from '@/components/layout/DocumentPreview'
 import { buttonVariants } from '@/components/ui/button'
+import { ActionGroups } from '@/components/ui/action-groups'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { formatMarketDateTime } from '@/lib/calendar'
 import { getDictionary } from '@/lib/localization'
@@ -33,11 +34,10 @@ export default async function CreditNotePage({ params }: { params: Promise<{ id:
 
   return (
     <div className="space-y-4">
-      <div className="no-print flex flex-wrap items-center gap-2">
+      <ActionGroups className="no-print" navigation={<>
         <Link href={`/invoices/${original.id}`} className={buttonVariants({ variant: 'outline' })}>{copy.original} · {original.invoiceNumber}</Link>
         {replacement && <Link href={`/invoices/${replacement.id}`} className={buttonVariants({ variant: 'outline' })}>{copy.replacement} · {replacement.invoiceNumber}</Link>}
-        <PrintButton documentTitle={note.number} label={dictionary.print} />
-      </div>
+      </>} actions={<PrintButton documentTitle={note.number} label={dictionary.print} />} />
       {(note.refundDueMinor > 0 || note.carriedMinor > 0) && (
         <Card className="no-print">
           <CardHeader><CardTitle>{copy.refundHistory}</CardTitle></CardHeader>

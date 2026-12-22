@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useState, useTransition } from 'react'
 
 import { changeCashMovementShiftAction } from '@/actions/cash'
@@ -27,8 +28,10 @@ export function CashMovementShiftDialog({ movementId, shift, note, dictionary, o
     setError('')
     startTransition(async () => {
       const result = await changeCashMovementShiftAction({ movementId, shift: target })
-      if (result.status === 'saved') onSaved()
-      else setError(copy.changeShiftErrors[result.status])
+      if (result.status === 'saved') {
+        toast.success(dictionary.saved)
+        onSaved()
+      } else setError(copy.changeShiftErrors[result.status])
     })
   }
 

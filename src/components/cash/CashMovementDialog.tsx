@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useEffect, useId, useState, useTransition, type FormEvent } from 'react'
 
 import { getCashMovementPreviewAction, recordCashMovementAction } from '@/actions/cash'
@@ -88,7 +89,10 @@ export function CashMovementDialog({ canReconcile, dictionary, market, money, to
     startTransition(async () => {
       const result = await recordCashMovementAction(movement.data)
       if (!result.ok) setError(result.error)
-      else onSaved()
+      else {
+        toast.success(dictionary.saved)
+        onSaved()
+      }
     })
   }
 

@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { type FormEvent, useState, useTransition } from 'react'
 
 import { updateInvoicingPreferencesAction } from '@/actions/settings'
@@ -15,20 +16,21 @@ export function InvoicingPreferences({
   dictionary: Dictionary
 }) {
   const [includesVat, setIncludesVat] = useState(defaultPriceIncludesVat)
-  const [message, setMessage] = useState('')
-  const [isError, setIsError] = useState(false)
+  const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setMessage('')
+    setError('')
 
     startTransition(async () => {
       const result = await updateInvoicingPreferencesAction({
         defaultPriceIncludesVat: includesVat,
       })
-      setIsError(!result.ok)
-      setMessage(result.ok ? dictionary.saved : result.error)
+      if (result.ok) {
+        setError('')
+        toast.success(dictionary.saved)
+      } else setError(result.error)
     })
   }
 
@@ -44,14 +46,7 @@ export function InvoicingPreferences({
         <Checkbox checked={includesVat} onCheckedChange={setIncludesVat} />
         {dictionary.defaultPricing}
       </label>
-      {message && (
-        <p
-          className={isError ? 'text-sm text-destructive' : 'text-sm text-success-text'}
-          role="status"
-        >
-          {message}
-        </p>
-      )}
+      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
       <div className="flex justify-end">
         <Button type="submit" disabled={pending}>
           {pending ? dictionary.saving : dictionary.save}

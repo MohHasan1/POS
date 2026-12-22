@@ -13,7 +13,7 @@ export function stockQuery(params: { level?: string; page?: string; person?: str
   }
 }
 
-export function stockHref(path: string, filters: { date?: string; page?: number; person?: string; search?: string; level?: string; history?: 'deleted'; category?: string }) {
+export function stockHref(path: string, filters: { date?: string; page?: number; person?: string; search?: string; level?: string; history?: 'deleted' | 'cost-corrections'; category?: string }) {
   const params = new URLSearchParams()
   if (filters.date) params.set('date', filters.date)
   if (filters.page && filters.page > 1) params.set('page', String(filters.page))

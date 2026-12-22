@@ -1,11 +1,13 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { ChartNoAxesCombined, Ellipsis, PackagePlus, Pencil, Power, Tag } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type RefObject, useRef, useState, useTransition } from 'react'
 
 import { setProductActiveAction } from '@/actions/products'
+import { ActionGroups } from '@/components/ui/action-groups'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
 import { Dialog } from '@/components/ui/dialog'
@@ -41,13 +43,14 @@ export function ProductRowActions({ product, dictionary, onEdit }: {
         setError(result.error)
         return
       }
+      toast.success(dictionary.saved)
       setConfirmOpen(false)
       router.refresh()
     })
   }
 
   return (
-    <div className="flex justify-end gap-1">
+    <ActionGroups compact className="justify-end" navigation={<>
       <Tooltip label={dictionary.productDetails.stats} trigger={
         <Link href={`/products/${encodeURIComponent(product.id)}`} prefetch={false}
           className={buttonVariants({ size: 'icon', variant: 'outline' })} aria-label={dictionary.productDetails.stats}>
@@ -57,7 +60,7 @@ export function ProductRowActions({ product, dictionary, onEdit }: {
       {product.active && product.trackStock && (
         <Tooltip label={dictionary.stock.restock} trigger={
           <Link href={stockRestockHref(product.id)} prefetch={false}
-            className={buttonVariants({ size: 'icon', variant: 'success' })} aria-label={dictionary.stock.restock}>
+            className={buttonVariants({ size: 'icon', variant: 'outline' })} aria-label={dictionary.stock.restock}>
             <PackagePlus aria-hidden="true" />
           </Link>
         } />
@@ -68,6 +71,7 @@ export function ProductRowActions({ product, dictionary, onEdit }: {
           <Tag aria-hidden="true" />
         </Link>
       } />
+    </>} actions={<>
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button ref={menuTrigger} type="button" variant="ghost" size="icon" aria-label={actionsLabel} title={dictionary.actions} />}>
           <Ellipsis aria-hidden="true" />
@@ -96,6 +100,6 @@ export function ProductRowActions({ product, dictionary, onEdit }: {
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         </ConfirmationDialog>
       </Dialog>
-    </div>
+    </>} />
   )
 }

@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { useId, useState, type FormEvent } from 'react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
+import { ActionGroups } from '@/components/ui/action-groups'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -94,16 +95,15 @@ export function CashSummaryFilters({ filter, day, today, shift, dayLabel, dictio
           )}
         </div>
       )}
-      {shift === 'total' && (
+      <ActionGroups navigation={<Link className={buttonVariants({ variant: 'outline' })} href={`${cashSummaryPath}/print?${cashReportParams(filter, shift)}`} target="_blank" rel="noreferrer">
+        <FileDown aria-hidden="true" />
+        {dictionary.exportPDF}
+      </Link>} actions={shift === 'total' && (
         <Button type="button" variant="outline" onClick={onEditOpening}>
           <Pencil aria-hidden="true" />
           {copy.editOpeningBalances}
         </Button>
-      )}
-      <Link className={buttonVariants()} href={`${cashSummaryPath}/print?${cashReportParams(filter, shift)}`} target="_blank" rel="noreferrer">
-        <FileDown aria-hidden="true" />
-        {dictionary.exportPDF}
-      </Link>
+      )} />
       {error && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
     </form>
   )

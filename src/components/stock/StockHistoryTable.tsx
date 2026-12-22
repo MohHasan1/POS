@@ -6,13 +6,18 @@ import { formatMarketDateTime } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
-import type { StockMovement } from '@/payload-types'
+import type { BuyingEstimate } from '@/lib/product-pricing'
+import { isUnpricedCount } from '@/lib/stock-count-cost'
+import { StockCostCorrectionDialog } from './StockCostCorrectionDialog'
+import type { Product, StockMovement } from '@/payload-types'
 
 import { StockCountHistoryAction } from './StockCountHistoryAction'
 
-export function StockHistoryTable({ dictionary, market, rows, showProduct, manageProductId, deletedCounts }: {
+export function StockHistoryTable({ dictionary, market, rows, showProduct, manageProductId, deletedCounts, product, estimates, purgeCandidates }: {
   dictionary: Dictionary; market: MarketProfile; rows: StockMovement[]; showProduct?: boolean
   manageProductId?: string; deletedCounts?: boolean
+  product?: Product; estimates?: Record<string, BuyingEstimate>
+  purgeCandidates?: { ids: string[]; individual: string[] }
 }) {
   const copy = dictionary.stock
   if (!rows.length) return <p className="rounded-lg bg-muted/30 p-5 text-sm text-muted-foreground">{deletedCounts ? copy.countHistory.emptyDeleted : copy.noHistory}</p>
@@ -51,16 +56,24 @@ export function StockHistoryTable({ dictionary, market, rows, showProduct, manag
             <TableCell className="text-right tabular-nums">{row.quantityPieces > 0 ? '+' : ''}{row.quantityPieces}</TableCell>
             <TableCell className="text-right tabular-nums">{row.balancePieces}</TableCell>
             <TableCell className="text-right tabular-nums">
-              {row.kind === 'count' && row.quantityPieces > 0 && row.costMinor === 0 && !!row.estimatedPieces
+              {row.quantityPieces > 0 && isUnpricedCount(row)
                 ? <span className="text-muted-foreground">{copy.costNotSet}</span>
                 : <>
                   {formatMoney(row.costMinor, market)}
-                  {!!row.estimatedPieces && <Badge variant="outline" className="ml-2">{copy.estimated}</Badge>}
+                  {(!!row.estimatedPieces || (row.countCostSource && row.countCostSource !== 'manual' && row.countCostSource !== 'unpriced')) && <Badge variant="outline" className="ml-2">{copy.estimated}</Badge>}
                 </>}
             </TableCell>
             {manageProductId && <TableCell className="text-right">
-              {row.kind === 'count' && <StockCountHistoryAction productId={manageProductId} movementId={row.id}
-                restore={deletedCounts} dictionary={dictionary} />}
+              {row.kind === 'count' && <div className="flex flex-wrap items-center justify-end gap-2">
+                {product && estimates && row.quantityPieces > 0 && row.remainingPieces > 0 &&
+                  <StockCostCorrectionDialog product={product} lot={row} estimates={estimates} dictionary={dictionary} market={market} />}
+                <StockCountHistoryAction productId={manageProductId} movementId={row.id} restore={deletedCounts} dictionary={dictionary} />
+                {deletedCounts && (purgeCandidates?.individual.includes(row.id)
+                  ? <StockCountHistoryAction productId={manageProductId} movementId={row.id} purge dictionary={dictionary} />
+                  : <span className="max-w-40 whitespace-normal text-xs text-muted-foreground">
+                    {purgeCandidates?.ids.includes(row.id) ? copy.purgeGroupOnly : copy.purgeProtected}
+                  </span>)}
+              </div>}
             </TableCell>}
           </TableRow>
         ))}

@@ -25,7 +25,7 @@ export default async function PersonStockHistoryPage({ searchParams }: { searchP
       <PageHeader
         title={dictionary.stock.history}
         description={record.name}
-        actions={
+        navigation={
           <>
             <Link href={stockHref('/stock/purchases', { person })} className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.purchases}</Link>
             <Link href="/people" className={buttonVariants({ variant: 'outline' })}>{dictionary.people}</Link>

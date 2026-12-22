@@ -51,7 +51,7 @@ function QuickRestockForm({
 
   return <StockPurchaseForm dictionary={dictionary} market={market} people={people} prices={details.prices}
     products={[details.product]} initialProductId={productId} today={today}
-    quickRestock={{ preferredUnitKey, requestedPieces, onCancel, onSaved, onSavingChange }} />
+    quickRestock={{ preferredUnitKey, requestedPieces, estimates: details.estimates, onCancel, onSaved, onSavingChange }} />
 }
 
 export function CheckoutQuickRestock({ disabled, ...details }: QuickRestockDetails & { disabled: boolean }) {
@@ -59,15 +59,12 @@ export function CheckoutQuickRestock({ disabled, ...details }: QuickRestockDetai
   const copy = dictionary.stock
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [saved, setSaved] = useState(false)
 
   return (
     <Dialog open={open} onOpenChange={(next) => {
       if (saving) return
-      if (next) setSaved(false)
       setOpen(next)
     }}>
-      {saved && <span role="status" className="text-xs text-muted-foreground">{copy.quickRestockSaved}</span>}
       <DialogTrigger disabled={disabled} render={<Button type="button" size="sm" variant="add" />}>
         {copy.quickRestock}
       </DialogTrigger>
@@ -77,7 +74,7 @@ export function CheckoutQuickRestock({ disabled, ...details }: QuickRestockDetai
           <DialogDescription>{copy.quickRestockDescription}</DialogDescription>
         </DialogHeader>
         {open && <QuickRestockForm {...details} onCancel={() => setOpen(false)} onSavingChange={setSaving}
-          onSaved={() => { setOpen(false); setSaved(true) }} />}
+          onSaved={() => setOpen(false)} />}
       </DialogContent>
     </Dialog>
   )

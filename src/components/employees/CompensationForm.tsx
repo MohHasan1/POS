@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
@@ -104,6 +105,7 @@ export function CompensationForm({
         setError(result.error)
         return
       }
+      toast.success(dictionary.saved)
       router.refresh()
       onDone()
     })

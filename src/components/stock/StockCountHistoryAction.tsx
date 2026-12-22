@@ -1,20 +1,22 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { Trash2, RotateCcw } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 
-import { changeCountHistoryAction } from '@/actions/stock'
+import { changeCountHistoryAction, purgeCountHistoryAction } from '@/actions/stock'
 import { Button } from '@/components/ui/button'
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
 import type { Dictionary } from '@/lib/localization'
 import { stockHref } from '@/lib/stock-query'
 
-export function StockCountHistoryAction({ productId, movementId, restore = false, dictionary }: {
+export function StockCountHistoryAction({ productId, movementId, restore = false, purge = false, dictionary }: {
   productId: string
   movementId?: string
   restore?: boolean
+  purge?: boolean
   dictionary: Dictionary
 }) {
   const router = useRouter()
@@ -23,18 +25,20 @@ export function StockCountHistoryAction({ productId, movementId, restore = false
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
   const bulk = movementId === undefined
-  const label = bulk ? copy.clear : copy.delete
+  const label = purge ? (bulk ? dictionary.stock.purgeEligible : dictionary.stock.purge) : bulk ? copy.clear : copy.delete
 
   function submit() {
     setError('')
     startTransition(async () => {
-      const result = await changeCountHistoryAction({ productId, movementId, deleted: !restore })
+      const result = purge ? await purgeCountHistoryAction({ productId, movementId }) :
+        await changeCountHistoryAction({ productId, movementId, deleted: !restore })
       if (!result.ok) {
         setError(result.error)
         return
       }
+      toast.success(restore ? dictionary.notifications.restored : dictionary.notifications.deleted)
       setOpen(false)
-      router.replace(stockHref(`/stock/products/${encodeURIComponent(productId)}`, { history: restore ? 'deleted' : undefined }), { scroll: false })
+      router.replace(stockHref(`/stock/products/${encodeURIComponent(productId)}`, { history: restore || purge ? 'deleted' : undefined }), { scroll: false })
       router.refresh()
     })
   }
@@ -63,7 +67,7 @@ export function StockCountHistoryAction({ productId, movementId, restore = false
       </DialogTrigger>
       <ConfirmationDialog
         title={label}
-        description={bulk ? copy.clearWarning : copy.deleteWarning}
+        description={purge ? dictionary.stock.purgeWarning : bulk ? copy.clearWarning : copy.deleteWarning}
         cancelLabel={dictionary.cancel}
         confirmLabel={pending ? dictionary.saving : label}
         destructive

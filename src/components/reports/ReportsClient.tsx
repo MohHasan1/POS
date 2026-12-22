@@ -398,7 +398,7 @@ export function ReportsClient({
             {dictionary.resetFilters}
           </Button>
           <div className="flex flex-wrap gap-2 lg:ml-auto">
-            <Link className={buttonVariants()} href={printHref} target="_blank" rel="noreferrer">
+            <Link className={buttonVariants({ variant: 'outline' })} href={printHref} target="_blank" rel="noreferrer">
               <FileDown />
               {dictionary.exportPDF}
             </Link>
@@ -406,7 +406,7 @@ export function ReportsClient({
               <Wrench />
               {dictionary.missingCosts}
             </Link>
-            <Link className={buttonVariants({ variant: 'success' })} href="/expenses">
+            <Link className={buttonVariants({ variant: 'outline' })} href="/expenses">
               <ReceiptCent />
               {dictionary.manageExpenses}
             </Link>

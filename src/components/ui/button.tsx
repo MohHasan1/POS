@@ -83,12 +83,12 @@ function AddButtonContent({ children }: { children?: ReactNode }) {
   )
 }
 
-function AddButtonLink({ children, className, size, ...props }: ComponentProps<typeof Link> & Pick<ButtonStyleProps, "size">) {
+function NavigationButtonLink({ children, className, size, ...props }: ComponentProps<typeof Link> & Pick<ButtonStyleProps, "size">) {
   return (
-    <Link className={buttonVariants({ variant: "add", size, className })} {...props}>
-      <AddButtonContent>{children}</AddButtonContent>
+    <Link className={buttonVariants({ variant: "outline", size, className })} {...props}>
+      {children}
     </Link>
   )
 }
 
-export { AddButtonLink, Button, buttonVariants }
+export { NavigationButtonLink, Button, buttonVariants }

@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useState, useTransition, type SubmitEvent } from 'react'
 
 import { PasswordFields } from '@/components/access/PasswordFields'
@@ -20,7 +21,6 @@ export function PosAccessSettings({ dictionary, initialAccess }: {
   const [changing, setChanging] = useState(false)
   const [recoveryCode, setRecoveryCode] = useState<string>()
   const [error, setError] = useState<PosAccessErrorCode>()
-  const [saved, setSaved] = useState(false)
   const [pending, startTransition] = useTransition()
   const options = POS_TIMEOUT_OPTIONS.map((minutes) => ({
     value: String(minutes),
@@ -35,7 +35,6 @@ export function PosAccessSettings({ dictionary, initialAccess }: {
       confirmation: String(form.get('confirmation') ?? ''),
     }
     setError(undefined)
-    setSaved(false)
     startTransition(async () => {
       const result = await requestPosAccess(access.configured
         ? { operation: 'change', currentPassword: String(form.get('currentPassword') ?? ''), ...fields }
@@ -48,14 +47,13 @@ export function PosAccessSettings({ dictionary, initialAccess }: {
       notifyPosAccessChanged(result.status)
       setChanging(false)
       setRecoveryCode(result.recoveryCode)
-      setSaved(true)
+      toast.success(dictionary.saved)
     })
   }
 
   function saveTimeout(value: string | null) {
     if (!value || Number(value) === access.timeoutMinutes) return
     setError(undefined)
-    setSaved(false)
     startTransition(async () => {
       const result = await requestPosAccess({ operation: 'timeout', minutes: Number(value) })
       if (!result.ok) {
@@ -64,7 +62,7 @@ export function PosAccessSettings({ dictionary, initialAccess }: {
       }
       setAccess(result.status)
       notifyPosAccessChanged(result.status)
-      setSaved(true)
+      toast.success(dictionary.saved)
     })
   }
 
@@ -107,14 +105,12 @@ export function PosAccessSettings({ dictionary, initialAccess }: {
         </form>
       ) : (
         <Button type="button" variant="outline" onClick={() => {
-          setSaved(false)
           setChanging(true)
         }}>
           {labels.changePassword}
         </Button>
       )}
       {error && <p className="text-sm text-destructive" role="alert">{labels.errors[error]}</p>}
-      {saved && <p className="text-sm text-muted-foreground" role="status">{labels.saved}</p>}
     </div>
   )
 }

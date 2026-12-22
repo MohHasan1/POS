@@ -27,7 +27,7 @@ export default async function RestockPage({ searchParams }: { searchParams: Prom
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader
         title={dictionary.stock.restock}
-        actions={
+        navigation={
           <Link href="/stock/purchases" className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.purchases}</Link>
         }
       />

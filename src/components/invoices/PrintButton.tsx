@@ -28,7 +28,7 @@ export function PrintButton({ documentTitle, label }: { documentTitle?: string; 
   }
 
   return (
-    <Button onClick={print}>
+    <Button variant="outline" onClick={print}>
       <Printer aria-hidden="true" />
       {label}
     </Button>

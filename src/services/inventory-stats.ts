@@ -22,7 +22,7 @@ export async function getInventorySnapshot(market: MarketProfile, productId?: st
         const lots = await payload.find({
           collection: 'stock-movements', req, depth: 0, limit: 100, page: lotPage, sort: 'id',
           where: { product: { in: ids }, remainingPieces: { greater_than: 0 } },
-          select: { product: true, kind: true, costMinor: true, remainingPieces: true, remainingCostMinor: true, estimatedPieces: true },
+          select: { product: true, kind: true, costMinor: true, remainingPieces: true, remainingCostMinor: true, estimatedPieces: true, countCostSource: true },
         })
         for (const lot of lots.docs) {
           const id = typeof lot.product === 'string' ? lot.product : lot.product.id

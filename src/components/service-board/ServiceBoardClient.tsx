@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { ArrowLeft, ArrowRight, Eye, EyeOff, FileText, RefreshCw, Settings2, Trash2 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -272,7 +273,6 @@ export function ServiceBoardClient({
   const [customerPhone, setCustomerPhone] = useState('')
   const [settlement, setSettlement] = useState(() => createSaleSettlementDraft(todayDate))
   const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
   const [pending, startTransition] = useTransition()
   const [refreshPending, startRefreshTransition] = useTransition()
   const selectedIds = useMemo(
@@ -304,13 +304,13 @@ export function ServiceBoardClient({
 
   function runColumnAction(action: () => Promise<{ ok: boolean; error?: string }>) {
     setError('')
-    setMessage('')
     startTransition(async () => {
       const result = await action()
       if (!result.ok) {
         setError(result.error || 'Unable to update Service Board.')
         return
       }
+      toast.success(dictionary.saved)
       router.refresh()
     })
   }
@@ -334,7 +334,6 @@ export function ServiceBoardClient({
     setCashAccount('cash')
     setBankPending(false)
     setError('')
-    setMessage('')
     setSaleOpen(true)
   }
 
@@ -417,7 +416,7 @@ export function ServiceBoardClient({
         return
       }
       setSaleOpen(false)
-      setMessage(dictionary.serviceBoardCreated)
+      toast.success(dictionary.serviceBoardCreated)
       router.refresh()
     })
   }
@@ -495,11 +494,6 @@ export function ServiceBoardClient({
             </Button>
           )}
         </div>
-        {message && (
-          <p className="text-sm font-medium text-success-text" role="status">
-            {message}
-          </p>
-        )}
       </div>
 
       {!viewingToday && (

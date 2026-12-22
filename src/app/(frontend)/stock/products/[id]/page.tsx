@@ -7,15 +7,18 @@ import { StockHistorySection } from '@/components/stock/StockHistorySection'
 import { StockSettingsForm } from '@/components/stock/StockSettingsForm'
 import { StockUnitEquivalents } from '@/components/stock/StockUnitEquivalents'
 import { Badge } from '@/components/ui/badge'
-import { AddButtonLink, buttonVariants } from '@/components/ui/button'
+import { ActionGroups } from '@/components/ui/action-groups'
+import { NavigationButtonLink, buttonVariants } from '@/components/ui/button'
 import { getDictionary } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
-import { calculatedBuyingEstimate } from '@/lib/product-pricing'
+import { calculatedBuyingEstimate, preferredBuyingEstimate } from '@/lib/product-pricing'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { stockRestockHref } from '@/lib/stock'
 import { stockQuery } from '@/lib/stock-query'
 import { getShopSettings, marketContextFromSettings } from '@/services/settings'
-import { getStockHistory, getStockProduct, getVisibleStockCountTotal, hasLegacyZeroCostCounts } from '@/services/stock'
+import { getStockHistory, getStockProduct, getVisibleStockCountTotal } from '@/services/stock'
+import { getCountCostCorrections } from '@/services/stock-count-cost'
+import { getCountPurgeCandidates } from '@/services/stock-count-purge'
 import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
 import { getConfiguredBuyingUnitPrices } from '@/services/product-pricing'
 import { getProductCategories } from '@/services/product-categories'
@@ -29,14 +32,21 @@ export default async function StockProductPage({ params, searchParams }: {
   await requirePosAccess(path, query)
   const { page } = stockQuery(query)
   const deleted = query.history === 'deleted'
-  const [product, { dictionary, locale }, settings, history, definitions, legacyZeroCostCounts, visibleCountTotal, categories] = await Promise.all([
-    getStockProduct(id), getDictionary(), getShopSettings(), getStockHistory({ product: id, page, deletedCounts: deleted }),
-    getStockUnitDefinitions(), hasLegacyZeroCostCounts(id), getVisibleStockCountTotal(id), getProductCategories(),
+  const corrections = query.history === 'cost-corrections'
+  const [product, { dictionary, locale }, settings, history, definitions, visibleCountTotal, categories, correctionHistory, purgeCandidates] = await Promise.all([
+    getStockProduct(id), getDictionary(), getShopSettings(), corrections ? null : getStockHistory({ product: id, page, deletedCounts: deleted }),
+    getStockUnitDefinitions(), getVisibleStockCountTotal(id), getProductCategories(),
+    corrections ? getCountCostCorrections(id, page) : null,
+    deleted ? getCountPurgeCandidates(id) : undefined,
   ])
   if (!product) notFound()
   const pricing = (await getConfiguredBuyingUnitPrices([product])).get(id) ?? []
   const estimates = Object.fromEntries(pricing.flatMap((unit) => {
     const estimate = calculatedBuyingEstimate(unit)
+    return estimate ? [[unit.key, estimate]] : []
+  }))
+  const preferred = Object.fromEntries(pricing.flatMap((unit) => {
+    const estimate = preferredBuyingEstimate(unit)
     return estimate ? [[unit.key, estimate]] : []
   }))
   const { profile, secondaryLanguage, autoTranslateProducts } = marketContextFromSettings(settings)
@@ -52,12 +62,18 @@ export default async function StockProductPage({ params, searchParams }: {
           </div>
           {product.sku && <p className="text-sm text-muted-foreground">SKU · {product.sku}</p>}
         </div>
-        <div className="flex flex-wrap gap-2">
+        <ActionGroups navigation={<>
+          {product.trackStock && <Link href={`/products/stats/missing-costs?product=${id}`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>{copy.fixMissingCosts}</Link>}
           <Link href="/products" className={buttonVariants({ variant: 'outline', size: 'sm' })}>{dictionary.products}</Link>
           <Link href="/stock" className={buttonVariants({ variant: 'outline', size: 'sm' })}>{copy.title}</Link>
+          <Link href="/stock/units" className={buttonVariants({ variant: 'outline', size: 'sm' })}>{copy.manageUnitCatalog}</Link>
           <Link href={`/products/${encodeURIComponent(id)}`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
             {dictionary.productDetails.stats}
           </Link>
+          {product.trackStock && product.active && (
+            <NavigationButtonLink href={stockRestockHref(product.id)} size="sm">{copy.restock}</NavigationButtonLink>
+          )}
+        </>} actions={<>
           <ProductEditorDialog
             showTrigger
             product={product}
@@ -69,12 +85,9 @@ export default async function StockProductPage({ params, searchParams }: {
             categories={categories}
           />
           {product.trackStock && product.active && (
-            <>
-              <StockCountDialog dictionary={dictionary} market={profile} product={product} />
-              <AddButtonLink href={stockRestockHref(product.id)} size="xl">{copy.restock}</AddButtonLink>
-            </>
+            <StockCountDialog dictionary={dictionary} market={profile} product={product} estimates={preferred} />
           )}
-        </div>
+        </>} />
       </header>
       {product.trackStock && (
         <section aria-labelledby="stock-by-unit" className="rounded-xl bg-card px-4 py-3 shadow-sm">
@@ -84,9 +97,11 @@ export default async function StockProductPage({ params, searchParams }: {
         </section>
       )}
       <StockSettingsForm dictionary={dictionary} market={profile} product={product} definitions={definitions}
-        estimates={estimates} hasLegacyZeroCostCounts={legacyZeroCostCounts} />
-      {product.trackStock && <StockHistorySection dictionary={dictionary} market={profile} productId={id}
-        rows={history.docs} page={page} totalPages={history.totalPages} deleted={deleted} visibleCountTotal={visibleCountTotal} />}
+        estimates={estimates} />
+      {product.trackStock && <StockHistorySection dictionary={dictionary} market={profile} product={product} estimates={preferred}
+        rows={history?.docs ?? []} correctionRows={correctionHistory?.docs ?? []} corrections={corrections}
+        page={page} totalPages={correctionHistory?.totalPages ?? history?.totalPages ?? 1} deleted={deleted}
+        visibleCountTotal={visibleCountTotal} purgeCandidates={purgeCandidates} />}
     </div>
   )
 }

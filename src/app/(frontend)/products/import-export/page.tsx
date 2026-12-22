@@ -19,7 +19,7 @@ export default async function ProductImportExportPage() {
       <PageHeader
         title={dictionary.importExportProducts}
         description={dictionary.importExportProductsDescription}
-        actions={
+        navigation={
           <Link href="/products" className={buttonVariants({ variant: 'outline' })}>
             <ArrowLeft aria-hidden="true" />
             {dictionary.backToProducts}

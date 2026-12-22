@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { StockFilter } from '@/components/stock/StockFilter'
 import { StockNavigation, StockPagination } from '@/components/stock/StockNavigation'
 import { StockPurchasesTable } from '@/components/stock/StockPurchasesTable'
-import { AddButtonLink } from '@/components/ui/button'
+import { NavigationButtonLink } from '@/components/ui/button'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { stockHref, stockQuery } from '@/lib/stock-query'
@@ -25,8 +25,8 @@ export default async function PurchasesPage({ searchParams }: {
     <div className="space-y-4">
       <PageHeader
         title={copy.purchases}
-        actions={
-          <AddButtonLink href="/stock/restock" size="xl">{copy.restock}</AddButtonLink>
+        navigation={
+          <NavigationButtonLink href="/stock/restock">{copy.restock}</NavigationButtonLink>
         }
       />
       <StockNavigation dictionary={dictionary} active="purchases" />

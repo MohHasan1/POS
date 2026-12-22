@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useId, useState, useTransition, type FormEvent } from 'react'
 
 import { getPreviousClosingCashAction, saveDailyCashOpeningAction } from '@/actions/cash'
@@ -57,8 +58,10 @@ export function CashOpeningDialog({ date, today, balances, dictionary, market, o
     setError('')
     startTransition(async () => {
       const result = await saveDailyCashOpeningAction(input.data)
-      if (result.ok) onSaved()
-      else setError(result.error)
+      if (result.ok) {
+        toast.success(dictionary.saved)
+        onSaved()
+      } else setError(result.error)
     })
   }
 

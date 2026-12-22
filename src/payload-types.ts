@@ -89,6 +89,8 @@ export interface Config {
     'savings-entries': SavingsEntry;
     'stock-purchases': StockPurchase;
     'stock-movements': StockMovement;
+    'stock-cost-corrections': StockCostCorrection;
+    'stock-count-purges': StockCountPurge;
     'stock-unit-definitions': StockUnitDefinition;
     'product-categories': ProductCategory;
     'pos-security': PosSecurity;
@@ -128,6 +130,8 @@ export interface Config {
     'savings-entries': SavingsEntriesSelect<false> | SavingsEntriesSelect<true>;
     'stock-purchases': StockPurchasesSelect<false> | StockPurchasesSelect<true>;
     'stock-movements': StockMovementsSelect<false> | StockMovementsSelect<true>;
+    'stock-cost-corrections': StockCostCorrectionsSelect<false> | StockCostCorrectionsSelect<true>;
+    'stock-count-purges': StockCountPurgesSelect<false> | StockCountPurgesSelect<true>;
     'stock-unit-definitions': StockUnitDefinitionsSelect<false> | StockUnitDefinitionsSelect<true>;
     'product-categories': ProductCategoriesSelect<false> | ProductCategoriesSelect<true>;
     'pos-security': PosSecuritySelect<false> | PosSecuritySelect<true>;
@@ -349,6 +353,8 @@ export interface ProductCategory {
   id: string;
   name: string;
   identity: string;
+  code?: string | null;
+  description?: string | null;
   archived: boolean;
   updatedAt: string;
   createdAt: string;
@@ -928,6 +934,8 @@ export interface StockMovement {
   remainingPieces: number;
   remainingCostMinor: number;
   estimatedPieces?: number | null;
+  countCostUnitKey?: string | null;
+  countCostSource?: ('manual' | 'custom' | 'sameUnit' | 'allPurchases' | 'configured' | 'unpriced') | null;
   historyDeletedAt?: string | null;
   note?: string | null;
   person?: (string | null) | MoneyPerson;
@@ -943,6 +951,35 @@ export interface StockMovement {
         id?: string | null;
       }[]
     | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-cost-corrections".
+ */
+export interface StockCostCorrection {
+  id: string;
+  product: string | Product;
+  lotId: string;
+  postedAt: string;
+  remainingPieces: number;
+  previousCostMinor: number;
+  newCostMinor: number;
+  source: 'manual' | 'custom' | 'sameUnit' | 'allPurchases' | 'configured';
+  unitName: string;
+  piecesPerUnit: number;
+  unitCostMinor: number;
+  note?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-count-purges".
+ */
+export interface StockCountPurge {
+  id: string;
   updatedAt: string;
   createdAt: string;
 }
@@ -1165,6 +1202,14 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'stock-movements';
         value: string | StockMovement;
+      } | null)
+    | ({
+        relationTo: 'stock-cost-corrections';
+        value: string | StockCostCorrection;
+      } | null)
+    | ({
+        relationTo: 'stock-count-purges';
+        value: string | StockCountPurge;
       } | null)
     | ({
         relationTo: 'stock-unit-definitions';
@@ -1905,6 +1950,8 @@ export interface StockMovementsSelect<T extends boolean = true> {
   remainingPieces?: T;
   remainingCostMinor?: T;
   estimatedPieces?: T;
+  countCostUnitKey?: T;
+  countCostSource?: T;
   historyDeletedAt?: T;
   note?: T;
   person?: T;
@@ -1920,6 +1967,35 @@ export interface StockMovementsSelect<T extends boolean = true> {
         costMinor?: T;
         id?: T;
       };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-cost-corrections_select".
+ */
+export interface StockCostCorrectionsSelect<T extends boolean = true> {
+  id?: T;
+  product?: T;
+  lotId?: T;
+  postedAt?: T;
+  remainingPieces?: T;
+  previousCostMinor?: T;
+  newCostMinor?: T;
+  source?: T;
+  unitName?: T;
+  piecesPerUnit?: T;
+  unitCostMinor?: T;
+  note?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-count-purges_select".
+ */
+export interface StockCountPurgesSelect<T extends boolean = true> {
+  id?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -1944,6 +2020,8 @@ export interface ProductCategoriesSelect<T extends boolean = true> {
   id?: T;
   name?: T;
   identity?: T;
+  code?: T;
+  description?: T;
   archived?: T;
   updatedAt?: T;
   createdAt?: T;

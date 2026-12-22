@@ -25,7 +25,7 @@ export default async function ProductCategoriesPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader title={dictionary.productCategories.title} description={dictionary.productCategories.description}
-        actions={<Link href="/products" className={buttonVariants({ variant: 'outline' })}>{dictionary.products}</Link>} />
+        navigation={<Link href="/products" className={buttonVariants({ variant: 'outline' })}>{dictionary.products}</Link>} />
       <ProductCategoryManager dictionary={dictionary} categories={categories} counts={counts} numberLocale={locale} />
     </div>
   )

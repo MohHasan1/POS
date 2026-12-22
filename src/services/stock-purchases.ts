@@ -1,3 +1,5 @@
+import { fillUnpricedCountStock } from './stock-count-cost'
+import { assertCountRequestAvailable } from './stock-count-purge'
 import config from '@payload-config'
 import { getPayload } from 'payload'
 
@@ -75,6 +77,7 @@ export async function postStockPurchaseInTransaction(
     if (salePieces || existing.checkoutInvoice) throw new Error('This purchase is already recorded.')
     return existing
   }
+  await assertCountRequestAvailable(req, purchase.id)
   const stockEntry = await payload.findByID({
     collection: 'stock-movements', id: purchase.id, req, depth: 0, disableErrors: true,
   })
@@ -149,6 +152,9 @@ export async function postStockPurchaseInTransaction(
     const movement = await prepareStockMovement(req, product, pieces, record.postedAt,
       { kind: 'purchase', purchase: record.id, retainedPurchasePieces, ...stockPerson(supplier) }, costMinor)
     await saveStockMovement(req, movement)
+  }
+  for (const productId of new Set(items.map(({ product }) => typeof product === 'string' ? product : product.id))) {
+    await fillUnpricedCountStock(req, await getTrackedProduct(productId, req))
   }
   if (supplier && totalMinor) {
     const account = await createMoneyAccount({

@@ -88,8 +88,8 @@ export default async function PayrollActivityPage({
       <PageHeader
         title={dictionary.payrollActivity}
         description={dictionary.payrollActivityDescription}
-        actions={
-          <Link className={buttonVariants({ variant: 'ghost' })} href="/payroll">
+        navigation={
+          <Link className={buttonVariants({ variant: 'outline' })} href="/payroll">
             <ArrowLeft /> {dictionary.backToPayroll}
           </Link>
         }

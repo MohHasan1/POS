@@ -11,6 +11,7 @@ import { ReceiptVoucherTemplate } from '@/components/receipt-vouchers/ReceiptVou
 import { BangladeshReceiptVoucherTemplate } from '@/components/receipt-vouchers/BangladeshReceiptVoucherTemplate'
 import { VoidReceiptVoucherForm } from '@/components/receipt-vouchers/VoidReceiptVoucherForm'
 import { buttonVariants } from '@/components/ui/button'
+import { ActionGroups } from '@/components/ui/action-groups'
 import { getDictionary } from '@/lib/localization'
 import { readPosAccess, requirePosAccess } from '@/lib/require-pos-access'
 import { getDocumentMarket } from '@/lib/market'
@@ -49,12 +50,10 @@ export default async function ReceiptVoucherPage({
 
   return (
     <div className="space-y-4">
-      <div className="no-print flex flex-wrap items-center justify-between gap-3">
+      <ActionGroups className="no-print justify-between" navigation={<>
         <Link href="/receipt-vouchers" className={cn(buttonVariants({ variant: 'outline' }))}>
           {dictionary.backToReceiptVouchers}
         </Link>
-        <div className="flex flex-wrap justify-end gap-2">
-          <ReceiptVoucherStatusBadge dictionary={dictionary} status={voucher.status} />
           {voucher.status === 'draft' && !editing && (
             <Link
               href={`/receipt-vouchers/${voucher.id}?edit=1`}
@@ -63,6 +62,8 @@ export default async function ReceiptVoucherPage({
               {dictionary.editVoucher}
             </Link>
           )}
+        </>} actions={<>
+          <ReceiptVoucherStatusBadge dictionary={dictionary} status={voucher.status} />
           {voucher.status === 'draft' && !editing && (
             <IssueReceiptVoucherButton dictionary={dictionary} id={voucher.id} />
           )}
@@ -72,8 +73,7 @@ export default async function ReceiptVoucherPage({
           {!editing && (
             <PrintButton documentTitle={voucher.voucherNumber} label={dictionary.print} />
           )}
-        </div>
-      </div>
+        </>} />
       {editing ? (
         <section className="rounded-lg border bg-background p-4 sm:p-5">
           <div className="mb-4 flex items-center justify-between gap-3">

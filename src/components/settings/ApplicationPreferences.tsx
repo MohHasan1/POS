@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useSyncExternalStore, useTransition } from 'react'
 
@@ -38,12 +39,16 @@ export function ApplicationPreferences({
 
     startLanguageTransition(async () => {
       await setLocaleAction(value)
+      toast.success(dictionary.saved)
       router.refresh()
     })
   }
 
   function changeTheme(value: string | null) {
-    if (value === 'light' || value === 'dark' || value === 'system') setTheme(value)
+    if ((value === 'light' || value === 'dark' || value === 'system') && value !== theme) {
+      setTheme(value)
+      toast.success(dictionary.saved)
+    }
   }
 
   return (

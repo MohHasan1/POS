@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition, type FormEvent } from 'react'
 
@@ -42,6 +43,7 @@ export function RecordRefundDialog({ noteId, remaining, dictionary, locale }: {
       const result = await recordInvoiceRefundAction({ noteId, requestId, amountMinor, account })
       if (!result.ok) setError(result.error)
       else {
+        toast.success(dictionary.notifications.refundRecorded)
         setOpen(false)
         setRequestId(crypto.randomUUID())
         router.refresh()

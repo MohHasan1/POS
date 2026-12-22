@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
@@ -41,6 +42,7 @@ export function CashShiftNavigation({ view, filter, dictionary, formatDate }: {
         setError(result.error)
         return
       }
+      toast.success(dictionary.saved)
       setOpen(false)
       router.push(cashSummaryHref(filter, { shift: 'evening' }))
     })
@@ -69,7 +71,7 @@ export function CashShiftNavigation({ view, filter, dictionary, formatDate }: {
             setError('')
           }
         }}>
-          <DialogTrigger render={<Button variant="outline" size="lg" />}>{copy.startEvening}</DialogTrigger>
+          <DialogTrigger render={<Button variant="success" size="lg" />}>{copy.startEvening}</DialogTrigger>
           <DialogContent showCloseButton={!pending}>
             <DialogHeader>
               <DialogTitle>{copy.startEvening}</DialogTitle>

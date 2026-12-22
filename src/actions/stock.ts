@@ -6,6 +6,10 @@ import { z } from 'zod'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { stockUnits, type CountHistoryChangeInput, type ExistingStockInput, type StockCountInput, type StockPurchaseInput, type StockSettingsInput } from '@/lib/stock'
 import { addExistingStock, adjustStockCount, changeCountHistory, getStockProduct, saveStockSettings } from '@/services/stock'
+import { correctCountCosts } from '@/services/stock-count-cost'
+import { purgeCountHistory, type CountPurgeInput } from '@/services/stock-count-purge'
+import type { CountCostCorrectionInput } from '@/lib/stock-count-cost'
+import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
 
 async function saveStock<T>(save: () => Promise<T>) {
@@ -45,7 +49,8 @@ export async function getQuickRestockDetailsAction(productId: string, returnPath
   if (!product?.active || !product.trackStock || !stockUnits(product).some(({ buy }) => buy)) {
     return { ok: false as const }
   }
-  return { ok: true as const, product, prices: await getRestockPrices([product]) }
+  const [prices, estimates] = await Promise.all([getRestockPrices([product]), getProductBuyingEstimates([product])])
+  return { ok: true as const, product, prices, estimates: estimates[product.id] ?? {} }
 }
 
 export async function saveStockSettingsAction(input: StockSettingsInput) {
@@ -58,4 +63,12 @@ export async function adjustStockCountAction(input: StockCountInput) {
 
 export async function changeCountHistoryAction(input: CountHistoryChangeInput) {
   return saveStock(() => changeCountHistory(input))
+}
+
+export async function correctCountCostsAction(inputs: CountCostCorrectionInput[], missingOnly = false) {
+  return saveStock(() => correctCountCosts(inputs, missingOnly))
+}
+
+export async function purgeCountHistoryAction(input: CountPurgeInput) {
+  return saveStock(() => purgeCountHistory(input))
 }

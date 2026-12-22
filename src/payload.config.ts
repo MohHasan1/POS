@@ -25,7 +25,7 @@ import { PosSecurity, PosSessions } from './collections/PosAccess'
 import { Products } from './collections/Products'
 import { ReceiptVouchers } from './collections/ReceiptVouchers'
 import { SavingsEntries, SavingsGoals } from './collections/SavingsGoals'
-import { StockMovements, StockPurchases } from './collections/Stock'
+import { StockCostCorrections, StockCountPurges, StockMovements, StockPurchases } from './collections/Stock'
 import { StockUnitDefinitions } from './collections/StockUnitDefinitions'
 import { ProductCategories } from './collections/ProductCategories'
 import { Supplies, SupplyPurchases, SupplyUsages } from './collections/Supplies'
@@ -84,6 +84,8 @@ export default buildConfig({
     SavingsEntries,
     StockPurchases,
     StockMovements,
+    StockCostCorrections,
+    StockCountPurges,
     StockUnitDefinitions,
     ProductCategories,
     PosSecurity,

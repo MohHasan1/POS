@@ -7,13 +7,14 @@ import { StockFilter } from '@/components/stock/StockFilter'
 import { StockNavigation, StockPagination } from '@/components/stock/StockNavigation'
 import { StockUnitEquivalents } from '@/components/stock/StockUnitEquivalents'
 import { Badge } from '@/components/ui/badge'
-import { AddButtonLink, buttonVariants } from '@/components/ui/button'
+import { NavigationButtonLink, buttonVariants } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { getDictionary } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { stockLevel, stockUnits } from '@/lib/stock'
 import { stockHref, stockQuery } from '@/lib/stock-query'
+import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { getProducts } from '@/services/products'
 import { getProductCategories } from '@/services/product-categories'
 import { allCategories, productCategoryId, uncategorized } from '@/lib/product-categories'
@@ -43,6 +44,7 @@ export default async function StockPage({ searchParams }: {
   const total = Math.max(1, Math.ceil(matching.length / pageSize))
   const page = Math.min(filter.page, total)
   const rows = matching.slice((page - 1) * pageSize, page * pageSize)
+  const estimates = await getProductBuyingEstimates(rows)
   const numberLocale = marketLocale(profile, locale)
   const pieces = new Intl.NumberFormat(numberLocale)
   return (
@@ -50,8 +52,8 @@ export default async function StockPage({ searchParams }: {
       <PageHeader
         title={copy.title}
         description={copy.description}
-        actions={
-          <AddButtonLink href="/stock/restock" size="xl">{copy.restock}</AddButtonLink>
+        navigation={
+          <NavigationButtonLink href="/stock/restock">{copy.restock}</NavigationButtonLink>
         }
       />
       <StockNavigation dictionary={dictionary} active="stock" />
@@ -86,7 +88,7 @@ export default async function StockPage({ searchParams }: {
                     {copy[level]}
                   </Badge>
                 </TableCell>
-                <TableCell className="text-right">{product.active && <StockCountDialog dictionary={dictionary} market={profile} product={product} />}</TableCell>
+                <TableCell className="text-right">{product.active && <StockCountDialog dictionary={dictionary} market={profile} product={product} estimates={estimates[product.id] ?? {}} />}</TableCell>
               </TableRow>
             )
           })}</TableBody>

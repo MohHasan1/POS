@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import {
   ChevronDown,
   ChevronUp,
@@ -135,7 +136,6 @@ export function CheckoutClient({
   const [adjustedSubtotal, setAdjustedSubtotal] = useState<string | null>(null)
   const [cashAccount, setCashAccount] = useState<CashAccount>('cash')
   const [bankPending, setBankPending] = useState(false)
-  const [historicalSuccess, setHistoricalSuccess] = useState(false)
   const [cartActivity, setCartActivity] = useState<{
     id: number
     itemKey: string
@@ -382,7 +382,6 @@ export function CheckoutClient({
       return
     }
     setError('')
-    setHistoricalSuccess(false)
     startTransition(async () => {
       const items = cart.map((item) => ({
         productId: item.productId,
@@ -440,9 +439,10 @@ export function CheckoutClient({
         setSettlement(createSaleSettlementDraft(saleDate))
         setDeductHistoricalStock(false)
         closeSaleConfirmation()
-        setHistoricalSuccess(true)
+        toast.success(dictionary.historicalSaleRecorded)
         return
       }
+      toast.success(dictionary.notifications.invoiceCreated)
       closeSaleConfirmation()
       router.push(`/invoices/${result.data.id}`)
     })
@@ -838,14 +838,6 @@ export function CheckoutClient({
               {error}
             </p>
           )}
-          {historicalSuccess && (
-            <p
-              className="rounded-lg bg-success-muted p-3 text-sm font-medium text-success-text"
-              role="status"
-            >
-              {dictionary.historicalSaleRecorded}
-            </p>
-          )}
           <Button
             variant="success"
             size="xl"
@@ -859,7 +851,6 @@ export function CheckoutClient({
             }
             onClick={() => {
               setError('')
-              setHistoricalSuccess(false)
               setSaleConfirmationOpen(true)
             }}
           >

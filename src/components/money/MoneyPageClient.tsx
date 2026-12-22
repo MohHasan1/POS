@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { RotateCcw, Users } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -121,6 +122,7 @@ export function MoneyPageClient({
         ? await voidMoneyAccountAction(voidTarget.view.account.id, voidReason)
         : await voidMoneyPaymentAction(voidTarget.payment.id, voidReason)
       if (!result.ok) return setError(result.error)
+      toast.success(dictionary.notifications.voided)
       setVoidTarget(null)
       setVoidReason('')
       router.refresh()
@@ -130,15 +132,16 @@ export function MoneyPageClient({
   return <div className="space-y-5">
     <MoneyPageHeading dictionary={dictionary} title={direction === 'owedToUs' ? dictionary.owedToUs : dictionary.weOwe}
       description={direction === 'owedToUs' ? dictionary.owedToUsDescription : dictionary.weOweDescription}
-      actions={<>
-        <Button variant="add" size="lg" onClick={() => setAccountDialog(null)}>
-          {direction === 'owedToUs' ? dictionary.addOwedToUs : dictionary.addWeOwe}
-        </Button>
+      navigation={
         <Button variant="outline" size="lg" nativeButton={false} render={<Link href="/people" />}>
           <Users aria-hidden="true" />
           {dictionary.managePeople}
         </Button>
-      </>} />
+      } actions={
+        <Button variant="add" size="lg" onClick={() => setAccountDialog(null)}>
+          {direction === 'owedToUs' ? dictionary.addOwedToUs : dictionary.addWeOwe}
+        </Button>
+      } />
     {beforeFilters}
     <section aria-label={dictionary.moneyFilters} className="space-y-2 rounded-xl bg-card p-4">
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-6">

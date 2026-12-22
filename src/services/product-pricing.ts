@@ -9,19 +9,20 @@ import {
 } from '@/lib/product-pricing'
 import { purchaseAmounts } from '@/lib/stock'
 import type { Product } from '@/payload-types'
+import type { StockRequest } from './stock-ledger'
 
 function productId(value: string | Product | null | undefined) {
   return typeof value === 'string' ? value : value?.id
 }
 
-async function* productPurchases(ids: string[]) {
-  const payload = await getPayload({ config })
+async function* productPurchases(ids: string[], req?: StockRequest) {
+  const payload = req?.payload ?? await getPayload({ config })
   for (let offset = 0; offset < ids.length; offset += 200) {
     const batch = ids.slice(offset, offset + 200)
     const batchIds = new Set(batch)
     for (let page = 1; ; page++) {
       const result = await payload.find({
-        collection: 'stock-purchases', depth: 0, limit: 100, page,
+        collection: 'stock-purchases', req, depth: 0, limit: 100, page,
         where: { 'items.product': { in: batch } },
         sort: ['-postedAt', '-id'],
         select: {
@@ -38,11 +39,11 @@ async function* productPurchases(ids: string[]) {
   }
 }
 
-export async function getConfiguredBuyingUnitPrices(products: Product[]) {
+export async function getConfiguredBuyingUnitPrices(products: Product[], req?: StockRequest) {
   const tracked = products.filter(({ trackStock }) => trackStock)
   if (!tracked.length) return new Map<string, ReturnType<BuyingPriceHistory['prices']>>()
   const histories = new Map(tracked.map(({ id }) => [id, new BuyingPriceHistory()]))
-  for await (const { items } of productPurchases([...histories.keys()])) {
+  for await (const { items } of productPurchases([...histories.keys()], req)) {
     for (const row of items) {
       const id = productId(row.product)
       const history = id && histories.get(id)
@@ -54,8 +55,8 @@ export async function getConfiguredBuyingUnitPrices(products: Product[]) {
   return new Map(tracked.map((product) => [product.id, histories.get(product.id)!.prices(product)]))
 }
 
-export async function getProductBuyingEstimates(products: Product[]): Promise<ProductBuyingEstimates> {
-  const prices = await getConfiguredBuyingUnitPrices(products)
+export async function getProductBuyingEstimates(products: Product[], req?: StockRequest): Promise<ProductBuyingEstimates> {
+  const prices = await getConfiguredBuyingUnitPrices(products, req)
   return Object.fromEntries(Array.from(prices, ([id, units]) => [
     id,
     Object.fromEntries(units.flatMap((unit) => {

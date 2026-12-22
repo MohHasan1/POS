@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useEffect, useState, useTransition } from 'react'
 
@@ -53,8 +54,10 @@ export function SavingsGoalsClient({ dashboard, dictionary, locale }: {
     startTransition(async () => {
       try {
         const result = await closeSavingsGoalAction(id)
-        if (result.ok) dismiss()
-        else setError(copy.errors[result.error])
+        if (result.ok) {
+          toast.success(dictionary.saved)
+          dismiss()
+        } else setError(copy.errors[result.error])
       } catch {
         setError(copy.errors.unavailable)
       }

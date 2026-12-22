@@ -36,8 +36,9 @@ export default async function InventoryStatsPage({ searchParams }: {
   const copy = dictionary.inventoryStats
   return (
     <div className="space-y-5">
-      <PageHeader title={copy.title} description={copy.description} actions={<>
+      <PageHeader title={copy.title} description={copy.description} navigation={<>
         <Link href="/products" className={buttonVariants({ variant: 'outline' })}>{dictionary.products}</Link>
+        <Link href="/products/stats/missing-costs" className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.fixMissingCosts}</Link>
         <Link href="/products/categories" className={buttonVariants({ variant: 'outline' })}>{dictionary.productCategories.title}</Link>
       </>} />
       <InventoryStatsFilters key={JSON.stringify(filter)} dictionary={dictionary} categories={categories} filter={filter} />

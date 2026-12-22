@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { Pencil, Tags, XCircle } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -186,6 +187,7 @@ function ExpenseRecordDialog({
               })
       if (!result.ok) setError(result.error)
       else {
+        toast.success(dictionary.saved)
         onClose()
         router.refresh()
       }
@@ -490,6 +492,7 @@ function TemplateDialog({
         : await createExpenseTemplateAction(input)
       if (!result.ok) setError(result.error)
       else {
+        toast.success(dictionary.saved)
         onClose()
         router.refresh()
       }
@@ -773,6 +776,7 @@ export function ExpensesClient({
       const result = await action()
       if (!result.ok) setError(result.error || dictionary.genericError)
       else {
+        toast.success(dictionary.saved)
         after?.()
         router.refresh()
       }

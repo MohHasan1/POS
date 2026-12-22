@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
 
@@ -67,6 +68,7 @@ export function MoneyPaymentDialog({
         transferDate: payment.paymentMethod === 'bank_transfer' ? payment.transferDate : undefined,
       })
       if (!result.ok) return setError(result.error)
+      toast.success(dictionary.notifications.paymentRecorded)
       onClose()
       router.refresh()
     })

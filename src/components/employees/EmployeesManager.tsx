@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { Pencil, Search, Star, WalletCards } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
@@ -77,7 +78,10 @@ export function EmployeesManager({
     startTransition(async () => {
       const result = await action()
       if (!result.ok) setError(result.error || 'Unable to update employee.')
-      else router.refresh()
+      else {
+        toast.success(dictionary.saved)
+        router.refresh()
+      }
     })
   }
 

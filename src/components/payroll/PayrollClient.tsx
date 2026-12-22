@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { Pencil, Percent, WalletCards } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -327,7 +328,7 @@ export function PayrollClient({
                         <Button
                           size="sm"
                           type="button"
-                          variant="secondary"
+                          variant="outline"
                           onClick={() =>
                             router.push(`/employees?compensation=${summary.employeeId}`)
                           }
@@ -625,6 +626,7 @@ export function PayrollDialog({
         setError(result.error)
         return
       }
+      toast.success(dictionary.saved)
       router.refresh()
       onClose()
     })

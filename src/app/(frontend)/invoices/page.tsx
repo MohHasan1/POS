@@ -47,7 +47,7 @@ export default async function InvoicesPage({
   return (
     <div className="space-y-5">
       <PageHeader title={dictionary.invoices} description={dictionary.invoiceHistoryDescription}
-        actions={showNet && <Link href="/credit-notes" className={buttonVariants({ variant: 'outline' })}>{dictionary.invoiceCredit.titlePlural}</Link>} />
+        navigation={showNet && <Link href="/credit-notes" className={buttonVariants({ variant: 'outline' })}>{dictionary.invoiceCredit.titlePlural}</Link>} />
       <section className="rounded-lg border bg-background">
         <form className="flex gap-2 border-b p-3" role="search">
           <div className="relative w-full max-w-sm">

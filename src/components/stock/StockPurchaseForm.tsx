@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import Link from 'next/link'
 import { unstable_rethrow, useRouter } from 'next/navigation'
 import { useState, useTransition, type SubmitEvent } from 'react'
@@ -15,6 +16,8 @@ import type { CashAccount } from '@/lib/cash'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { decimalToMinor, formatMoney, minorToDecimal } from '@/lib/money'
+import type { BuyingEstimate } from '@/lib/product-pricing'
+import { resolveCountPrice } from '@/lib/stock-count-cost'
 import type { ProductSummary } from '@/lib/pos-types'
 import {
   checkoutPurchaseSchema, existingStockSchema, purchaseAmounts, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity,
@@ -43,6 +46,7 @@ function parseRow(row: PurchaseDraft, market: MarketProfile, exactTotal: boolean
 }
 
 type QuickRestockOptions = {
+  estimates: Record<string, BuyingEstimate>
   preferredUnitKey?: string
   requestedPieces: number
   onCancel: () => void
@@ -141,6 +145,7 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
       try {
         const result = await save()
         if (!result.ok) { setError(result.error); return }
+        toast.success(quickRestock ? dictionary.stock.quickRestockSaved : dictionary.saved)
         if (quickRestock) quickRestock.onSaved()
         else router.push(`/stock/purchases/${result.data.id}`)
         router.refresh()
@@ -218,6 +223,7 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
         {rows.map((row, index) => (
           <StockPurchaseLine key={row.key} dictionary={dictionary} market={market} row={row}
             total={parsedRows[index]?.totalMinor} exactTotal={Boolean(checkout)} stockOnly={stockOnly}
+            countPrice={quickRestock && stockOnly ? resolveCountPrice(row.product, quickRestock.estimates, row.unit.key) : undefined}
             units={choices.filter((choice) => choice.product.id === row.product.id &&
               (choice.key === row.key || !rows.some(({ key }) => key === choice.key)))}
             onChange={(patch) => update(row.key, patch)}

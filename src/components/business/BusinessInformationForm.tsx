@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState, useTransition } from 'react'
 
 import { updateBusinessInformationAction } from '@/actions/business'
@@ -34,8 +35,7 @@ export function BusinessInformationForm({
   const countryTriggerRef = useRef<HTMLButtonElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const objectUrlRef = useRef<string | null>(null)
-  const [message, setMessage] = useState('')
-  const [isError, setIsError] = useState(false)
+  const [error, setError] = useState('')
   const [logoPreview, setLogoPreview] = useState(savedLogo?.url || '')
   const [removeLogo, setRemoveLogo] = useState(false)
   const [pending, startTransition] = useTransition()
@@ -57,7 +57,7 @@ export function BusinessInformationForm({
     objectUrlRef.current = URL.createObjectURL(file)
     setLogoPreview(objectUrlRef.current)
     setRemoveLogo(false)
-    setMessage('')
+    setError('')
   }
 
   function removeSelectedLogo() {
@@ -74,12 +74,14 @@ export function BusinessInformationForm({
     event.preventDefault()
     const formData = new FormData(event.currentTarget)
     formData.set('removeLogo', String(removeLogo))
-    setMessage('')
+    setError('')
 
     startTransition(async () => {
       const result = await updateBusinessInformationAction(formData)
-      setIsError(!result.ok)
-      setMessage(result.ok ? dictionary.saved : result.error)
+      if (result.ok) {
+        setError('')
+        toast.success(dictionary.saved)
+      } else setError(result.error)
     })
   }
 
@@ -297,14 +299,7 @@ export function BusinessInformationForm({
         </div>
         <p className="text-xs text-muted-foreground">{dictionary.contactFieldsOptional}</p>
       </section>
-      {message && (
-        <p
-          className={isError ? 'text-sm text-destructive' : 'text-sm text-success-text'}
-          role="status"
-        >
-          {message}
-        </p>
-      )}
+      {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
       <div className="flex justify-end">
         <Button type="submit" size="lg" disabled={pending}>
           {pending ? dictionary.saving : dictionary.save}

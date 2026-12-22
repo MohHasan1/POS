@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useState, useTransition, type SubmitEvent } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -45,6 +46,7 @@ export function UnlockForm({ dictionary, onUnlock }: {
         return
       }
       if (result.recoveryCode) {
+        toast.success(dictionary.saved)
         setRecovery({ code: result.recoveryCode, status: result.status })
         return
       }

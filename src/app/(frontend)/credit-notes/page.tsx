@@ -32,7 +32,7 @@ export default async function CreditNotesPage({ searchParams }: { searchParams: 
     <section className="space-y-4">
       <PageHeader
         title={copy.titlePlural}
-        actions={
+        navigation={
           <Link href="/invoices" className={buttonVariants({ variant: 'outline' })}>{dictionary.invoices}</Link>
         }
       />

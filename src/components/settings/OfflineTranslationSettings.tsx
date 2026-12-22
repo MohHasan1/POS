@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useEffect, useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
@@ -61,6 +62,7 @@ function TranslationModelStatus({
       })
       setProgress(100)
       setStatus('available')
+      toast.success(dictionary.translationReady)
     } catch {
       setStatus(await getEnglishTranslationAvailability(targetLanguage))
       setError(dictionary.translationDownloadFailed)

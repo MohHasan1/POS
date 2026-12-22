@@ -6,6 +6,7 @@ import { useSearchParams } from 'next/navigation'
 import { useState } from 'react'
 
 import { Button, buttonVariants } from '@/components/ui/button'
+import { ActionGroups } from '@/components/ui/action-groups'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -40,7 +41,6 @@ export function SuppliesClient({ entries, currentStock, dictionary, locale, mark
   const { archived, search } = filters
   const [creating, setCreating] = useState(false)
   const [purchaseId, setPurchaseId] = useState<string>()
-  const [purchaseSaved, setPurchaseSaved] = useState(false)
   const labels = dictionary.supplyTracker
   const activeSupplies = entries.filter(({ supply }) => !supply.archived).map(({ supply }) => ({ id: supply.id, name: supply.name }))
   const visible = paginateSupplies(
@@ -65,21 +65,18 @@ export function SuppliesClient({ entries, currentStock, dictionary, locale, mark
           <h1 className="text-2xl font-semibold tracking-tight">{labels.title}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{labels.description}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Link href="#supply-list" className={buttonVariants({ variant: 'outline' })}>{labels.supplyList}</Link>
+        <ActionGroups navigation={<Link href="#supply-list" className={buttonVariants({ variant: 'outline' })}>{labels.supplyList}</Link>} actions={<>
           {activeSupplies.length > 0 && (
             <Button type="button" variant="add" size="lg" onClick={() => {
-              setPurchaseSaved(false)
               setPurchaseId(crypto.randomUUID())
             }}>{labels.addPurchase}</Button>
           )}
           <Button type="button" variant="add" size="lg" onClick={() => setCreating(true)}>
             {labels.add}
           </Button>
-        </div>
+        </>} />
       </header>
 
-      {purchaseSaved && <p role="status" className="text-sm font-medium text-success-text">{labels.purchaseSaved}</p>}
       <SuppliesOverview overview={overview} dictionary={dictionary} locale={locale} market={market} currentStock={currentStock} />
       <h2 id="supply-list" className="scroll-mt-20 font-semibold" tabIndex={-1}>{labels.supplyList}</h2>
       <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_12rem]">
@@ -178,7 +175,7 @@ export function SuppliesClient({ entries, currentStock, dictionary, locale, mark
       {purchaseId && (
         <SupplyPurchaseDialog
           dictionary={dictionary} locale={locale} market={market} today={today} supplies={activeSupplies}
-          requestId={purchaseId} onClose={() => setPurchaseId(undefined)} onSaved={() => setPurchaseSaved(true)}
+          requestId={purchaseId} onClose={() => setPurchaseId(undefined)}
         />
       )}
     </div>

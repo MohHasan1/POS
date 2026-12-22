@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
+import { ActionGroups } from '@/components/ui/action-groups'
 
-export function PageHeader({ title, description, actions }: {
+export function PageHeader({ title, description, navigation, actions }: {
   title: string
   description?: ReactNode
+  navigation?: ReactNode
   actions?: ReactNode
 }) {
   return (
@@ -11,7 +13,7 @@ export function PageHeader({ title, description, actions }: {
         <h1 className="text-2xl leading-snug font-semibold tracking-tight wrap-anywhere">{title}</h1>
         {description && <div className="mt-1 space-y-1 text-sm leading-relaxed text-muted-foreground">{description}</div>}
       </div>
-      {actions && <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div>}
+      {(navigation || actions) && <ActionGroups navigation={navigation} actions={actions} />}
     </header>
   )
 }

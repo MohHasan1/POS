@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { Languages } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { type SubmitEvent, useState, useTransition } from 'react'
@@ -191,6 +192,7 @@ export function CheckoutCustomProductDialog({
           setError(result.ok ? 'Unable to save the product.' : result.error)
           return
         }
+        toast.success(dictionary.notifications.created)
         onAddProduct(result.data, stockUnits(result.data)[0], quantityMilliunits)
         router.refresh()
       } else {

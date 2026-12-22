@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { Trash2 } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
+import { ActionGroups } from '@/components/ui/action-groups'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
@@ -65,7 +66,11 @@ export function StockUnitSettings({ dictionary, market, product, units, definiti
 
   return (
     <section className="space-y-3" aria-labelledby="stock-units">
-      <h2 id="stock-units" className="font-semibold">{copy.units}</h2>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <h2 id="stock-units" className="font-semibold">{copy.units}</h2>
+        {units.length < 30 && <StockUnitDefinitionSelect dictionary={dictionary} units={available} label={copy.newUnit}
+          value={null} onChange={addUnit} addAction />}
+      </div>
       <p className="text-xs text-muted-foreground">{market.taxMode === 'saudiVat' ? copy.buyingPriceNoticeVat : copy.buyingPriceNotice}</p>
       {units.map((unit) => (
         <div key={unit.key} className="space-y-3 rounded-lg bg-muted/35 p-3">
@@ -85,36 +90,36 @@ export function StockUnitSettings({ dictionary, market, product, units, definiti
           </div>
           <StockUnitBuyingPrices dictionary={dictionary} market={market} unit={unit} estimate={estimates[unit.key]}
             onChange={(patch) => update(unit.key, patch)} />
-          <div className="flex flex-wrap items-center gap-3">
-            <Label><Checkbox aria-label={copy.buy} checked={unit.buy} onCheckedChange={(checked) => update(unit.key, { buy: checked === true })} />{copy.buy}</Label>
-            <Label><Checkbox aria-label={copy.sell} checked={unit.sell} onCheckedChange={(checked) => update(unit.key, { sell: checked === true })} />{copy.sell}</Label>
-            {unit.key === defaultKey ? <Badge variant="secondary">{copy.defaultUnit}</Badge> : unit.sell && (
-              <Button type="button" size="sm" variant="ghost" onClick={() => onChange((current) =>
-                [unit, ...current.filter(({ key }) => key !== unit.key)])}>{copy.makeDefault}</Button>
-            )}
-            {printable.has(unit.key) && <PrintStockLabel productId={product.id} unit={unit.key} label={copy.printLabel} />}
-            <Dialog>
-              <DialogTrigger disabled={units.length === 1} render={<Button type="button" size="sm" variant="destructive" />}>
-                <Trash2 aria-hidden="true" />{copy.deleteUnit}
-              </DialogTrigger>
-              <ConfirmationDialog
-                title={copy.confirmDeleteUnit.replace('{name}', unit.name || copy.unitName)}
-                description={copy.deleteUnitHelp}
-                cancelLabel={dictionary.cancel}
-                confirmLabel={copy.deleteUnit}
-                closeOnConfirm
-                destructive
-                onConfirm={() => onChange((current) => current.filter(({ key }) => key !== unit.key))}
-              />
-            </Dialog>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Label><Checkbox aria-label={copy.buy} checked={unit.buy} onCheckedChange={(checked) => update(unit.key, { buy: checked === true })} />{copy.buy}</Label>
+              <Label><Checkbox aria-label={copy.sell} checked={unit.sell} onCheckedChange={(checked) => update(unit.key, { sell: checked === true })} />{copy.sell}</Label>
+              {unit.key === defaultKey && <Badge variant="secondary">{copy.defaultUnit}</Badge>}
+            </div>
+            <ActionGroups compact navigation={printable.has(unit.key) && <PrintStockLabel productId={product.id} unit={unit.key} label={copy.printLabel} />}
+              actions={<>
+                {unit.key !== defaultKey && unit.sell && (
+                  <Button type="button" size="sm" variant="ghost" onClick={() => onChange((current) =>
+                    [unit, ...current.filter(({ key }) => key !== unit.key)])}>{copy.makeDefault}</Button>
+                )}
+                <Dialog>
+                  <DialogTrigger disabled={units.length === 1} render={<Button type="button" size="sm" variant="destructive" />}>
+                    <Trash2 aria-hidden="true" />{copy.deleteUnit}
+                  </DialogTrigger>
+                  <ConfirmationDialog
+                    title={copy.confirmDeleteUnit.replace('{name}', unit.name || copy.unitName)}
+                    description={copy.deleteUnitHelp}
+                    cancelLabel={dictionary.cancel}
+                    confirmLabel={copy.deleteUnit}
+                    closeOnConfirm
+                    destructive
+                    onConfirm={() => onChange((current) => current.filter(({ key }) => key !== unit.key))}
+                  />
+                </Dialog>
+              </>} />
           </div>
         </div>
       ))}
-      <div className="flex flex-wrap items-end gap-3">
-        {units.length < 30 && <StockUnitDefinitionSelect dictionary={dictionary} units={available} label={copy.newUnit}
-          value={null} onChange={addUnit} />}
-        <Link href="/stock/units" className={buttonVariants({ variant: 'outline' })}>{copy.manageUnitCatalog}</Link>
-      </div>
     </section>
   )
 }

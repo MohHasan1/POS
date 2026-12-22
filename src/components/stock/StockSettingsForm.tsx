@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition, type SubmitEvent } from 'react'
 
@@ -18,13 +19,12 @@ import type { Product } from '@/payload-types'
 
 import { PrintStockLabel, StockUnitSettings, type StockUnitDraft } from './StockUnitSettings'
 
-export function StockSettingsForm({ dictionary, market, product, definitions, estimates, hasLegacyZeroCostCounts }: {
+export function StockSettingsForm({ dictionary, market, product, definitions, estimates }: {
   dictionary: Dictionary
   market: MarketProfile
   product: Product
   definitions: StockUnitDefinitionSummary[]
   estimates: Record<string, BuyingEstimate>
-  hasLegacyZeroCostCounts: boolean
 }) {
   const router = useRouter()
   const copy = dictionary.stock
@@ -45,18 +45,14 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
     }))
   })
   const [error, setError] = useState('')
-  const [applyFallbackToLegacyCounts, setApplyFallbackToLegacyCounts] = useState(false)
-  const [saved, setSaved] = useState(false)
   const [pending, startTransition] = useTransition()
 
   function changeUnits(change: (current: StockUnitDraft[]) => StockUnitDraft[]) {
-    setSaved(false)
     setUnits(change)
   }
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    setSaved(false)
     setError('')
     if (track && (!units.some(({ buy }) => buy) || !units.some(({ sell }) => sell))) {
       setError(copy.requireBuyingAndSellingUnit)
@@ -95,12 +91,10 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
     startTransition(async () => {
       const result = await saveStockSettingsAction({
         productId: product.id, trackStock: track, units: rows,
-        applyFallbackToLegacyCounts,
         lowStockThreshold: threshold.trim() ? Number(threshold) : undefined,
       })
       if (!result.ok) { setError(result.error); return }
-      setApplyFallbackToLegacyCounts(false)
-      setSaved(true)
+      toast.success(dictionary.saved)
       router.refresh()
     })
   }
@@ -112,7 +106,7 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
         <div className="flex flex-wrap items-start justify-between gap-3">
           <Label className="flex items-start gap-2">
             <Checkbox aria-label={copy.track} checked={track} disabled={product.trackStock === true || Boolean(product.stockRevision)}
-              onCheckedChange={(checked) => { setSaved(false); setTrack(checked === true) }} />
+              onCheckedChange={(checked) => { setTrack(checked === true) }} />
             <span>{copy.track}
               <span className="block text-xs text-muted-foreground">
                 {product.trackStock ? copy.trackLocked : copy.trackingHint}
@@ -120,7 +114,7 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
             </span>
           </Label>
           {track && <Label className="grid gap-1.5">{copy.lowThreshold}
-            <Input className="w-32" type="number" min={0} step={1} value={threshold} onChange={(event) => { setSaved(false); setThreshold(event.target.value) }} />
+            <Input className="w-32" type="number" min={0} step={1} value={threshold} onChange={(event) => { setThreshold(event.target.value) }} />
           </Label>}
         </div>
       </section>
@@ -135,19 +129,7 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
           <PrintStockLabel productId={product.id} unit={baseStockUnit} label={copy.printLabel} />
         </div>
       )}
-      {track && hasLegacyZeroCostCounts && (
-        <Label className="flex items-start gap-2">
-          <Checkbox checked={applyFallbackToLegacyCounts} onCheckedChange={(checked) => {
-            setSaved(false)
-            setApplyFallbackToLegacyCounts(checked === true)
-          }} />
-          <span>{copy.applyFallbackToLegacyCounts}
-            <span className="block text-xs text-muted-foreground">{copy.applyFallbackToLegacyCountsHint}</span>
-          </span>
-        </Label>
-      )}
       {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      {saved && <p role="status" className="text-sm text-foreground">{dictionary.saved}</p>}
       <Button type="submit" variant="success" size="lg" disabled={pending}>{pending ? dictionary.saving : dictionary.save}</Button>
     </form>
   )

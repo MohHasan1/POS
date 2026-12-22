@@ -77,6 +77,9 @@ importers:
       shadcn:
         specifier: ^4.22.0
         version: 4.22.0(babel-plugin-macros@3.1.0)
+      sonner:
+        specifier: 1.7.4
+        version: 1.7.4(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
       to-words:
         specifier: 7.3.0
         version: 7.3.0

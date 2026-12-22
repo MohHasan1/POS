@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { type SubmitEvent, useMemo, useState, useTransition } from 'react'
 
 import { quickCreateEmployeeAction } from '@/actions/employees'
@@ -63,6 +64,7 @@ export function EmployeeSelector({
         setError(result.ok ? 'Unable to create employee.' : result.error)
         return
       }
+      toast.success(dictionary.notifications.created)
       const employee = result.data
       setCreatedEmployees((current) =>
         [...current.filter(({ id }) => id !== employee.id), employee].sort((a, b) =>

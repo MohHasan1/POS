@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeft, Check } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
 
@@ -40,8 +40,6 @@ export function SupplyDetailClient({ active, availablePurchases, costs, dictiona
   trends: ReturnType<typeof getSupplyUsageTrends> | null
 }) {
   const [editor, setEditor] = useState<SupplyEditor | null>(null)
-  const [finishedLifespan, setFinishedLifespan] = useState<number | null>(null)
-  const [purchaseSaved, setPurchaseSaved] = useState(false)
   const labels = dictionary.supplyTracker
   const path = `/supplies/${supply.id}`
   const stockHref = `${path}?tab=stock#supply-detail`
@@ -79,8 +77,6 @@ export function SupplyDetailClient({ active, availablePurchases, costs, dictiona
   ]
   const dialogProps = { dictionary, supply, onClose: () => setEditor(null) }
   function openEditor(next: SupplyEditor) {
-    setFinishedLifespan(null)
-    setPurchaseSaved(false)
     setEditor(next)
   }
   function startStockUsage(purchaseId: string) {
@@ -139,7 +135,6 @@ export function SupplyDetailClient({ active, availablePurchases, costs, dictiona
           {labels.stockTab}
         </Link>
       </nav>
-      {purchaseSaved && <p role="status" className="text-sm font-medium text-success-text">{labels.purchaseSaved}</p>}
       <div className="space-y-3">
         {!purchaseHistory && <h2 className="font-semibold">{labels.overview}</h2>}
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
@@ -159,15 +154,6 @@ export function SupplyDetailClient({ active, availablePurchases, costs, dictiona
           purchases={availablePurchases}
           stockHref={stockHref}
         />
-      )}
-      {finishedLifespan !== null && (
-        <div role="status" className="flex items-start gap-2 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:bg-emerald-950/60 dark:text-emerald-200">
-          <Check className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <div>
-            <p>{labels.finishSaved}</p>
-            <p className="font-semibold">{labels.actualLifespan} · {supplyLifespanLabel(finishedLifespan, locale, labels)}</p>
-          </div>
-        </div>
       )}
       {purchaseHistory ? (
         <SupplyStockPanel
@@ -204,7 +190,6 @@ export function SupplyDetailClient({ active, availablePurchases, costs, dictiona
         <SupplyPurchaseDialog
           dictionary={dictionary} locale={locale} market={market} today={today}
           supplies={[supply]} requestId={editor.requestId} onClose={dialogProps.onClose}
-          onSaved={() => setPurchaseSaved(true)}
         />
       )}
       {(editor?.kind === 'start' || editor?.kind === 'finish' || editor?.kind === 'correct') && (
@@ -215,7 +200,6 @@ export function SupplyDetailClient({ active, availablePurchases, costs, dictiona
           locale={locale}
           market={market}
           today={today}
-          onFinished={setFinishedLifespan}
         />
       )}
     </div>

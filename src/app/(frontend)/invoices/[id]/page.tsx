@@ -17,6 +17,7 @@ import { DocumentPreview } from '@/components/layout/DocumentPreview'
 import { Badge } from '@/components/ui/badge'
 import { InvoicePaymentBadge } from '@/components/invoices/InvoicePaymentBadge'
 import { buttonVariants } from '@/components/ui/button'
+import { ActionGroups } from '@/components/ui/action-groups'
 import { invoicePaymentMethodLabel, invoicePaymentMethods } from '@/lib/invoice-payment-methods'
 import { creditEligible } from '@/lib/invoice-credit'
 import { getDictionary } from '@/lib/localization'
@@ -98,7 +99,7 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
     <div className="space-y-4">
       <div className="no-print flex flex-wrap justify-between gap-2">
         <InvoiceNavigation {...adjacent} search={search} dictionary={dictionary} />
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
+        <ActionGroups className="ml-auto justify-end" navigation={<>
           {stockPurchase && <Link href={`/stock/purchases/${encodeURIComponent(stockPurchase.id)}`} className={buttonVariants({ variant: 'outline' })}>
             {dictionary.stock.linkedPurchase} · {stockPurchase.number}
           </Link>}
@@ -108,8 +109,7 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
           <Link href="/service-board" className={cn(buttonVariants({ variant: 'outline' }))}>
             {dictionary.returnToServiceBoard}
           </Link>
-          <PrintButton documentTitle={invoice.invoiceNumber} label={dictionary.print} />
-        </div>
+        </>} actions={<PrintButton documentTitle={invoice.invoiceNumber} label={dictionary.print} />} />
       </div>
       {invoice.entrySource === 'paperBackfill' && (
         <section className="no-print rounded-lg bg-amber-100 px-4 py-3 text-amber-950 dark:bg-amber-950 dark:text-amber-200">

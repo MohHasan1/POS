@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { ContactRound, Mail, MapPin, Pencil, Search } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -8,6 +9,7 @@ import { type FormEvent, useMemo, useState, useTransition } from 'react'
 import { createMoneyPersonAction, updateMoneyPersonAction } from '@/actions/money'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
+import { ActionGroups } from '@/components/ui/action-groups'
 import {
   Dialog,
   DialogContent,
@@ -96,6 +98,7 @@ export function PeoplePageClient({
         setError(result.error)
         return
       }
+      toast.success(dictionary.saved)
       setFormPerson(undefined)
       router.refresh()
     })
@@ -116,6 +119,7 @@ export function PeoplePageClient({
         setError(result.error)
         return
       }
+      toast.success(dictionary.saved)
       router.refresh()
     })
   }
@@ -219,10 +223,11 @@ export function PeoplePageClient({
                   </Badge>
                 </TableCell>
                 <TableCell>
-                  <div className="flex justify-end gap-1">
+                  <ActionGroups compact className="justify-end" navigation={
                     <Link href={`/stock/history?person=${person.id}`} className={buttonVariants({ size: 'sm', variant: 'outline' })}>
                       {dictionary.stock.history}
                     </Link>
+                  } actions={<>
                     <Button
                       type="button"
                       size="icon-sm"
@@ -242,7 +247,7 @@ export function PeoplePageClient({
                     >
                       {person.active ? dictionary.deactivate : dictionary.activate}
                     </Button>
-                  </div>
+                  </>} />
                 </TableCell>
               </TableRow>
             ))}

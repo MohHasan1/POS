@@ -1,9 +1,9 @@
 import config from '@payload-config'
 import { randomUUID } from 'node:crypto'
-import { getPayload, type Payload } from 'payload'
+import { getPayload } from 'payload'
 import { z } from 'zod'
 
-import { categoryIdentity, categoryNameSchema, type ProductCategorySummary } from '@/lib/product-categories'
+import { categoryIdentity, saveCategorySchema, type ProductCategorySummary, type SaveProductCategoryInput } from '@/lib/product-categories'
 
 import { withStockTransaction, type StockRequest } from './stock-ledger'
 
@@ -11,7 +11,7 @@ export async function getProductCategories(req?: StockRequest): Promise<ProductC
   const payload = req?.payload ?? await getPayload({ config })
   const { docs } = await payload.find({
     collection: 'product-categories', req, depth: 0, pagination: false, sort: ['name', 'id'],
-    select: { name: true, archived: true },
+    select: { name: true, archived: true, code: true, description: true },
   })
   return docs
 }
@@ -24,23 +24,22 @@ export async function requireProductCategory(id: string, req: StockRequest) {
   return category
 }
 
-async function checkIdentity(payload: Payload, identity: string, req: StockRequest, id?: string) {
-  const { totalDocs } = await payload.count({
-    collection: 'product-categories', req,
-    where: { identity: { equals: identity }, ...(id && { id: { not_equals: id } }) },
-  })
-  if (totalDocs) throw new Error('A category with this name already exists.')
-}
-
-export async function saveProductCategory(input: { id?: string; name: string }) {
-  const id = z.uuid().optional().parse(input.id)
-  const name = categoryNameSchema.parse(input.name)
-  const identity = categoryIdentity(name)
+export async function saveProductCategory(input: SaveProductCategoryInput) {
+  const { id, ...fields } = saveCategorySchema.parse(input)
+  const identity = categoryIdentity(fields.name)
   return withStockTransaction(async (req) => {
     const { payload } = req
-    await checkIdentity(payload, identity, req, id)
-    if (id) return payload.update({ collection: 'product-categories', id, req, depth: 0, data: { name, identity } })
-    return payload.create({ collection: 'product-categories', req, depth: 0, data: { id: randomUUID(), name, identity, archived: false } })
+    const { totalDocs } = await payload.count({
+      collection: 'product-categories', req,
+      where: {
+        or: [{ identity: { equals: identity } }, ...(fields.code ? [{ code: { equals: fields.code } }] : [])],
+        ...(id && { id: { not_equals: id } }),
+      },
+    })
+    if (totalDocs) throw new Error('A category with this name or code already exists.')
+    const data = { ...fields, identity }
+    if (id) return payload.update({ collection: 'product-categories', id, req, depth: 0, data })
+    return payload.create({ collection: 'product-categories', req, depth: 0, data: { id: randomUUID(), ...data, archived: false } })
   })
 }
 

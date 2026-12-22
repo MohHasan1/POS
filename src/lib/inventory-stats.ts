@@ -4,9 +4,10 @@ import type { Product, StockMovement } from '@/payload-types'
 import type { MarketProfile } from './market'
 import { allCategories, productCategoryId, uncategorized } from './product-categories'
 import { proportionalStockCost, stockLevel, stockLevels, stockUnits, type StockLevel } from './stock'
+import { isUnpricedCount } from './stock-count-cost'
 import { VAT_RATES_BPS } from './vat'
 
-export type InventoryLot = Pick<StockMovement, 'kind' | 'costMinor' | 'remainingPieces' | 'remainingCostMinor' | 'estimatedPieces'>
+export type InventoryLot = Pick<StockMovement, 'kind' | 'costMinor' | 'remainingPieces' | 'remainingCostMinor' | 'estimatedPieces' | 'countCostSource'>
 export type InventoryRow = {
   product: Product
   category: string
@@ -31,7 +32,7 @@ export function valueInventoryProduct(product: Product, lots: readonly Inventory
     for (const lot of lots) {
       // Legacy zero-cost counts have ambiguous cost provenance. New explicitly
       // free counts have zero estimated pieces and are known zero-cost stock.
-      if (lot.kind === 'count' && lot.costMinor === 0 && lot.estimatedPieces !== 0) {
+      if (isUnpricedCount(lot)) {
         missingCostPieces += lot.remainingPieces
       } else {
         stockCostMinor += lot.remainingCostMinor

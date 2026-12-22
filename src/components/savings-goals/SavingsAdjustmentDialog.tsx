@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useRef, useState, useTransition, type FormEvent } from 'react'
 
 import { saveSavingsAdjustmentAction } from '@/actions/savings-goals'
@@ -55,8 +56,10 @@ export function SavingsAdjustmentDialog({ view, dashboard, dictionary, locale, o
           goalId: view.goal.id, requestId: id, businessDate: today, aboveBudgetConfirmed: overBudgetConfirmed,
           deltaMinor: release ? -minor : minor, note,
         })
-        if (result.ok) onClose()
-        else {
+        if (result.ok) {
+          toast.success(dictionary.saved)
+          onClose()
+        } else {
           if (result.error === 'aboveBudget') setOverBudgetConfirmed(false)
           setError(copy.errors[result.error])
         }

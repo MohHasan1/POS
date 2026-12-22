@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { type FormEvent, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 
@@ -26,6 +27,7 @@ export function VoidReceiptVoucherForm({ dictionary, id }: { dictionary: Diction
         setError(result.error)
         return
       }
+      toast.success(dictionary.notifications.voided)
       router.refresh()
     })
   }

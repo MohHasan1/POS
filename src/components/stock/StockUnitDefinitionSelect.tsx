@@ -11,12 +11,13 @@ export function stockUnitDefinitionName(unit: StockUnitDefinitionSummary, dictio
   return unit.id === pieceDefinition.id ? dictionary.stock.piece : unit.name
 }
 
-export function StockUnitDefinitionSelect({ dictionary, units, label, value, onChange }: {
+export function StockUnitDefinitionSelect({ dictionary, units, label, value, onChange, addAction = false }: {
   dictionary: Dictionary
   units: StockUnitDefinitionSummary[]
   label: string
   value: string | null
   onChange: (id: string) => void
+  addAction?: boolean
 }) {
   const id = useId()
   const items = units.map((unit) => ({
@@ -30,7 +31,7 @@ export function StockUnitDefinitionSelect({ dictionary, units, label, value, onC
       <Select items={items} value={value} disabled={!items.length} onValueChange={(selected) => {
         if (selected) onChange(selected)
       }}>
-        <SelectTrigger className="w-full" id={id}>
+        <SelectTrigger className="w-full" id={id} variant={addAction ? 'add' : 'default'}>
           <SelectValue placeholder={items.length ? dictionary.stock.chooseSavedUnit : dictionary.stock.noAvailableUnits} />
         </SelectTrigger>
         <SelectContent align="start" alignItemWithTrigger={false}>

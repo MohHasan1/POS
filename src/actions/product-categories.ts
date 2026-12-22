@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache'
 
 import { requirePosAccess } from '@/lib/require-pos-access'
+import type { SaveProductCategoryInput } from '@/lib/product-categories'
 import { saveProductCategory, setProductCategoryArchived } from '@/services/product-categories'
 
 async function saveCategory(operation: () => Promise<unknown>) {
@@ -19,7 +20,7 @@ async function saveCategory(operation: () => Promise<unknown>) {
   }
 }
 
-export async function saveProductCategoryAction(input: { id?: string; name: string }) {
+export async function saveProductCategoryAction(input: SaveProductCategoryInput) {
   return saveCategory(() => saveProductCategory(input))
 }
 

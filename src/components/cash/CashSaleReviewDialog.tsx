@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useState, useTransition, type FormEvent } from 'react'
 
 import { classifyCashSalesAction, confirmBankReceiptAction } from '@/actions/cash'
@@ -52,6 +53,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
       const result = await classifyCashSalesAction({ account, invoiceIds: chosen.map(({ id }) => id) })
       if (!result.ok) setError(result.error)
       else {
+        toast.success(dictionary.saved)
         setSelected([])
         onSave()
       }
@@ -74,6 +76,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
       })
       if (!result.ok) setError(result.error)
       else {
+        toast.success(dictionary.saved)
         setReceipt(null)
         onSave()
       }
@@ -132,7 +135,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
                       <TableCell><CashInvoiceLink invoiceId={sale.id}>{sale.invoiceNumber}</CashInvoiceLink></TableCell>
                       <TableCell>{formatMarketDateTime(sale.issuedAt, market, dateLocale)}</TableCell>
                       <TableCell className="text-right tabular-nums">{money(sale.totalMinor)}</TableCell>
-                      {!legacy && <TableCell><Button size="sm" variant="outline" onClick={() => { setReceipt({ ...sale, requestId: crypto.randomUUID() }); setError('') }}>{copy.confirmReceipt}</Button></TableCell>}
+                      {!legacy && <TableCell><Button size="sm" variant="success" onClick={() => { setReceipt({ ...sale, requestId: crypto.randomUUID() }); setError('') }}>{copy.confirmReceipt}</Button></TableCell>}
                     </TableRow>
                   ))}
                 </TableBody>

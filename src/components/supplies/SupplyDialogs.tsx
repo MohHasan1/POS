@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useId, useState, useTransition, type FormEvent, type ReactNode } from 'react'
 
@@ -53,6 +54,8 @@ export function SupplyDialog({
   description,
   submitLabel,
   submitVariant = 'success',
+  successMessage = dictionary.saved,
+  successDescription,
   action,
   children,
 }: DialogProps & {
@@ -60,6 +63,8 @@ export function SupplyDialog({
   description?: string
   submitLabel: string
   submitVariant?: 'add' | 'success'
+  successMessage?: string
+  successDescription?: string
   action: (data: FormData) => Promise<SupplyActionResult>
   children?: ReactNode
 }) {
@@ -77,6 +82,7 @@ export function SupplyDialog({
         setError(dictionary.supplyTracker.errors[result.error])
         return
       }
+      toast.success(successMessage, { description: successDescription })
       onSaved?.()
       onClose()
       router.refresh()
@@ -207,8 +213,6 @@ export function SupplyUsageDialog({
   editor,
   locale,
   market,
-  onFinished,
-  onSaved,
   supply,
   today,
   ...props
@@ -217,7 +221,6 @@ export function SupplyUsageDialog({
   editor: UsageEditor
   locale: Locale
   market: MarketProfile
-  onFinished: (days: number) => void
   supply: Supply
   today: string
 }) {
@@ -269,10 +272,9 @@ export function SupplyUsageDialog({
       submitLabel={editor.kind === 'correct' ? props.dictionary.save : title}
       submitVariant={editor.kind === 'start' ? 'add' : 'success'}
       action={save}
-      onSaved={() => {
-        if (editor.kind === 'finish' && lifespan !== null) onFinished(lifespan)
-        onSaved?.()
-      }}
+      successMessage={editor.kind === 'finish' ? labels.finishSaved : props.dictionary.saved}
+      successDescription={editor.kind === 'finish' && lifespan !== null
+        ? `${labels.actualLifespan} · ${supplyLifespanLabel(lifespan, locale, labels)}` : undefined}
     >
       {chooseStock && (
         <SupplyPurchaseSelector

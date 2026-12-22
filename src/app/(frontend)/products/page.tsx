@@ -35,7 +35,7 @@ export default async function ProductsPage() {
       <PageHeader
         title={dictionary.products}
         description={dictionary.productDescription}
-        actions={<>
+        navigation={<>
           <Link href="/products/stats" className={buttonVariants({ variant: 'outline' })}>{dictionary.inventoryStats.title}</Link>
           <Link href="/products/categories" className={buttonVariants({ variant: 'outline' })}>{dictionary.productCategories.title}</Link>
           <Link

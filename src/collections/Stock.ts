@@ -63,6 +63,8 @@ export const StockMovements: CollectionConfig = {
     { name: 'remainingPieces', type: 'number', required: true, index: true },
     { name: 'remainingCostMinor', type: 'number', required: true },
     { name: 'estimatedPieces', type: 'number' },
+    { name: 'countCostUnitKey', type: 'text' },
+    { name: 'countCostSource', type: 'select', options: ['manual', 'custom', 'sameUnit', 'allPurchases', 'configured', 'unpriced'] },
     { name: 'historyDeletedAt', type: 'date' },
     { name: 'note', type: 'textarea' },
     { name: 'person', type: 'relationship', relationTo: 'money-people', index: true },
@@ -80,4 +82,32 @@ export const StockMovements: CollectionConfig = {
       ],
     },
   ],
+}
+
+export const StockCostCorrections: CollectionConfig = {
+  slug: 'stock-cost-corrections',
+  admin: { hidden: true },
+  access,
+  fields: [
+    id,
+    { name: 'product', type: 'relationship', relationTo: 'products', required: true, index: true },
+    { name: 'lotId', type: 'text', required: true, index: true },
+    { name: 'postedAt', type: 'date', required: true },
+    { name: 'remainingPieces', type: 'number', required: true },
+    { name: 'previousCostMinor', type: 'number', required: true },
+    { name: 'newCostMinor', type: 'number', required: true },
+    { name: 'source', type: 'select', options: ['manual', 'custom', 'sameUnit', 'allPurchases', 'configured'], required: true },
+    { name: 'unitName', type: 'text', required: true },
+    { name: 'piecesPerUnit', type: 'number', required: true },
+    { name: 'unitCostMinor', type: 'number', required: true },
+    { name: 'note', type: 'text' },
+  ],
+}
+
+// Retain only request IDs to prevent a purged count from being posted twice.
+export const StockCountPurges: CollectionConfig = {
+  slug: 'stock-count-purges',
+  admin: { hidden: true },
+  access,
+  fields: [id],
 }

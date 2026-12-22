@@ -1,6 +1,7 @@
 import Link from 'next/link'
 
 import { Button, buttonVariants } from '@/components/ui/button'
+import { ActionGroups } from '@/components/ui/action-groups'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Dictionary, Locale } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
@@ -71,10 +72,10 @@ export function SupplyStockPanel({ dictionary, history, includeOpened, locale, m
                 </CardContent>
                 {(!supply.archived && purchase.remainingQuantity > 0 || expenseId) && (
                   <CardFooter className="flex-wrap gap-2">
-                    {!supply.archived && purchase.remainingQuantity > 0 && (
+                    <ActionGroups navigation={expenseId && <Link href={`/expenses?expense=${encodeURIComponent(expenseId)}#expense-history`} className={buttonVariants({ variant: 'outline' })}>{labels.viewExpense}</Link>}
+                      actions={!supply.archived && purchase.remainingQuantity > 0 && (
                       <Button type="button" variant="add" onClick={() => onStart(purchase.id)}>{labels.start}</Button>
-                    )}
-                    {expenseId && <Link href={`/expenses?expense=${encodeURIComponent(expenseId)}#expense-history`} className={buttonVariants({ variant: 'outline' })}>{labels.viewExpense}</Link>}
+                    )} />
                   </CardFooter>
                 )}
               </Card>

@@ -18,13 +18,12 @@ import { SUPPLY_LABEL_LIMIT, SUPPLY_NOTES_LIMIT, SUPPLY_VENDOR_LIMIT } from '@/l
 import { SupplyDialog } from './SupplyDialogs'
 
 export function SupplyPurchaseDialog({
-  dictionary, locale, market, onClose, onSaved, requestId, supplies, today,
+  dictionary, locale, market, onClose, requestId, supplies, today,
 }: {
   dictionary: Dictionary
   locale: Locale
   market: MarketProfile
   onClose: () => void
-  onSaved: () => void
   requestId: string
   supplies: { id: string; name: string }[]
   today: string
@@ -87,7 +86,7 @@ export function SupplyPurchaseDialog({
 
   return (
     <SupplyDialog dictionary={dictionary} title={labels.addPurchase} submitLabel={dictionary.save}
-      submitVariant="add" action={save} onClose={onClose} onSaved={onSaved}>
+      submitVariant="add" action={save} onClose={onClose} successMessage={labels.purchaseSaved}>
       <div className="space-y-1.5">
         {supplies.length === 1 ? (
           <p className="text-sm font-medium"><span className="text-muted-foreground">{labels.name}</span> · {supplies[0].name}</p>

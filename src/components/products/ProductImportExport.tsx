@@ -1,5 +1,6 @@
 'use client'
 
+import { toast } from '@/components/ui/sonner'
 import { Download, Upload } from 'lucide-react'
 import { type SubmitEvent, useRef, useState, useTransition } from 'react'
 
@@ -37,6 +38,9 @@ export function ProductImportExport({ dictionary }: { dictionary: Dictionary }) 
           return
         }
 
+        toast.success(dictionary.productImportComplete, {
+          description: `${response.data.created} ${dictionary.productsCreated}, ${response.data.updated} ${dictionary.productsUpdated}.`,
+        })
         setResult(response.data)
         formRef.current?.reset()
       } catch {
@@ -55,7 +59,7 @@ export function ProductImportExport({ dictionary }: { dictionary: Dictionary }) 
           </p>
         </div>
         <a
-          className={buttonVariants({ size: 'sm' })}
+          className={buttonVariants({ size: 'sm', variant: 'outline' })}
           download
           href="/products/import-export/export"
         >
@@ -85,7 +89,7 @@ export function ProductImportExport({ dictionary }: { dictionary: Dictionary }) 
           </Button>
         </form>
         {result && (
-          <p className="text-sm text-foreground" role="status">
+          <p className="text-sm text-foreground">
             {dictionary.productImportComplete} {result.created} {dictionary.productsCreated},{' '}
             {result.updated} {dictionary.productsUpdated}.
           </p>

@@ -10,6 +10,7 @@ import { previewCheckoutPurchase } from '@/lib/checkout-purchase-preview'
 import { MARKET_PROFILES } from '@/lib/market'
 import { filterInventory, inventoryByCategory, inventoryQuery, summarizeInventory } from '@/lib/inventory-stats'
 import { productCategoryId, uncategorized } from '@/lib/product-categories'
+import { formatCountCostPerPiece } from '@/lib/stock-count-cost'
 import { findScan, stockSalePiecesByProduct, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getCheckoutStockCosts } from '@/services/checkout-costs'
@@ -25,7 +26,9 @@ import { getProductCategories, saveProductCategory, setProductCategoryArchived }
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { addServiceBoardColumn, createServiceBoardSale, getServiceBoardView, removeServiceBoardColumn } from '@/services/service-board'
 import { updateShopSettings } from '@/services/settings'
-import { addExistingStock, adjustStockCount, changeCountHistory, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, getVisibleStockCountTotal, hasLegacyZeroCostCounts, saveStockSettings } from '@/services/stock'
+import { addExistingStock, adjustStockCount, changeCountHistory, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, getVisibleStockCountTotal, saveStockSettings } from '@/services/stock'
+import { correctCountCosts, getMissingCountCosts } from '@/services/stock-count-cost'
+import { getCountPurgeCandidates, purgeCountHistory } from '@/services/stock-count-purge'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
 import { getDailyStockPayments } from '@/services/stock-payments'
 import { createStockUnitDefinition, getStockUnitDefinitions, setStockUnitDefinitionArchived } from '@/services/stock-unit-definitions'
@@ -76,6 +79,7 @@ describe('retail stock and supplier purchases', () => {
   afterEach(async () => {
     const db = await getPayload({ config })
     for (const id of boardColumns.splice(0)) await removeServiceBoardColumn(id)
+    await db.delete({ collection: 'stock-cost-corrections', where: { product: { in: products } } })
     await db.delete({ collection: 'stock-movements', where: { product: { in: products } } })
     const { docs: purchases } = await db.find({
       collection: 'stock-purchases', depth: 0, pagination: false, where: { 'items.product': { in: products } },
@@ -107,10 +111,14 @@ describe('retail stock and supplier purchases', () => {
   })
 
   it('manages categories, prevents duplicates and preserves archived assignments until changed', async () => {
-    const category = await saveProductCategory({ name: '  Clothes  ' })
+    const category = await saveProductCategory({ name: '  Clothes  ', code: ' cloth ', description: ' Clothing and textiles ' })
     categoryIds.push(category.id)
     assert.equal(category.name, 'Clothes')
+    assert.equal(category.code, 'CLOTH')
+    assert.equal(category.description, 'Clothing and textiles')
     await assert.rejects(saveProductCategory({ name: 'clothes' }), /already exists/)
+    await assert.rejects(saveProductCategory({ name: 'Duplicate code', code: 'cloth' }), /already exists/)
+    await assert.rejects(saveProductCategory({ name: 'Invalid description', description: 'x'.repeat(501) }))
     const input = { nameEnglish: 'Category fixture', priceMinor: 1000, priceIncludesVat: false, vatCategory: 'exempt' as const }
     const product = await createProduct({ ...input, category: category.id })
     products.push(product.id)
@@ -120,9 +128,14 @@ describe('retail stock and supplier purchases', () => {
     const updated = await updateProduct(product.id, { ...input, category: category.id })
     assert.equal(productCategoryId(updated.category), category.id)
     assert.equal(productCategoryId((await updateProduct(product.id, input)).category), category.id)
-    await saveProductCategory({ id: category.id, name: 'Clothing' })
+    const renamed = await saveProductCategory({ id: category.id, name: 'Clothing' })
+    assert.equal(renamed.code, 'CLOTH')
+    assert.equal(renamed.description, 'Clothing and textiles')
     assert((await getProductCategories()).some((row) => row.id === category.id && row.name === 'Clothing' && row.archived))
     await setProductCategoryArchived(category.id, false)
+    const cleared = await saveProductCategory({ id: category.id, name: 'Clothing', code: '', description: '' })
+    assert.equal(cleared.code, null)
+    assert.equal(cleared.description, null)
     assert.equal(productCategoryId((await updateProduct(product.id, { ...input, category: null })).category), undefined)
     assert.equal(productCategoryId((await updateProduct(product.id, { ...input, category: category.id })).category), category.id)
   })
@@ -523,16 +536,128 @@ describe('retail stock and supplier purchases', () => {
       id: randomUUID(), productId: product.id, countedPieces: 15, expectedRevision: 1, note: 'Free stock', unitCostMinor: 0,
     })
     const payload = await getPayload({ config })
-    await payload.update({ collection: 'stock-movements', id: count.id, data: { estimatedPieces: null } })
-    assert.equal(await hasLegacyZeroCostCounts(product.id), true)
+    await payload.update({ collection: 'stock-movements', id: count.id, data: { estimatedPieces: null, countCostSource: null, countCostUnitKey: null } })
+    assert.equal((await getMissingCountCosts(1, product.id)).totalDocs, 1)
     const priced = { ...settings, units: [{ ...settings.units[0], fallbackCostMinor: 100 }] }
     await saveStockSettings(priced)
     const lot = (id: string) => payload.findByID({ collection: 'stock-movements', id, depth: 0 })
     assert.equal((await lot(count.id)).costMinor, 0)
-    await saveStockSettings({ ...priced, applyFallbackToLegacyCounts: true })
+    const [proposal] = (await getMissingCountCosts(1, product.id)).rows
+    assert.equal(proposal.price?.amountMinor, 100)
+    await correctCountCosts([{ id: randomUUID(), productId: product.id, movementId: count.id,
+      expectedRemainingPieces: 10, expectedRemainingCostMinor: 0, expectedNewCostMinor: 1000 }], true)
     assert.equal((await lot(count.id)).remainingCostMinor, 1000)
     assert.equal((await lot(free.id)).costMinor, 0)
-    assert.equal(await hasLegacyZeroCostCounts(product.id), false)
+    assert.equal((await getMissingCountCosts(1, product.id)).totalDocs, 0)
+  })
+
+  it('displays per-piece buying costs with extra decimal precision in both markets', () => {
+    const sa = MARKET_PROFILES.SA
+    const bd = MARKET_PROFILES.BD
+    assert.equal(formatCountCostPerPiece(5000, 10, sa), formatCountCostPerPiece(500, 1, sa))
+    assert.match(formatCountCostPerPiece(7750, 12, sa), /^≈ .*6\.4583/)
+    assert.match(formatCountCostPerPiece(7750, 12, bd), /^≈ ৳6\.4583/)
+    assert.match(formatCountCostPerPiece(1, 2, sa), /0\.0050/)
+    assert.match(formatCountCostPerPiece(0, 10, bd), /৳0\.00/)
+  })
+
+  it('values count adjustments by unit and preferred price, then corrects only remaining cost', async () => {
+    const market = await configure('SA')
+    const product = await newProduct('Correct count value')
+    const definition = await getPackDefinition()
+    const unit = { key: pack, definitionId: definition.id, buy: true, sell: true, priceMinor: 12000, fallbackCostMinor: 10000 }
+    const settings = { productId: product.id, trackStock: true, units: [unit] }
+    await saveStockSettings(settings)
+    const count = await adjustStockCount({ id: randomUUID(), productId: product.id, countedPieces: 360, expectedRevision: 0, note: 'Opening' })
+    assert.equal(count.costMinor, 360000)
+    const sale = await finalizeInvoice({ idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, stockUnitKey: pack, quantityMilliunits: 1000, unitPriceMinor: 12000 }],
+    }, { cashAccount: 'cash' })
+    assert.equal(sale.items[0].cost?.totalCostMinor, 10000)
+    const updated = await saveStockSettings({ ...settings, units: [{ ...unit, fallbackCostMinor: 5000 }] })
+    const payload = await getPayload({ config })
+    const lot = () => payload.findByID({ collection: 'stock-movements', id: count.id, depth: 0 })
+    assert.equal((await lot()).remainingCostMinor, 350000)
+    const input = { id: randomUUID(), productId: product.id, movementId: count.id,
+      expectedRemainingPieces: 350, expectedRemainingCostMinor: 350000, expectedNewCostMinor: 175000, unitKey: pack }
+    await assert.rejects(correctCountCosts([{ ...input, expectedNewCostMinor: 1 }]), /price changed/)
+    const [correction] = await correctCountCosts([input])
+    assert.equal((await correctCountCosts([input]))[0].id, correction.id)
+    assert.deepEqual([(await lot()).costMinor, (await lot()).remainingCostMinor], [185000, 175000])
+    assert.equal((await getStockProduct(product.id))?.stockRevision, updated.stockRevision)
+    assert.equal((await payload.findByID({ collection: 'invoices', id: sale.id })).items[0].cost?.totalCostMinor, 10000)
+    assert.equal((await getInventorySnapshot(market, product.id)).rows[0].stockCostMinor, 175000)
+    const purchased = await postStockPurchase({ id: randomUUID(), paymentMode: 'paid', paymentAccount: 'cash',
+      items: [{ productId: product.id, unitKey: pack, quantity: 1, unitPriceMinor: 4600, excludedVatMinor: 600 }] })
+    assert.equal(purchased.totalMinor, 4600)
+    const fromHistory = await addExistingStock({ id: randomUUID(), productId: product.id, unitKey: pack, quantity: 1 })
+    assert.equal(fromHistory.costMinor, 4000)
+    assert.equal(fromHistory.countCostSource, 'sameUnit')
+    await saveStockSettings({ ...settings, units: [{ ...unit, customBuyingPriceMinor: 5500, useCustomBuyingPrice: true }] })
+    const custom = await addExistingStock({ id: randomUUID(), productId: product.id, unitKey: pack, quantity: 2 })
+    assert.equal(custom.costMinor, 11000)
+    assert.equal(custom.countCostSource, 'custom')
+    const manual = await adjustStockCount({ id: randomUUID(), productId: product.id, countedPieces: 400,
+      expectedRevision: (await getStockProduct(product.id))!.stockRevision!, note: 'Manual', unitCostMinor: 3000, costUnitKey: pack })
+    assert.equal(manual.costMinor, 3000)
+    assert.equal((await lot()).remainingCostMinor, 175000)
+  })
+
+  it('automatically values previously unpriced stock from a new purchase in Bangladesh', async () => {
+    const market = await configure('BD')
+    const product = await newProduct('Purchase fills missing count')
+    const definition = await getPackDefinition()
+    const settings = { productId: product.id, trackStock: true, units: [
+      { key: 'piece', definitionId: 'piece', buy: true, sell: true, priceMinor: 500 },
+      { key: pack, definitionId: definition.id, buy: true, sell: true, priceMinor: 4500 },
+    ] }
+    await saveStockSettings(settings)
+    const count = await addExistingStock({ id: randomUUID(), productId: product.id, unitKey: pack, quantity: 2 })
+    assert.equal(count.countCostSource, 'unpriced')
+    await postStockPurchase({ id: randomUUID(), paymentMode: 'paid', paymentAccount: 'cash',
+      items: [{ productId: product.id, unitKey: 'piece', quantity: 5, unitPriceMinor: 120 }] })
+    const payload = await getPayload({ config })
+    const repaired = await payload.findByID({ collection: 'stock-movements', id: count.id })
+    assert.equal(repaired.remainingCostMinor, 2400)
+    assert.equal(repaired.countCostSource, 'allPurchases')
+    const stats = (await getInventorySnapshot(market, product.id)).rows[0]
+    assert.deepEqual([stats.missingCostPieces, stats.stockCostMinor], [0, 3000])
+  })
+
+  it('permanently purges only safe hidden count groups and blocks duplicate requests', async () => {
+    const market = await configure('SA')
+    const product = await enable((await newProduct('Purge count fixture')).id)
+    const first = { id: randomUUID(), productId: product.id, expectedRevision: 0, countedPieces: 5, note: 'Initial count' }
+    const initial = await adjustStockCount(first)
+    const remove = await adjustStockCount({ ...first, id: randomUUID(), expectedRevision: 1, countedPieces: 0 })
+    const remaining = await adjustStockCount({ ...first, id: randomUUID(), expectedRevision: 2, countedPieces: 3 })
+    await changeCountHistory({ productId: product.id, deleted: true })
+    const candidates = await getCountPurgeCandidates(product.id)
+    assert.deepEqual(new Set(candidates.ids), new Set([initial.id, remove.id]))
+    assert.deepEqual(candidates.individual, [remove.id])
+    await assert.rejects(purgeCountHistory({ productId: product.id, movementId: initial.id }), /referenced/)
+    const before = (await getInventorySnapshot(market, product.id)).rows[0]
+    assert.equal(await purgeCountHistory({ productId: product.id }), 2)
+    const payload = await getPayload({ config })
+    assert.equal(await payload.findByID({ collection: 'stock-movements', id: initial.id, disableErrors: true }), null)
+    assert.equal(await payload.findByID({ collection: 'stock-movements', id: remove.id, disableErrors: true }), null)
+    assert.equal((await getStockHistory({ product: product.id, page: 1, deletedCounts: true })).docs[0].id, remaining.id)
+    assert.equal(await purgeCountHistory({ productId: product.id }), 0)
+    assert.equal((await getStockProduct(product.id))?.stockRevision, 3)
+    const after = (await getInventorySnapshot(market, product.id)).rows[0]
+    assert.equal(after.stockCostMinor, before.stockCostMinor)
+    assert.equal(after.onHand, before.onHand)
+    await assert.rejects(adjustStockCount(first), /permanently removed/)
+    await assert.rejects(postStockPurchase({ id: initial.id, paymentMode: 'paid', paymentAccount: 'cash',
+      items: [{ productId: product.id, unitKey: 'piece', quantity: 1, unitPriceMinor: 4000 }] }), /permanently removed/)
+    const sale = await finalizeInvoice({ idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, stockUnitKey: 'piece', quantityMilliunits: 3000, unitPriceMinor: 12000 }],
+    }, { cashAccount: 'cash' })
+    assert.equal(sale.items[0].cost?.totalCostMinor, 12000)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, 0)
+    assert.equal((await payload.findByID({ collection: 'stock-movements', id: remaining.id })).remainingPieces, 0)
+    await changeCountHistory({ productId: product.id, deleted: true })
+    assert.equal(await purgeCountHistory({ productId: product.id }), 0)
   })
 
   it('deletes and restores count history across pages without changing stock, FIFO costs or financial records', async () => {
