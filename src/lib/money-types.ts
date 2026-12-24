@@ -1,5 +1,6 @@
 import type { MarketProfile } from './market'
-import type { MoneyAccount, MoneyPayment, MoneyPerson } from '@/payload-types'
+import type { MoneyAccount, MoneyAddition, MoneyPayment, MoneyPerson } from '@/payload-types'
+import type { CashAccount } from './cash'
 
 export type MoneyDirection = 'owedToUs' | 'weOwe'
 export type MoneyKind = MoneyAccount['kind']
@@ -46,6 +47,8 @@ export type MoneyProductInput = {
 }
 
 export type MoneyAccountInput = {
+  title?: string
+  openingCashAccount?: CashAccount
   direction: MoneyDirection
   dueDate?: string
   excludeInvoiceVat?: boolean
@@ -90,19 +93,54 @@ export type MoneyPaymentAmountInput = {
   amountMinor: number
 }
 
-export type MoneyAccountView = {
-  credit?: { reductionMinor: number; carriedMinor: number; setAsideMinor: number }
+export type MoneyAdditionInput = {
+  accountId: string
+  amountMinor: number
+  cashAccount?: CashAccount
+  description: string
+  entryDate: string
+  idempotencyKey: string
+}
+
+export type SplitPaymentInput = Omit<MoneyPaymentInput, 'accountId'> & {
+  personId: string
+  direction: MoneyDirection
+  allocations: { accountId: string; amountMinor: number }[]
+}
+
+export type MoneyCredit = { reductionMinor: number; carriedMinor: number; setAsideMinor: number }
+
+export type MoneyRecordSummary = {
+  credit?: MoneyCredit
   account: MoneyAccount
+  totalAddedMinor: number
   derivedStatus: MoneyDerivedStatus
   paidMinor: number
-  payments: MoneyPayment[]
   remainingMinor: number
 }
 
-export type MoneyPersonBalance = {
+export type MoneyAccountView = MoneyRecordSummary & {
+  additions: MoneyAddition[]
+  payments: MoneyPayment[]
+}
+
+export type MoneyLedgerRow = {
+  id: string
+  date: string
+  balanceMinor: number
+  voidReason?: string | null
+} & (
+  | { kind: 'opening'; amountMinor: number }
+  | { kind: 'addition'; addition: MoneyAddition }
+  | { kind: 'payment'; payment: MoneyPayment }
+  | { kind: 'credit'; number: string; adjustmentMinor: number }
+)
+
+export type MoneyPersonPreview = {
   openRecords: number
   person: MoneyPerson
   remainingMinor: number
+  records: MoneyRecordSummary[]
 }
 
 export type MoneySummary = {
@@ -112,8 +150,8 @@ export type MoneySummary = {
   remainingMinor: number
 }
 
-export type MoneyDashboard = {
-  accounts: MoneyAccountView[]
+export type MoneyDashboard<T extends MoneyRecordSummary = MoneyAccountView> = {
+  accounts: T[]
   market: MarketProfile
   people: MoneyPerson[]
   summary: MoneySummary

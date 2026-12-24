@@ -30,6 +30,7 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
 import type { Dictionary } from '@/lib/localization'
+import { moneyPersonHref } from '@/lib/money-accounts'
 import type { MoneyPerson } from '@/payload-types'
 
 const ALL = '__all__'
@@ -190,7 +191,9 @@ export function PeoplePageClient({
             {filteredPeople.map((person) => (
               <TableRow key={person.id}>
                 <TableCell>
-                  <span className="font-medium">{person.name}</span>
+                  <Link className="font-medium text-primary underline-offset-4 hover:underline" href={moneyPersonHref(person.id)}>
+                    {person.name}
+                  </Link>
                   {person.note && (
                     <span className="block max-w-72 truncate text-xs text-muted-foreground">
                       {person.note}

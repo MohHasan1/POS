@@ -24,34 +24,32 @@ export async function findCreditsForInvoices(payload: Payload, invoiceIds: strin
   return [...notes.values()]
 }
 
-export function creditBalances(notes: InvoiceCreditNote[]) {
-  const balances = new Map<string, { reductionMinor: number; carriedMinor: number; setAsideMinor: number; excludedVatMinor: number }>()
-  function forInvoice(id: string) {
-    const existing = balances.get(id)
-    if (existing) return existing
-    const value = { reductionMinor: 0, carriedMinor: 0, setAsideMinor: 0, excludedVatMinor: 0 }
-    balances.set(id, value)
-    return value
-  }
+type CreditBalance = { reductionMinor: number; carriedMinor: number; setAsideMinor: number; excludedVatMinor: number }
 
-  for (const note of notes) {
-    const originalId = moneyRelationId(note.invoice)
-    if (originalId) {
-      const balance = forInvoice(originalId)
-      balance.reductionMinor += note.collectionMinor
-      balance.setAsideMinor += note.refundDueMinor + note.carriedMinor
-    }
-    const replacementId = moneyRelationId(note.replacement)
-    if (replacementId) {
-      const replacement = forInvoice(replacementId)
-      replacement.carriedMinor += note.carriedMinor
-      replacement.excludedVatMinor = readCreditFunding(note).replacementExcludedVatMinor
-    }
+export function applyCreditNote(balances: Map<string, CreditBalance>, note: InvoiceCreditNote) {
+  const originalId = moneyRelationId(note.invoice)
+  if (originalId) {
+    const balance = invoiceCreditBalance(originalId, balances)
+    balance.reductionMinor += note.collectionMinor
+    balance.setAsideMinor += note.refundDueMinor + note.carriedMinor
+    balances.set(originalId, balance)
   }
+  const replacementId = moneyRelationId(note.replacement)
+  if (replacementId) {
+    const replacement = invoiceCreditBalance(replacementId, balances)
+    replacement.carriedMinor += note.carriedMinor
+    replacement.excludedVatMinor = readCreditFunding(note).replacementExcludedVatMinor
+    balances.set(replacementId, replacement)
+  }
+}
+
+export function creditBalances(notes: InvoiceCreditNote[]) {
+  const balances = new Map<string, CreditBalance>()
+  for (const note of notes) applyCreditNote(balances, note)
   return balances
 }
 
-export function invoiceCreditBalance(invoiceId: string | undefined, balances: ReturnType<typeof creditBalances>) {
+export function invoiceCreditBalance(invoiceId: string | undefined, balances: Map<string, CreditBalance>) {
   return (invoiceId && balances.get(invoiceId)) || { reductionMinor: 0, carriedMinor: 0, setAsideMinor: 0, excludedVatMinor: 0 }
 }
 

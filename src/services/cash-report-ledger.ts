@@ -13,7 +13,8 @@ const accounts = ['cashMinor', 'bankMinor'] as const
 const legacyCountKinds = new Set(['outflow', 'transfer', 'reconcile', 'ownerPickup'])
 
 export function usesRecordedBalance(row: CashLedger) {
-  return legacyCountKinds.has(row.kind) && !row.source?.includes(':net:') && !row.source?.startsWith('stockPurchase:')
+  return legacyCountKinds.has(row.kind) && !row.source?.includes(':net:') &&
+    !row.source?.startsWith('stockPurchase:') && !row.source?.startsWith('moneyAdvance:')
 }
 
 export function groupCashMovements(rows: CashLedger[]) {

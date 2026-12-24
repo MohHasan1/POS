@@ -36,6 +36,7 @@ import { up as addProductInternalInfo } from '@/migrations/20261220_174107_produ
 import { up as addStockCountHistory } from '@/migrations/20261221_173429_stock_count_history'
 import { up as addProductCategories } from '@/migrations/20261221_185210_product_categories'
 import { up as addStockRatePrecision } from '@/migrations/20261222_153222_stock_cost_rate_precision'
+import { up as addMoneyLedgers } from '@/migrations/20261224_081420_money_ledgers'
 import { up as addCountCostCorrections } from '@/migrations/20261222_101432_stock_count_cost_corrections'
 import { up as addCategoryDetails } from '@/migrations/20261222_092017_category_details'
 import { up as addEmployeePayroll } from '@/lib/payroll-migration'
@@ -99,6 +100,8 @@ describe('SQLite migration reconciliation', () => {
     await addCountCostCorrections(args)
     await addStockRatePrecision(args)
     await addStockRatePrecision(args)
+    await addMoneyLedgers(args)
+    await addMoneyLedgers(args)
     assert((await db.run(sql`PRAGMA table_info(products_stock_units);`)).rows.some(({ name }) => name === 'fallback_cost_subminor'))
     assert((await db.run(sql`PRAGMA table_info(stock_movements);`)).rows.some(({ name }) => name === 'count_cost_source'))
     assert((await db.run(sql`PRAGMA table_info('product_categories');`)).rows.some(({ name }) => name === 'description'))
@@ -119,6 +122,7 @@ describe('SQLite migration reconciliation', () => {
     assert.equal(columns.has('money_people_id'), true)
     assert.equal(columns.has('money_accounts_id'), true)
     assert.equal(columns.has('money_payments_id'), true)
+    assert.equal(columns.has('money_additions_id'), true)
     assert.equal(columns.has('pos_sessions_id'), true)
     assert.equal(columns.has('pos_security_id'), true)
     assert.equal(columns.has('supplies_id'), true)

@@ -18,8 +18,10 @@ import { Textarea } from '@/components/ui/textarea'
 import { toMarketDateInput } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import { invoiceCollectionAmount, moneyKindLabel, moneyKinds, moneyRelationId, supportsPayableProducts } from '@/lib/money-accounts'
-import type { MoneyAccountView, MoneyDirection, MoneyInvoiceOption, MoneyKind } from '@/lib/money-types'
+import { invoiceCollectionAmount, isLoan, moneyKindLabel, moneyKinds, moneyRecordHref, moneyRelationId, supportsPayableProducts } from '@/lib/money-accounts'
+import type { CashAccount } from '@/lib/cash'
+import type { MoneyAccountView, MoneyRecordSummary, MoneyDirection, MoneyInvoiceOption, MoneyKind } from '@/lib/money-types'
+import { LoanCashField } from './LoanCashField'
 import { decimalToMinor, minorToDecimal } from '@/lib/money'
 import type { MoneyPerson, Product } from '@/payload-types'
 
@@ -29,6 +31,8 @@ export function MoneyAccountDialog({
   direction,
   invoices,
   initialInvoiceId,
+  initialPersonId,
+  list,
   market,
   onClose,
   products,
@@ -36,11 +40,13 @@ export function MoneyAccountDialog({
   today,
   view,
 }: {
-  accounts: MoneyAccountView[]
+  accounts: MoneyRecordSummary[]
   dictionary: Dictionary
   direction: MoneyDirection
   invoices: MoneyInvoiceOption[]
   initialInvoiceId?: string
+  initialPersonId?: string
+  list?: string
   market: MarketProfile
   onClose: () => void
   products: Product[]
@@ -54,7 +60,9 @@ export function MoneyAccountDialog({
   const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [people, setPeople] = useState(initialPeople)
   const [kind, setKind] = useState<MoneyKind>(existing?.kind || (initialInvoiceId ? 'unpaidInvoice' : kinds[0]))
-  const [personId, setPersonId] = useState(moneyRelationId(existing?.person) || '')
+  const [personId, setPersonId] = useState(moneyRelationId(existing?.person) || initialPersonId || '')
+  const [title, setTitle] = useState(existing?.title || '')
+  const [openingCashAccount, setOpeningCashAccount] = useState<CashAccount>()
   const [invoiceId, setInvoiceId] = useState(moneyRelationId(existing?.invoice) || initialInvoiceId || '')
   const [excludeInvoiceVat, setExcludeInvoiceVat] = useState<boolean>()
   const [recordDate, setRecordDate] = useState(existing ? toMarketDateInput(existing.recordDate, market) : today)
@@ -85,6 +93,8 @@ export function MoneyAccountDialog({
   const previousPerson = people.find(({ id, active }) => active && id === moneyRelationId(voidedAccount?.person))
   const selectedPersonId = personId || previousPerson?.id || ''
   const invoiceLocked = Boolean(existing?.invoice)
+  const hasCashMovement = Boolean(existing?.openingCashAccount || view?.additions.some((entry) => entry.cashAccount))
+  const personLocked = Boolean(view && (view.payments.length || view.additions.length || hasCashMovement))
   const linkedInvoice = typeof existing?.invoice === 'object' ? existing.invoice : selectedInvoice
   const canChooseInvoiceVat = Boolean(linkedInvoice && linkedInvoice.vatMinor > 0)
   const savedAccount = existing ?? voidedAccount
@@ -142,12 +152,15 @@ export function MoneyAccountDialog({
     const originalAmountMinor = linkedAmount
       ?? (usesProductTotal ? calculatedProductTotalMinor : decimalToMinor(amount, market))
     if (!originalAmountMinor || originalAmountMinor < 1) return setError(dictionary.moneyAmountError)
-    if (view && originalAmountMinor < view.paidMinor) return setError(dictionary.amountBelowPaymentsReceived)
+    if (view && originalAmountMinor + view.totalAddedMinor - view.account.originalAmountMinor < view.paidMinor) {
+      return setError(dictionary.amountBelowPaymentsReceived)
+    }
     if (!parsedProducts.every((row) => row !== null)) return setError(dictionary.moneyAmountError)
     setError('')
     startTransition(async () => {
       const vatPreference = voidedAccount ? collectWithoutVat : excludeInvoiceVat
       const common = {
+        title,
         dueDate: dueDate || undefined,
         excludeInvoiceVat: canChooseInvoiceVat ? vatPreference : undefined,
         kind,
@@ -160,19 +173,25 @@ export function MoneyAccountDialog({
         recordDate: shownDate,
         reference: reference || undefined,
       }
-      const result = existing
-        ? await updateMoneyAccountAction(existing.id, common)
-        : await createMoneyAccountAction({
+      if (existing) {
+        const result = await updateMoneyAccountAction(existing.id, common)
+        if (!result.ok) return setError(result.error)
+        router.refresh()
+      } else {
+        const result = await createMoneyAccountAction({
             ...common,
+            openingCashAccount: isLoan(kind) ? openingCashAccount : undefined,
             direction,
             idempotencyKey,
             invoiceId: kind === 'unpaidInvoice' ? invoiceId || undefined : undefined,
             restoreRevision: voidedAccount?.voidedAt ?? voidedAccount?.updatedAt,
           })
-      if (!result.ok) return setError(result.error)
+        if (!result.ok) return setError(result.error)
+        if (!result.data) return setError(dictionary.genericError)
+        router.push(moneyRecordHref(result.data.id, list))
+      }
       toast.success(dictionary.saved)
       onClose()
-      router.refresh()
     })
   }
 
@@ -181,26 +200,31 @@ export function MoneyAccountDialog({
       <DialogContent size="wide">
         <DialogHeader>
           <DialogTitle>{existing ? dictionary.editMoneyRecord : direction === 'owedToUs' ? dictionary.addOwedToUs : dictionary.addWeOwe}</DialogTitle>
-          <DialogDescription>{dictionary.moneyRecordDescription}</DialogDescription>
+          <DialogDescription>{existing ? dictionary.moneyLedger.openingHelp : dictionary.moneyLedger.recordHelp}</DialogDescription>
         </DialogHeader>
         <form className="grid gap-4 sm:grid-cols-2" onSubmit={submit}>
           <div className="space-y-1.5">
             <Label htmlFor="money-kind">{dictionary.type} *</Label>
-            <Select value={kind} disabled={invoiceLocked} onValueChange={(value) => setKind(value as MoneyKind)}>
+            <Select value={kind} disabled={invoiceLocked || hasCashMovement} onValueChange={(value) => setKind(value as MoneyKind)}>
               <SelectTrigger id="money-kind" className="w-full"><SelectValue>{moneyKindLabel(kind, dictionary)}</SelectValue></SelectTrigger>
               <SelectContent>{kinds.map((value) => <SelectItem key={value} value={value}>{moneyKindLabel(value, dictionary)}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="money-person">{dictionary.person} *</Label>
-            <div className="flex gap-2">
+            {personLocked ? <p className="py-2 text-sm">{existing?.personSnapshot.name}</p> : <div className="flex gap-2">
               <MoneyPersonCombobox dictionary={dictionary} id="money-person" placeholder={dictionary.searchPersonBalances}
                 people={people.filter(({ active, id }) => active || id === selectedPersonId)} value={selectedPersonId}
                 onChange={(person) => setPersonId(person?.id ?? '')} />
               <Button type="button" variant="add" size="icon" title={dictionary.createPerson} aria-label={dictionary.createPerson}
                 aria-expanded={quickPerson} onClick={() => setQuickPerson((value) => !value)} />
-            </div>
+            </div>}
           </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="money-title">{dictionary.moneyLedger.title}</Label>
+            <Input id="money-title" value={title} maxLength={160} onChange={(event) => setTitle(event.target.value)} />
+          </div>
+          {!existing && isLoan(kind) && <LoanCashField dictionary={dictionary} account={openingCashAccount} onChange={setOpeningCashAccount} />}
           {quickPerson && (
             <div className="grid gap-3 rounded-lg bg-muted/50 p-3 sm:col-span-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
               <div className="space-y-1.5"><Label htmlFor="quick-person-name">{dictionary.person} *</Label><Input id="quick-person-name" value={newPersonName} maxLength={160} onChange={(event) => setNewPersonName(event.target.value)} /></div>
@@ -226,7 +250,7 @@ export function MoneyAccountDialog({
           )}
           <div className="space-y-1.5"><Label htmlFor="money-record-date">{dictionary.moneyRecordDate} *</Label><Input id="money-record-date" type="date" required max={today} disabled={Boolean(selectedInvoice || existing?.invoice)} value={shownDate} onChange={(event) => setRecordDate(event.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="money-due-date">{dictionary.dueDateOptional}</Label><Input id="money-due-date" type="date" min={shownDate} value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></div>
-          <div className="space-y-1.5"><Label htmlFor="money-amount">{linkedAmount !== undefined ? dictionary.amountToCollect : dictionary.originalAmount} *</Label><Input id="money-amount" inputMode="decimal" required disabled={linkedAmount !== undefined || usesProductTotal} value={shownAmount} onChange={(event) => setAmount(event.target.value)} /></div>
+          <div className="space-y-1.5"><Label htmlFor="money-amount">{linkedAmount !== undefined ? dictionary.amountToCollect : dictionary.moneyLedger.opening} *</Label><Input id="money-amount" inputMode="decimal" required disabled={linkedAmount !== undefined || usesProductTotal} value={shownAmount} onChange={(event) => setAmount(event.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="money-reference">{kind === 'pastTransaction' ? dictionary.supplierInvoiceNumberOptional : dictionary.reference}</Label><Input id="money-reference" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} /></div>
           {kind === 'pastTransaction' && !existing && <MoneySupplierInvoicePicker accounts={accounts} dictionary={dictionary} onOpen={onClose} />}
           {canAddProducts && (

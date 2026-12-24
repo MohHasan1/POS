@@ -1,7 +1,7 @@
 import { toMarketDateInput } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import type { InvoicePaymentSummary, MoneyAccountView, MoneyDerivedStatus, MoneyDirection, MoneyKind, MoneyPersonBalance, MoneySummary } from '@/lib/money-types'
+import type { InvoicePaymentSummary, MoneyRecordSummary, MoneyDerivedStatus, MoneyDirection, MoneyKind, MoneyPersonPreview, MoneySummary } from '@/lib/money-types'
 import type { Invoice, MoneyAccount, MoneyPerson } from '@/payload-types'
 
 export type InvoiceCollectionTotals = Pick<Invoice, 'totalMinor' | 'vatMinor'>
@@ -47,6 +47,27 @@ export function moneyKindLabel(kind: MoneyKind, dictionary: Dictionary) {
   return dictionary[kind === 'other' ? 'otherMoney' : kind]
 }
 
+export function moneyRecordName(account: MoneyAccount, dictionary: Dictionary) {
+  const invoice = typeof account.invoice === 'object' ? account.invoice : undefined
+  const purchase = typeof account.stockPurchase === 'object' ? account.stockPurchase : undefined
+  return account.title || invoice?.invoiceNumber || purchase?.number || account.reference || moneyKindLabel(account.kind, dictionary)
+}
+
+export function isLoan(kind: MoneyKind) {
+  return kind === 'moneyLent' || kind === 'borrowedMoney'
+}
+
+export function moneyRecordHref(id: string, list = '') {
+  const path = `/money/records/${encodeURIComponent(id)}`
+  return list ? `${path}?list=${encodeURIComponent(list)}` : path
+}
+
+export function moneyPersonHref(id: string, direction: MoneyDirection = 'owedToUs', overview = '') {
+  const query = new URLSearchParams({ direction })
+  if (overview) query.set('overview', overview)
+  return `/money/people/${encodeURIComponent(id)}?${query}`
+}
+
 export function supportsPayableProducts(direction: MoneyDirection, kind: MoneyKind) {
   return direction === 'weOwe' && (kind === 'supplierCredit' || kind === 'pastTransaction')
 }
@@ -61,19 +82,22 @@ export function moneyRelationId(value: { id: string } | null | string | undefine
   return typeof value === 'string' ? value : value?.id
 }
 
-type MoneyRecordFilters = {
+export type MoneyRecordFilters = {
   from: string
   kind?: MoneyKind
   search: string
-  status?: MoneyDerivedStatus
+  status?: MoneyDerivedStatus | 'outstanding'
+  personId?: string
   to: string
 }
 
-export function filterMoneyRecords(accounts: MoneyAccountView[], market: MarketProfile, filters: MoneyRecordFilters) {
+export function filterMoneyRecords(accounts: MoneyRecordSummary[], market: MarketProfile, filters: MoneyRecordFilters) {
   const query = filters.search.trim().toLocaleLowerCase()
   return accounts.filter(({ account, derivedStatus }) => {
     if (filters.kind && account.kind !== filters.kind) return false
-    if (filters.status && derivedStatus !== filters.status) return false
+    if (filters.personId && moneyRelationId(account.person) !== filters.personId) return false
+    if (filters.status === 'outstanding' && moneyRecordTab(derivedStatus) !== 'open') return false
+    if (filters.status && filters.status !== 'outstanding' && derivedStatus !== filters.status) return false
     if (filters.from || filters.to) {
       const date = toMarketDateInput(account.recordDate, market)
       if ((filters.from && date < filters.from) || (filters.to && date > filters.to)) return false
@@ -81,8 +105,10 @@ export function filterMoneyRecords(accounts: MoneyAccountView[], market: MarketP
     if (!query) return true
     const invoice = typeof account.invoice === 'string' ? undefined : account.invoice
     const purchase = typeof account.stockPurchase === 'string' ? undefined : account.stockPurchase
+    const person = typeof account.person === 'object' ? account.person : undefined
     return [
-      account.recordNumber, account.personSnapshot.name, account.personSnapshot.phone,
+      person?.name, person?.phone,
+      account.title, account.recordNumber, account.personSnapshot.name, account.personSnapshot.phone,
       account.reference, invoice?.invoiceNumber, purchase?.number, purchase?.reference,
       ...(account.products ?? []).map(({ productSnapshot }) => productSnapshot.name),
       ...(purchase?.items ?? []).map(({ productName }) => productName),
@@ -90,7 +116,7 @@ export function filterMoneyRecords(accounts: MoneyAccountView[], market: MarketP
   })
 }
 
-export function summarizeMoneyAccounts(accounts: MoneyAccountView[]): MoneySummary {
+export function summarizeMoneyAccounts(accounts: MoneyRecordSummary[]): MoneySummary {
   const summary: MoneySummary = { openRecords: 0, overdueMinor: 0, paidMinor: 0, remainingMinor: 0 }
   for (const view of accounts) {
     if (view.derivedStatus === 'voided') continue
@@ -102,18 +128,24 @@ export function summarizeMoneyAccounts(accounts: MoneyAccountView[]): MoneySumma
   return summary
 }
 
-export function getMoneyPersonBalances(accounts: MoneyAccountView[], people: MoneyPerson[]): MoneyPersonBalance[] {
-  const peopleById = new Map(people.map((person) => [person.id, person]))
-  const balances = new Map<string, MoneyPersonBalance>()
-  for (const { account, derivedStatus, remainingMinor } of accounts) {
-    if (derivedStatus === 'voided' || remainingMinor <= 0) continue
-    const person = peopleById.get(moneyRelationId(account.person) ?? '')
-    if (!person) continue
-    const balance = balances.get(person.id) ?? { person, remainingMinor: 0, openRecords: 0 }
-    balance.remainingMinor += remainingMinor
-    balance.openRecords += 1
-    balances.set(person.id, balance)
+export function getMoneyPersonPreviews(accounts: MoneyRecordSummary[], people: MoneyPerson[], locale: string): MoneyPersonPreview[] {
+  const byPerson = new Map<string, MoneyRecordSummary[]>()
+  for (const view of accounts) {
+    const id = moneyRelationId(view.account.person)
+    if (!id) continue
+    if (!byPerson.has(id)) byPerson.set(id, [])
+    byPerson.get(id)!.push(view)
   }
-  return [...balances.values()]
-    .sort((a, b) => b.remainingMinor - a.remainingMinor || a.person.name.localeCompare(b.person.name))
+  const byName = new Intl.Collator(locale, { sensitivity: 'base' })
+  const previews: MoneyPersonPreview[] = []
+  for (const person of people) {
+    const records = byPerson.get(person.id)
+    if (!records) continue
+    const { openRecords, remainingMinor } = summarizeMoneyAccounts(records)
+    records.sort((a, b) => Number(b.remainingMinor > 0) - Number(a.remainingMinor > 0) ||
+      b.account.recordDate.localeCompare(a.account.recordDate) ||
+      b.account.createdAt.localeCompare(a.account.createdAt) || b.account.id.localeCompare(a.account.id))
+    previews.push({ person, openRecords, remainingMinor, records: records.slice(0, 3) })
+  }
+  return previews.sort((a, b) => byName.compare(a.person.name, b.person.name) || a.person.id.localeCompare(b.person.id))
 }

@@ -93,7 +93,7 @@ type AutomaticPosting = {
 
 async function syncCashPosting(
   req: CashRequest,
-  kind: 'sale' | 'payment' | 'expense' | 'payroll' | 'stockPurchase',
+  kind: 'sale' | 'payment' | 'expense' | 'payroll' | 'stockPurchase' | 'moneyAdvance',
   sourceId: string,
   input: AutomaticPosting,
 ) {
@@ -105,13 +105,26 @@ async function syncCashPosting(
   const next = account && input.amount ? {
     ...cashDeltas(account, input.amount),
     ...(input.vatMinor != null && { cashVatMinor: account === 'cash' ? input.vatMinor : 0, bankVatMinor: account === 'bank' ? input.vatMinor : 0 }),
-    kind: kind === 'stockPurchase' ? 'outflow' as const : kind,
+    kind: kind === 'moneyAdvance' ? (input.amount > 0 ? 'income' as const : 'outflow' as const)
+      : kind === 'stockPurchase' ? 'outflow' as const : kind,
     note: input.note.slice(0, 500),
     effectiveAt,
     countryCode: market.countryCode,
     currencyCode: market.currencyCode,
   } : undefined
   await replaceCashPosting(req, source, current, next)
+}
+
+export function postMoneyAdvance(
+  req: CashRequest, record: MoneyAccount, sourceId: string, date: string, amountMinor: number, account?: CashAccount,
+) {
+  return syncCashPosting(req, 'moneyAdvance', sourceId, {
+    account,
+    date,
+    amount: record.direction === 'owedToUs' ? -amountMinor : amountMinor,
+    market: getDocumentMarket(record),
+    note: `${record.personSnapshot.name} · ${record.recordNumber}`,
+  })
 }
 
 export function postInvoiceReceipt(

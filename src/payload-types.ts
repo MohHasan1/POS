@@ -84,6 +84,7 @@ export interface Config {
     expenses: Expense;
     'money-people': MoneyPerson;
     'money-accounts': MoneyAccount;
+    'money-additions': MoneyAddition;
     'money-payments': MoneyPayment;
     'savings-goals': SavingsGoal;
     'savings-entries': SavingsEntry;
@@ -125,6 +126,7 @@ export interface Config {
     expenses: ExpensesSelect<false> | ExpensesSelect<true>;
     'money-people': MoneyPeopleSelect<false> | MoneyPeopleSelect<true>;
     'money-accounts': MoneyAccountsSelect<false> | MoneyAccountsSelect<true>;
+    'money-additions': MoneyAdditionsSelect<false> | MoneyAdditionsSelect<true>;
     'money-payments': MoneyPaymentsSelect<false> | MoneyPaymentsSelect<true>;
     'savings-goals': SavingsGoalsSelect<false> | SavingsGoalsSelect<true>;
     'savings-entries': SavingsEntriesSelect<false> | SavingsEntriesSelect<true>;
@@ -705,6 +707,7 @@ export interface Expense {
 export interface MoneyPayment {
   id: string;
   idempotencyKey: string;
+  paymentGroupId?: string | null;
   account: string | MoneyAccount;
   direction: 'owedToUs' | 'weOwe';
   personSnapshot: {
@@ -742,6 +745,8 @@ export interface MoneyPayment {
 export interface MoneyAccount {
   id: string;
   recordNumber: string;
+  title?: string | null;
+  openingCashAccount?: ('cash' | 'bank') | null;
   idempotencyKey: string;
   direction: 'owedToUs' | 'weOwe';
   kind: 'unpaidInvoice' | 'moneyLent' | 'supplierCredit' | 'pastTransaction' | 'borrowedMoney' | 'other';
@@ -879,6 +884,24 @@ export interface ReceiptVoucher {
   status: 'draft' | 'issued' | 'voided';
   voidReason?: string | null;
   voidedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "money-additions".
+ */
+export interface MoneyAddition {
+  id: string;
+  idempotencyKey: string;
+  account: string | MoneyAccount;
+  entryDate: string;
+  description: string;
+  amountMinor: number;
+  cashAccount?: ('cash' | 'bank') | null;
+  status: 'confirmed' | 'voided';
+  voidedAt?: string | null;
+  voidReason?: string | null;
   updatedAt: string;
   createdAt: string;
 }
@@ -1185,6 +1208,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'money-accounts';
         value: string | MoneyAccount;
+      } | null)
+    | ({
+        relationTo: 'money-additions';
+        value: string | MoneyAddition;
       } | null)
     | ({
         relationTo: 'money-payments';
@@ -1781,6 +1808,8 @@ export interface MoneyPeopleSelect<T extends boolean = true> {
 export interface MoneyAccountsSelect<T extends boolean = true> {
   id?: T;
   recordNumber?: T;
+  title?: T;
+  openingCashAccount?: T;
   idempotencyKey?: T;
   direction?: T;
   kind?: T;
@@ -1823,11 +1852,30 @@ export interface MoneyAccountsSelect<T extends boolean = true> {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "money-additions_select".
+ */
+export interface MoneyAdditionsSelect<T extends boolean = true> {
+  id?: T;
+  idempotencyKey?: T;
+  account?: T;
+  entryDate?: T;
+  description?: T;
+  amountMinor?: T;
+  cashAccount?: T;
+  status?: T;
+  voidedAt?: T;
+  voidReason?: T;
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "money-payments_select".
  */
 export interface MoneyPaymentsSelect<T extends boolean = true> {
   id?: T;
   idempotencyKey?: T;
+  paymentGroupId?: T;
   account?: T;
   direction?: T;
   personSnapshot?:

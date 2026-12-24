@@ -24,7 +24,7 @@ import { getDictionary } from '@/lib/localization'
 import { readPosAccess, requirePosAccess } from '@/lib/require-pos-access'
 import { getDocumentMarket, marketLocale } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
-import { summarizeInvoicePayment } from '@/lib/money-accounts'
+import { moneyRecordHref, summarizeInvoicePayment } from '@/lib/money-accounts'
 import { cn } from '@/lib/utils'
 import { getInvoiceReceiptSummary } from '@/services/cash-sale-review'
 import { getAdjacentInvoiceIds, getInvoice } from '@/services/invoices'
@@ -149,7 +149,7 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                href={`/money/owed-to-us?record=${encodeURIComponent(moneyAccount.account.recordNumber)}`}
+                href={moneyRecordHref(moneyAccount.account.id)}
                 className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
               >
                 {dictionary.viewMoneyRecord}

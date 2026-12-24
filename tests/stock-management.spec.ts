@@ -32,6 +32,8 @@ import { correctCountCosts, getMissingCountCosts } from '@/services/stock-count-
 import { getCountPurgeCandidates, purgeCountHistory } from '@/services/stock-count-purge'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
 import { getDailyStockPayments } from '@/services/stock-payments'
+import { createSplitPayment } from '@/services/money-split-payments'
+import { addMoneyAmount } from '@/services/money-additions'
 import { createStockUnitDefinition, getStockUnitDefinitions, setStockUnitDefinitionArchived } from '@/services/stock-unit-definitions'
 
 describe('retail stock and supplier purchases', () => {
@@ -407,6 +409,28 @@ describe('retail stock and supplier purchases', () => {
     assert.equal(history.reduce((pieces, row) => pieces + row.remainingPieces, 0), 1)
     const afterDeferred = await getCashReport({ period: 'today' }, market, 1)
     assert.deepEqual(afterDeferred.activity.breakdown.stockPurchasesPaid, after.activity.breakdown.stockPurchasesPaid)
+    const first = (await getStockPurchase(draft.id))!.account!
+    const second = (await getStockPurchase(deferred.id))!.account!
+    const date = todayDateInput(market)
+    await assert.rejects(addMoneyAmount({
+      accountId: second.id, description: 'Extra items', entryDate: date, amountMinor: 500, idempotencyKey: randomUUID(),
+    }), /new record/)
+    const splitInput = {
+      direction: 'weOwe' as const, personId: supplier.id, paymentDate: date, paymentMethod: 'cash' as const,
+      amountMinor: 6_000, idempotencyKey: randomUUID(),
+      allocations: [{ accountId: first.id, amountMinor: 4_000 }, { accountId: second.id, amountMinor: 2_000 }],
+    }
+    await assert.rejects(createSplitPayment({ ...splitInput, personId: customer.id }), /same person/)
+    const split = await createSplitPayment(splitInput)
+    assert.equal((await getStockPurchase(draft.id))?.remaining, 25_000)
+    assert.equal((await getStockPurchase(deferred.id))?.remaining, 8_004)
+    const afterSplit = await getCashReport({ period: 'today' }, market, 1)
+    assert.equal(afterSplit.activity.breakdown.stockPurchasesPaid.cashMinor -
+      afterDeferred.activity.breakdown.stockPurchasesPaid.cashMinor, -6_000)
+    await voidMoneyPayment(split[0].id, 'Wrong delivery')
+    assert.equal((await getStockPurchase(deferred.id))?.remaining, 10_004)
+    assert.deepEqual((await getCashReport({ period: 'today' }, market, 1)).activity.breakdown.stockPurchasesPaid,
+      afterDeferred.activity.breakdown.stockPurchasesPaid)
   })
 
   it('shares fixed packs across products with separate prices and barcodes and keeps archived units usable', async () => {

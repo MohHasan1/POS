@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatMarketDate } from '@/lib/calendar'
 import { getDictionary } from '@/lib/localization'
 import { getDocumentMarket, marketLocale } from '@/lib/market'
+import { moneyRecordHref } from '@/lib/money-accounts'
 import { formatMoney } from '@/lib/money'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { purchaseLineTotal } from '@/lib/stock'
@@ -33,7 +34,7 @@ export default async function PurchasePage({ params }: { params: Promise<{ id: s
         <Link href="/stock" className={buttonVariants({ variant: 'outline' })}>{copy.title}</Link>
         <Link href="/stock/purchases" className={buttonVariants({ variant: 'outline' })}>{copy.purchases}</Link>
         {invoiceId && <Link href={`/invoices/${encodeURIComponent(invoiceId)}`} className={buttonVariants({ variant: 'outline' })}>{copy.linkedSale}</Link>}
-        {account && <Link className={buttonVariants({ variant: 'outline' })} href={`/money/we-owe?record=${encodeURIComponent(account.recordNumber)}`}>{copy.payable}</Link>}
+        {account && <Link className={buttonVariants({ variant: 'outline' })} href={moneyRecordHref(account.id)}>{copy.payable}</Link>}
       </>} actions={<PrintButton label={copy.printPurchase} documentTitle={record.number} />} />
       <article className="space-y-5 rounded-xl bg-card p-5 shadow-sm sm:p-7 print:rounded-none print:p-0 print:shadow-none">
         <header className="flex flex-wrap justify-between gap-4 border-b pb-4">

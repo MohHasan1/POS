@@ -20,6 +20,8 @@ export const MoneyAccounts: CollectionConfig = {
   fields: [
     { name: 'id', type: 'text', required: true, defaultValue: () => randomUUID() },
     { name: 'recordNumber', type: 'text', required: true, unique: true, index: true },
+    { name: 'title', type: 'text', maxLength: 160 },
+    { name: 'openingCashAccount', type: 'select', options: ['cash', 'bank'], admin: { readOnly: true } },
     { name: 'idempotencyKey', type: 'text', required: true, unique: true, index: true },
     {
       name: 'direction',

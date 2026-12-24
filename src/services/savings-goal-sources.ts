@@ -3,7 +3,8 @@ import type { Where } from 'payload'
 import { shiftCalendarDate, todayDateInput, toMarketDateInput } from '@/lib/calendar'
 import { expenseOccurrenceKey, recurringOccurrenceDates } from '@/lib/expense-recurrence'
 import type { MarketProfile } from '@/lib/market'
-import { moneyRelationId } from '@/lib/money-accounts'
+import { moneyPersonHref, moneyRecordHref, moneyRelationId } from '@/lib/money-accounts'
+import { loadMoneyAdditions } from './money-additions'
 import type { GoalChoice, GoalLink, GoalSource, GoalSourceKind } from '@/lib/savings-goals'
 import type { Expense, MoneyPayment } from '@/payload-types'
 
@@ -47,7 +48,8 @@ async function loadSavingsPayables({ req, market, now }: SourceContext, scope?: 
     })
     payments.push(...docs)
   }
-  return buildMoneyAccountViews(accounts, payments, now)
+  const additions = await loadMoneyAdditions(payload, accounts.map(({ id }) => id), req)
+  return buildMoneyAccountViews(accounts, payments, now, [], additions.filter(({ entryDate }) => entryDate <= nowIso))
 }
 
 function payableSource(view: Awaited<ReturnType<typeof loadSavingsPayables>>[number], market: MarketProfile): GoalSource {
@@ -56,7 +58,7 @@ function payableSource(view: Awaited<ReturnType<typeof loadSavingsPayables>>[num
     name: `${account.personSnapshot.name} · ${account.recordNumber}`,
     amountMinor: remainingMinor, unavailable: derivedStatus === 'voided',
     dueOn: account.dueDate ? toMarketDateInput(account.dueDate, market) : undefined,
-    href: `/money/we-owe?record=${encodeURIComponent(account.recordNumber)}`,
+    href: moneyRecordHref(account.id),
     payments: payments.map((payment) => ({
       id: payment.id, at: laterDate(payment.createdAt, payment.paymentDate), amountMinor: payment.amountMinor,
     })),
@@ -71,7 +73,7 @@ function personSources(views: Awaited<ReturnType<typeof loadSavingsPayables>>, m
     if (!id || view.derivedStatus === 'voided') continue
     const source = payableSource(view, market)
     const person = people.get(id) ?? {
-      name: account.personSnapshot.name, amountMinor: 0, href: '/money/we-owe', payments: [],
+      name: account.personSnapshot.name, amountMinor: 0, href: moneyPersonHref(id, 'weOwe'), payments: [],
     }
     person.amountMinor += source.amountMinor
     person.payments?.push(...source.payments ?? [])

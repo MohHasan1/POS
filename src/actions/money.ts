@@ -6,7 +6,10 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import type { ActionResult } from '@/actions/products'
-import type { MoneyAccountInput, MoneyAccountUpdateInput, MoneyPaymentAmountInput, MoneyPaymentInput } from '@/lib/money-types'
+import type { MoneyAccountInput, MoneyAccountUpdateInput, MoneyAdditionInput, MoneyPaymentAmountInput, MoneyPaymentInput, SplitPaymentInput } from '@/lib/money-types'
+import { cashAccountSchema } from '@/lib/cash'
+import { addMoneyAmount, voidMoneyAddition } from '@/services/money-additions'
+import { createSplitPayment } from '@/services/money-split-payments'
 import {
   createMoneyAccount,
   createMoneyPayment,
@@ -20,12 +23,16 @@ import {
 } from '@/services/money'
 
 const optionalText = (max: number) => z.string().trim().max(max).optional()
+const amountSchema = z.number().int().positive().max(99_999_999_999)
+const voidSchema = z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500) })
 const productSchema = z.object({
   productId: z.uuid(),
   quantityMilliunits: z.number().int().positive().max(100_000_000),
   unitPriceMinor: z.number().int().nonnegative().max(99_999_999_999).optional(),
 })
 const accountSchema = z.object({
+  title: optionalText(160),
+  openingCashAccount: cashAccountSchema.optional(),
   direction: z.enum(['owedToUs', 'weOwe']),
   dueDate: z.iso.date().optional(),
   excludeInvoiceVat: z.boolean().optional(),
@@ -33,7 +40,7 @@ const accountSchema = z.object({
   invoiceId: z.uuid().optional(),
   kind: z.enum(['unpaidInvoice', 'moneyLent', 'supplierCredit', 'pastTransaction', 'borrowedMoney', 'other']),
   note: optionalText(500),
-  originalAmountMinor: z.number().int().positive().max(99_999_999_999).optional(),
+  originalAmountMinor: amountSchema.optional(),
   personId: z.uuid(),
   products: z.array(productSchema).max(100).optional(),
   recordDate: z.iso.date(),
@@ -46,10 +53,9 @@ const personSchema = z.object({
   note: optionalText(500),
   phone: optionalText(40),
 })
-const paymentSchema = z
+const paymentDetailsSchema = z
   .object({
-    accountId: z.uuid(),
-    amountMinor: z.number().int().positive().max(99_999_999_999),
+    amountMinor: amountSchema,
     bankName: optionalText(200),
     chequeDate: z.iso.date().optional(),
     chequeNumber: optionalText(200),
@@ -82,6 +88,21 @@ const paymentSchema = z
     }
   })
 
+const paymentSchema = paymentDetailsSchema.safeExtend({ accountId: z.uuid() })
+const splitSchema = paymentDetailsSchema.safeExtend({
+  personId: z.uuid(),
+  direction: z.enum(['owedToUs', 'weOwe']),
+  allocations: z.array(z.object({ accountId: z.uuid(), amountMinor: amountSchema })).min(2),
+})
+const additionSchema = z.object({
+  accountId: z.uuid(),
+  amountMinor: amountSchema,
+  cashAccount: cashAccountSchema.optional(),
+  description: z.string().trim().min(1).max(500),
+  entryDate: z.iso.date(),
+  idempotencyKey: z.uuid(),
+})
+
 function resultError(error: unknown): ActionResult {
   return { ok: false, error: error instanceof Error ? error.message : 'Unable to update money records.' }
 }
@@ -90,6 +111,10 @@ function revalidateMoney(invoiceId?: string) {
   revalidatePath('/people')
   revalidatePath('/money/owed-to-us')
   revalidatePath('/money/we-owe')
+  revalidatePath('/money/goals')
+  revalidatePath('/money/records/[recordId]', 'page')
+  revalidatePath('/money/people/[personId]', 'page')
+  revalidatePath('/receipt-vouchers', 'layout')
   revalidatePath('/stock', 'layout')
   revalidatePath('/expenses')
   revalidatePath('/expenses/stock-purchases')
@@ -169,7 +194,7 @@ export async function updateMoneyAccountAction(
 ): Promise<ActionResult> {
   await requirePosAccess()
   const parsed = accountSchema
-    .omit({ direction: true, idempotencyKey: true, invoiceId: true })
+    .omit({ direction: true, idempotencyKey: true, invoiceId: true, openingCashAccount: true })
     .extend({ id: z.uuid() })
     .safeParse({ id, ...input })
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
@@ -185,11 +210,50 @@ export async function updateMoneyAccountAction(
 
 export async function voidMoneyAccountAction(id: string, reason: string): Promise<ActionResult> {
   await requirePosAccess()
-  const parsed = z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500) }).safeParse({ id, reason })
+  const parsed = voidSchema.safeParse({ id, reason })
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
   try {
     const account = await voidMoneyAccount(parsed.data.id, parsed.data.reason)
     revalidateMoney(typeof account.invoice === 'string' ? account.invoice : account.invoice?.id)
+    return { ok: true }
+  } catch (error) {
+    return resultError(error)
+  }
+}
+
+export async function addMoneyAmountAction(input: MoneyAdditionInput): Promise<ActionResult> {
+  await requirePosAccess()
+  const parsed = additionSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
+  try {
+    await addMoneyAmount(parsed.data)
+    revalidateMoney()
+    return { ok: true }
+  } catch (error) {
+    return resultError(error)
+  }
+}
+
+export async function voidMoneyAdditionAction(id: string, reason: string): Promise<ActionResult> {
+  await requirePosAccess()
+  const parsed = voidSchema.safeParse({ id, reason })
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
+  try {
+    await voidMoneyAddition(parsed.data.id, parsed.data.reason)
+    revalidateMoney()
+    return { ok: true }
+  } catch (error) {
+    return resultError(error)
+  }
+}
+
+export async function createSplitPaymentAction(input: SplitPaymentInput): Promise<ActionResult> {
+  await requirePosAccess()
+  const parsed = splitSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
+  try {
+    await createSplitPayment(parsed.data)
+    revalidateMoney()
     return { ok: true }
   } catch (error) {
     return resultError(error)
@@ -213,7 +277,7 @@ export async function createMoneyPaymentAction(
 
 export async function voidMoneyPaymentAction(id: string, reason: string): Promise<ActionResult> {
   await requirePosAccess()
-  const parsed = z.object({ id: z.uuid(), reason: z.string().trim().min(1).max(500) }).safeParse({ id, reason })
+  const parsed = voidSchema.safeParse({ id, reason })
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
   try {
     await voidMoneyPayment(parsed.data.id, parsed.data.reason)
@@ -229,13 +293,12 @@ export async function updateReceivedMoneyPaymentAmountAction(input: MoneyPayment
   const parsed = z.object({
     paymentId: z.uuid(),
     expectedAmountMinor: z.number().int().positive(),
-    amountMinor: z.number().int().positive().max(99_999_999_999),
+    amountMinor: amountSchema,
   }).safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
   try {
-    const { payment, invoiceId } = await updateReceivedMoneyPaymentAmount(parsed.data)
+    const { invoiceId } = await updateReceivedMoneyPaymentAmount(parsed.data)
     revalidateMoney(invoiceId)
-    if (payment.receiptVoucher) revalidatePath('/receipt-vouchers', 'layout')
     return { ok: true }
   } catch (error) {
     return resultError(error)

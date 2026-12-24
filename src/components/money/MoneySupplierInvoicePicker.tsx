@@ -7,9 +7,11 @@ import { buttonVariants } from '@/components/ui/button'
 import { Combobox, ComboboxContent, ComboboxInput, ComboboxInputGroup, ComboboxItem, ComboboxTrigger } from '@/components/ui/combobox'
 import { Label } from '@/components/ui/label'
 import type { Dictionary } from '@/lib/localization'
-import type { MoneyAccountView } from '@/lib/money-types'
+import { moneyRecordHref } from '@/lib/money-accounts'
+import type { MoneyRecordSummary } from '@/lib/money-types'
 
 type SupplierInvoice = {
+  id: string
   number: string
   person: string
   recordNumber: string
@@ -17,7 +19,7 @@ type SupplierInvoice = {
 }
 
 export function MoneySupplierInvoicePicker({ accounts, dictionary, onOpen }: {
-  accounts: MoneyAccountView[]
+  accounts: MoneyRecordSummary[]
   dictionary: Dictionary
   onOpen: () => void
 }) {
@@ -26,6 +28,7 @@ export function MoneySupplierInvoicePicker({ accounts, dictionary, onOpen }: {
     const purchase = account.stockPurchase
     if (!purchase || typeof purchase === 'string' || derivedStatus === 'voided' || remainingMinor <= 0) return []
     return [{
+      id: account.id,
       number: purchase.number,
       person: account.personSnapshot.name,
       recordNumber: account.recordNumber,
@@ -71,7 +74,7 @@ export function MoneySupplierInvoicePicker({ accounts, dictionary, onOpen }: {
         {selected && (
           <Link
             className={buttonVariants({ variant: 'outline' })}
-            href={`/money/we-owe?record=${encodeURIComponent(selected.recordNumber)}#money-record-history`}
+            href={moneyRecordHref(selected.id)}
             onClick={onOpen}
           >
             {dictionary.openSupplierBalance}

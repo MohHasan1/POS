@@ -1,4 +1,6 @@
 import type { Metadata } from 'next'
+import { redirect } from 'next/navigation'
+import { moneyRecordHref } from '@/lib/money-accounts'
 
 import { OutstandingRefunds } from '@/components/money/OutstandingRefunds'
 import { marketLocale } from '@/lib/market'
@@ -7,7 +9,7 @@ import { MoneyPageClient } from '@/components/money/MoneyPageClient'
 import { todayDateInput } from '@/lib/calendar'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
-import { getMoneyDashboard } from '@/services/money'
+import { getMoneyOverview } from '@/services/money'
 import { getProducts } from '@/services/products'
 
 export const metadata: Metadata = { title: 'Money to Pay' }
@@ -17,14 +19,15 @@ export default async function WeOwePage({ searchParams }: { searchParams: Promis
   await requirePosAccess('/money/we-owe', params)
   const [{ dictionary, locale }, dashboard, products, refunds] = await Promise.all([
     getDictionary(),
-    getMoneyDashboard('weOwe'),
+    getMoneyOverview('weOwe'),
     getProducts(true),
     getOutstandingRefunds(),
   ])
-  const record = typeof params.record === 'string' ? params.record : undefined
+  const linked = dashboard.accounts.find(({ account }) => account.recordNumber === params.record)
+  if (linked) redirect(moneyRecordHref(linked.account.id))
   return <div className="mx-auto max-w-7xl">
-    <MoneyPageClient key={record} dashboard={dashboard} dictionary={dictionary} direction="weOwe"
-      initialSearch={record} invoices={[]} locale={locale} products={products} today={todayDateInput(dashboard.market)}
+    <MoneyPageClient dashboard={dashboard} dictionary={dictionary} direction="weOwe"
+      invoices={[]} locale={locale} products={products} today={todayDateInput(dashboard.market)}
       beforeFilters={<OutstandingRefunds refunds={refunds} dictionary={dictionary} locale={marketLocale(dashboard.market, locale)} />} />
   </div>
 }

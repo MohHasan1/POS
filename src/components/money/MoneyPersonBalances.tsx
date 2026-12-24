@@ -1,83 +1,59 @@
-'use client'
+import { ArrowRight } from 'lucide-react'
 
-import { useState } from 'react'
-
-import { MoneyPagination } from '@/components/money/MoneyPagination'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
+import { NavigationButtonLink } from '@/components/ui/button'
 import type { Dictionary } from '@/lib/localization'
-import type { MoneyPersonBalance } from '@/lib/money-types'
+import type { MarketProfile } from '@/lib/market'
+import { moneyPersonHref } from '@/lib/money-accounts'
+import type { MoneyDirection, MoneyPersonPreview } from '@/lib/money-types'
+import { MoneyRecordsTable } from './MoneyRecordsTable'
 
-const PAGE_SIZE = 9
-
-export function MoneyPersonBalances({ balances, dictionary, displayLocale, money, selectedId, onSelect }: {
-  balances: MoneyPersonBalance[]
+export function MoneyPersonBalances({ balances, dictionary, locale, money, direction, market, expanded, onExpand, overview }: {
+  balances: MoneyPersonPreview[]
   dictionary: Dictionary
-  displayLocale: string
+  locale: string
   money: (value: number) => string
-  selectedId: string
-  onSelect: (personId: string) => void
+  direction: MoneyDirection
+  market: MarketProfile
+  expanded: string
+  onExpand: (id: string) => void
+  overview: string
 }) {
-  const [search, setSearch] = useState('')
-  const [page, setPage] = useState(1)
-  const query = search.trim().toLocaleLowerCase(displayLocale)
-  const byName = new Intl.Collator(displayLocale, { sensitivity: 'base' })
-  const matching = balances
-    .filter(({ person }) => !query ||
-      person.name.toLocaleLowerCase(displayLocale).includes(query) || person.phone?.includes(query))
-    .sort((a, b) => byName.compare(a.person.name, b.person.name) || a.person.id.localeCompare(b.person.id))
-  const totalPages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE))
-  const currentPage = Math.min(page, totalPages)
-  const visible = matching.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE)
-  const count = new Intl.NumberFormat(displayLocale)
-
+  const count = new Intl.NumberFormat(locale)
+  if (!balances.length) return <p className="p-6 text-center text-sm text-muted-foreground">{dictionary.noMoneyRecords}</p>
   return (
-    <Card>
-      <CardHeader className="flex flex-wrap items-start justify-between gap-3 sm:flex-row sm:items-center">
-        <CardTitle>{dictionary.balancesByPerson}</CardTitle>
-        <Input
-          aria-label={dictionary.searchPersonBalances}
-          className="w-full sm:w-60"
-          placeholder={dictionary.searchPersonBalances}
-          type="search"
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value)
-            setPage(1)
-          }}
-        />
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {visible.length > 0 ? (
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {visible.map(({ openRecords, person, remainingMinor }) => (
-              <Button
-                key={person.id}
-                type="button"
-                variant={selectedId === person.id ? 'secondary' : 'ghost'}
-                aria-pressed={selectedId === person.id}
-                className="h-auto min-w-0 justify-start rounded-lg bg-muted/50 p-3 text-left aria-pressed:bg-primary/15 aria-pressed:text-primary"
-                onClick={() => onSelect(person.id)}
-              >
-                <span className="block w-full min-w-0">
-                  <span className="block truncate font-medium">{person.name}</span>
-                  {person.phone && <span className="block text-xs text-muted-foreground">{person.phone}</span>}
-                  <span className="mt-2 flex flex-wrap justify-between gap-2 text-sm">
-                    <span>{count.format(openRecords)} {dictionary.openRecords.toLocaleLowerCase()}</span>
-                    <strong className="tabular-nums">{money(remainingMinor)}</strong>
-                  </span>
-                </span>
-              </Button>
-            ))}
-          </div>
-        ) : (
-          <p className="py-4 text-center text-sm text-muted-foreground">
-            {query && balances.length ? dictionary.noPeople : dictionary.noPeopleBalances}
-          </p>
-        )}
-        <MoneyPagination dictionary={dictionary} page={currentPage} totalPages={totalPages} onPageChange={setPage} />
-      </CardContent>
-    </Card>
+    <Accordion value={expanded ? [expanded] : []} onValueChange={(ids: string[]) => onExpand(ids[0] ?? '')}
+      className="divide-y divide-border/80">
+      {balances.map(({ person, openRecords, remainingMinor, records }) => (
+        <AccordionItem key={person.id} value={person.id}>
+          <AccordionTrigger className="min-h-16">
+            <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(9rem,auto)]">
+              <span className="min-w-0">
+                <span className="block text-base font-semibold wrap-anywhere">{person.name}</span>
+                {person.phone && <span className="block text-xs font-normal text-muted-foreground">{person.phone}</span>}
+              </span>
+              <span className="col-start-1 row-start-2 text-xs font-normal text-muted-foreground sm:col-start-auto sm:row-start-auto sm:text-sm">
+                {count.format(openRecords)} {dictionary.openRecords.toLocaleLowerCase()}
+              </span>
+              <span className="col-start-2 row-span-2 row-start-1 text-right sm:col-start-auto sm:row-span-1 sm:row-start-auto">
+                <span className="block text-xs font-normal text-muted-foreground">{dictionary.amountRemaining}</span>
+                <strong className="block text-base font-semibold tabular-nums">{money(remainingMinor)}</strong>
+              </span>
+            </span>
+          </AccordionTrigger>
+          <AccordionContent className="space-y-3 px-4 pt-1 pb-4 sm:px-5">
+            <div className="overflow-hidden rounded-md border">
+              <MoneyRecordsTable preview records={records} dictionary={dictionary} direction={direction}
+                market={market} locale={locale} money={money} />
+            </div>
+            <div className="flex justify-end">
+              <NavigationButtonLink size="lg" href={moneyPersonHref(person.id, direction, overview)}>
+                {dictionary.moneyLedger.viewAll}<ArrowRight aria-hidden="true" />
+              </NavigationButtonLink>
+            </div>
+          </AccordionContent>
+        </AccordionItem>
+      ))}
+    </Accordion>
   )
 }

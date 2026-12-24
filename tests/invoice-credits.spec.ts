@@ -27,6 +27,7 @@ import { createEmployee } from '@/services/employees'
 import { getInvoiceCreditContext, issueInvoiceCredit, recordInvoiceRefund } from '@/services/invoice-credits'
 import { finalizeInvoice } from '@/services/invoices'
 import { createMoneyPayment, createMoneyPerson, getInvoiceMoneyAccount, getInvoicePaymentSummaries, getMoneyLedgerSummary, updateReceivedMoneyPaymentAmount } from '@/services/money'
+import { getMoneyRecord } from '@/services/money-record'
 import { getPayrollDashboard, saveCompensationPlan } from '@/services/payroll'
 import { createProduct } from '@/services/products'
 import { getReportSalesPayments } from '@/services/report-sales-payments'
@@ -126,6 +127,9 @@ describe('Saudi invoice credits and refunds', () => {
     assert.equal(note.refundDueMinor, 5_000)
     assert.equal(decodeZatcaQr(note.qrPayload!).vatTotal, '15.00')
     assert.equal((await getInvoiceMoneyAccount(invoice.id))?.remainingMinor, 0)
+    const ledger = await getMoneyRecord(account!.id)
+    assert.deepEqual(ledger?.rows.map(({ balanceMinor }) => balanceMinor), [11_500, 6_500, 0])
+    assert.equal(ledger?.rows[2].kind, 'credit')
     await assert.rejects(createMoneyPayment({ accountId: account!.id, amountMinor: 1, idempotencyKey: randomUUID(),
       paymentDate: todayDateInput(market), paymentMethod: 'cash' }), /remaining amount/)
     await assert.rejects(updateReceivedMoneyPaymentAmount({ paymentId: initialPayment!.id, amountMinor: 4_500, expectedAmountMinor: 5_000 }), /credit note/)

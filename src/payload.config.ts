@@ -19,6 +19,7 @@ import { EmployeePayrollEntries } from './collections/EmployeePayrollEntries'
 import { InvoiceCostOverrides } from './collections/InvoiceCostOverrides'
 import { Media } from './collections/Media'
 import { MoneyAccounts } from './collections/MoneyAccounts'
+import { MoneyAdditions } from './collections/MoneyAdditions'
 import { MoneyPayments } from './collections/MoneyPayments'
 import { MoneyPeople } from './collections/MoneyPeople'
 import { PosSecurity, PosSessions } from './collections/PosAccess'
@@ -79,6 +80,7 @@ export default buildConfig({
     Expenses,
     MoneyPeople,
     MoneyAccounts,
+    MoneyAdditions,
     MoneyPayments,
     SavingsGoals,
     SavingsEntries,

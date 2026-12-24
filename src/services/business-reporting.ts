@@ -28,6 +28,7 @@ import type {
   InvoiceCreditNote,
   InvoiceRefund,
   MoneyAccount,
+  MoneyAddition,
   MoneyPayment,
   Product,
 } from '@/payload-types'
@@ -50,6 +51,7 @@ type ReportData = {
   creditNotes?: InvoiceCreditNote[]
   refunds?: InvoiceRefund[]
   moneyAccounts?: MoneyAccount[]
+  moneyAdditions?: MoneyAddition[]
   moneyPayments?: MoneyPayment[]
   payrollEntries: EmployeePayrollEntry[]
   products?: Product[]
@@ -412,10 +414,10 @@ function calculatePeriod(
   summary.totalExpenseMinor = summary.expenseMinor + summary.capitalExpenseMinor
   const moneyAccounts = data.moneyAccounts ?? []
   const moneyPayments = data.moneyPayments ?? []
-  const moneyToReceive = summarizeMoneyLedger(moneyAccounts, moneyPayments, 'owedToUs', range, now, data.creditNotes)
+  const moneyToReceive = summarizeMoneyLedger(moneyAccounts, moneyPayments, 'owedToUs', range, now, data.creditNotes, [], data.moneyAdditions)
   summary.moneyReceivedMinor = moneyToReceive.paidMinor
   summary.owedToUsMinor = moneyToReceive.remainingMinor
-  const moneyToPay = summarizeMoneyLedger(moneyAccounts, moneyPayments, 'weOwe', range, now, data.creditNotes, data.refunds)
+  const moneyToPay = summarizeMoneyLedger(moneyAccounts, moneyPayments, 'weOwe', range, now, data.creditNotes, data.refunds, data.moneyAdditions)
   summary.weOweMinor = moneyToPay.remainingMinor
   summary.moneyPaidMinor = moneyToPay.paidMinor
   summary.profitMarginBps = summary.netSalesMinor > 0
@@ -657,6 +659,7 @@ export async function getBusinessReport(
     employees,
     products,
     moneyAccounts,
+    moneyAdditions,
     moneyPayments,
     creditNotes,
     settings,
@@ -669,6 +672,7 @@ export async function getBusinessReport(
     payload.find({ collection: 'employees', depth: 0, pagination: false }),
     payload.find({ collection: 'products', depth: 0, pagination: false }),
     payload.find({ collection: 'money-accounts', depth: 0, pagination: false }),
+    payload.find({ collection: 'money-additions', depth: 0, pagination: false }),
     payload.find({ collection: 'money-payments', depth: 0, pagination: false }),
     findInvoiceCredits(payload),
     getShopSettings(),
@@ -684,6 +688,7 @@ export async function getBusinessReport(
       expenses: expenses.docs,
       invoices,
       moneyAccounts: moneyAccounts.docs,
+      moneyAdditions: moneyAdditions.docs,
       moneyPayments: moneyPayments.docs,
       payrollEntries: payroll.docs,
       products: products.docs,
