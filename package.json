@@ -1,6 +1,6 @@
 {
   "name": "quickpos",
-  "version": "1.5.21",
+  "version": "1.6.22",
   "description": "A lightweight multi-country retail and service POS PWA",
   "license": "MIT",
   "type": "module",

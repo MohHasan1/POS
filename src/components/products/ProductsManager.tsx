@@ -2,7 +2,8 @@
 
 import { Search } from 'lucide-react'
 import Link from 'next/link'
-import { type RefObject, useRef, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { type RefObject, useMemo, useRef, useState } from 'react'
 
 import { ProductEditorDialog } from '@/components/products/ProductEditorDialog'
 import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
@@ -30,6 +31,7 @@ import {
 import type { ProductSummary } from '@/lib/pos-types'
 import { allCategories, productCategoryId, uncategorized, type ProductCategorySummary } from '@/lib/product-categories'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
+import { indexProducts, searchProducts } from '@/lib/product-search'
 import type { StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 
 export function ProductsManager({
@@ -55,19 +57,27 @@ export function ProductsManager({
   stockUnitDefinitions: StockUnitDefinitionSummary[]
   categories: ProductCategorySummary[]
 }) {
-  const [search, setSearch] = useState('')
-  const [category, setCategory] = useState(allCategories)
+  const params = useSearchParams()
+  const search = params.get('q') ?? ''
+  const categoryId = params.get('category') ?? allCategories
+  const category = categoryId === uncategorized || categories.some(({ id }) => id === categoryId)
+    ? categoryId : allCategories
   const [editing, setEditing] = useState<ProductSummary | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
   const formReturnFocus = useRef<RefObject<HTMLButtonElement | null>>(addButton)
-  const query = search.trim().toLocaleLowerCase()
-  const filtered = products.filter((product) =>
-    (category === allCategories || (productCategoryId(product.category) ?? uncategorized) === category) &&
-    [product.nameEnglish, product.nameBangla, product.nameArabic, product.sku]
-      .filter(Boolean)
-      .some((value) => value!.toLocaleLowerCase().includes(query)),
-  )
+  const index = useMemo(() => indexProducts(products), [products])
+  const { matches, suggestions } = useMemo(() => searchProducts(index.entries, search, category, 'catalog'), [index, search, category])
+  const hasFilters = search.trim() || category !== allCategories
+
+  function updateFilters(query: string, selected: string) {
+    const next = new URLSearchParams(params)
+    if (query) next.set('q', query)
+    else next.delete('q')
+    if (selected !== allCategories) next.set('category', selected)
+    else next.delete('category')
+    window.history.replaceState(null, '', '/products' + (next.size ? '?' + next : ''))
+  }
 
   function openForm(product: ProductSummary | null, focus = addButton) {
     formReturnFocus.current = focus
@@ -86,20 +96,25 @@ export function ProductsManager({
           <Input
             aria-label={dictionary.search}
             className="pl-8"
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={dictionary.searchProducts}
+            onChange={(event) => updateFilters(event.target.value, category)}
+            placeholder={dictionary.productSearch.placeholder}
             type="search"
             value={search}
           />
         </div>
         <div className="w-full sm:max-w-48">
-          <ProductCategorySelect categories={categories} dictionary={dictionary} value={category} onChange={setCategory} filter />
+          <ProductCategorySelect categories={categories} dictionary={dictionary} value={category}
+            onChange={(selected) => updateFilters(search, selected)} filter />
         </div>
-        {(query || category !== allCategories) && <p role="status" className="text-sm text-muted-foreground">
+        {hasFilters && <p role="status" className="text-sm text-muted-foreground">
+          {suggestions && `${dictionary.productSearch.suggestions} · `}
           {dictionary.productOverview.matching
-            .replace('{count}', filtered.length.toLocaleString(numberLocale))
+            .replace('{count}', matches.length.toLocaleString(numberLocale))
             .replace('{total}', products.length.toLocaleString(numberLocale))}
         </p>}
+        {hasFilters && <Button variant="outline" onClick={() => updateFilters('', allCategories)}>
+          {dictionary.productSearch.clearFilters}
+        </Button>}
         <Button ref={addButton} variant="add" size="lg" onClick={() => openForm(null)}>
           {dictionary.addProduct}
         </Button>
@@ -121,7 +136,7 @@ export function ProductsManager({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {filtered.map((product, index) => {
+          {matches.map(({ product }, index) => {
             const translatedName = localizedName(
               normalizedTranslations(product.translations, { ar: product.nameArabic, bn: product.nameBangla }),
               secondaryLanguage,
@@ -158,7 +173,7 @@ export function ProductsManager({
               </TableCell>
             </TableRow>
           })}
-          {filtered.length === 0 && (
+          {matches.length === 0 && (
             <TableEmpty colSpan={secondaryLanguage === 'none' ? 8 : 9}>{dictionary.noProducts}</TableEmpty>
           )}
         </TableBody>

@@ -4,6 +4,7 @@ import * as React from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox"
 import { CheckIcon, ChevronDownIcon, SearchIcon } from "lucide-react"
 import { cn } from "cn"
+import { Button } from "@/components/ui/button"
 
 const Combobox = ComboboxPrimitive.Root
 
@@ -51,14 +52,25 @@ function ComboboxTrigger({ className, ...props }: ComboboxPrimitive.Trigger.Prop
   )
 }
 
+function ComboboxMenuTrigger({ children, active, ...props }: ComboboxPrimitive.Trigger.Props & { active?: boolean }) {
+  return (
+    <ComboboxPrimitive.Trigger render={<Button variant={active ? 'default' : 'outline'} type="button" />} {...props}>
+      {children}
+      <ChevronDownIcon aria-hidden="true" />
+    </ComboboxPrimitive.Trigger>
+  )
+}
+
 function ComboboxContent({
   children,
   className,
   emptyText,
+  searchLabel,
   ...props
 }: Omit<ComboboxPrimitive.Popup.Props, "children"> & {
   children?: ComboboxPrimitive.List.Props["children"]
   emptyText: React.ReactNode
+  searchLabel?: string
 }) {
   return (
     <ComboboxPrimitive.Portal>
@@ -71,6 +83,11 @@ function ComboboxContent({
           )}
           {...props}
         >
+          {searchLabel && <div className="p-2 pb-1">
+            <ComboboxInputGroup>
+              <ComboboxInput aria-label={searchLabel} placeholder={searchLabel} />
+            </ComboboxInputGroup>
+          </div>}
           <ComboboxPrimitive.Empty>
             <div className="px-3 py-5 text-center text-sm text-muted-foreground">{emptyText}</div>
           </ComboboxPrimitive.Empty>
@@ -107,5 +124,6 @@ export {
   ComboboxInput,
   ComboboxInputGroup,
   ComboboxItem,
+  ComboboxMenuTrigger,
   ComboboxTrigger,
 }

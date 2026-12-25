@@ -1,5 +1,6 @@
 import { ExternalLink } from 'lucide-react'
 import Link from 'next/link'
+import { useEffect, useRef } from 'react'
 
 import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -8,28 +9,31 @@ import type { Dictionary } from '@/lib/localization'
 import { localizedName, normalizedTranslations, type MarketProfile, type SecondaryLanguage } from '@/lib/market'
 import type { ProductSummary } from '@/lib/pos-types'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
-import { stockUnits } from '@/lib/stock'
+import type { ProductSearchEntry } from '@/lib/product-search'
 import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 
 import { CheckoutProductNames } from './CheckoutProductNames'
 import { CheckoutUnitPrices } from './CheckoutUnitPrices'
 
-type SellUnit = ReturnType<typeof stockUnits>[number]
+type SellUnit = ProductSearchEntry['units'][number]
 
-export function CheckoutProductList({ buyingEstimates, dictionary, market, moneyLocale, onAdd, products, secondaryLanguage }: {
+export function CheckoutProductList({ buyingEstimates, dictionary, market, moneyLocale, onAdd, entries, secondaryLanguage }: {
   buyingEstimates?: ProductBuyingEstimates
   dictionary: Dictionary
   market: MarketProfile
   moneyLocale: string
   onAdd: (product: ProductSummary, unit: SellUnit) => void
-  products: ProductSummary[]
+  entries: readonly ProductSearchEntry[]
   secondaryLanguage: SecondaryLanguage
 }) {
   const copy = dictionary.stock
+  const list = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (list.current) list.current.scrollTop = 0
+  }, [entries])
   return (
-    <div className="cart-scroll-area max-h-[46vh] min-h-0 divide-y overflow-y-auto lg:max-h-none lg:flex-1">
-      {products.map((product) => {
-        const units = stockUnits(product).filter(({ sell }) => sell)
+    <div ref={list} className="cart-scroll-area max-h-[46vh] min-h-0 divide-y overflow-y-auto lg:max-h-none lg:flex-1">
+      {entries.map(({ product, units }) => {
         const [first] = units
         if (!first) return null
         const secondaryName = localizedName(normalizedTranslations(product.translations, {
@@ -102,7 +106,7 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
           </div>
         )
       })}
-      {!products.length && <p className="bg-muted/35 p-8 text-center text-sm text-muted-foreground">{dictionary.noProducts}</p>}
+      {!entries.length && <p className="bg-muted/35 p-8 text-center text-sm text-muted-foreground">{dictionary.noProducts}</p>}
     </div>
   )
 }

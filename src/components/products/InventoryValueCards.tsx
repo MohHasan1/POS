@@ -1,4 +1,5 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { FigureHelp } from '@/components/ui/figure-help'
 import { summarizeInventory, type InventoryRow } from '@/lib/inventory-stats'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
@@ -31,7 +32,14 @@ export function InventoryValueCards({ rows, dictionary, market, numberLocale, si
       <div className={`grid grid-cols-2 gap-3 ${singleProduct ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
         {values.map(({ label, value }) => (
           <Card key={label}>
-            <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">{label}</CardTitle></CardHeader>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                {label}
+                {label === copy.sellingValue && <FigureHelp dictionary={dictionary} label={label}>
+                  <p>{copy.sellingValueHelp}</p>
+                </FigureHelp>}
+              </CardTitle>
+            </CardHeader>
             <CardContent><p className="text-xl font-semibold tabular-nums wrap-anywhere">{value}</p></CardContent>
           </Card>
         ))}

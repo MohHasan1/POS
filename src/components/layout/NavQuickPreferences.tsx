@@ -1,6 +1,5 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
 import { Languages, Moon, Sun } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useSyncExternalStore, useTransition } from 'react'
@@ -44,7 +43,6 @@ export function NavQuickPreferences({
         return
       }
       await setLocaleAction(nextLocale)
-      toast.success(dictionary.saved)
       router.refresh()
     })
   }
@@ -58,7 +56,7 @@ export function NavQuickPreferences({
         disabled={!hydrated}
         aria-label={`${dictionary.appearance}: ${nextThemeLabel}`}
         title={`${dictionary.appearance}: ${nextThemeLabel}`}
-        onClick={() => { setTheme(dark ? 'light' : 'dark'); toast.success(dictionary.saved) }}
+        onClick={() => setTheme(dark ? 'light' : 'dark')}
       >
         {dark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
       </Button>

@@ -1,8 +1,8 @@
 import { ChevronRight, Info } from 'lucide-react'
-import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import { DialogTrigger } from '@/components/ui/dialog'
+import { FigureHelp, GuideDialog } from '@/components/ui/figure-help'
 import type { Dictionary } from '@/lib/localization'
 
 type ReportFigure = {
@@ -10,53 +10,15 @@ type ReportFigure = {
   label: string
 }
 
-function ReportGuideDialog({ title, close, trigger, children }: {
-  title: string
-  close: string
-  trigger: ReactNode
-  children: ReactNode
-}) {
-  return (
-    <Dialog>
-      {trigger}
-      <DialogContent size="xl" showCloseButton={false}>
-        <DialogHeader>
-          <div className="flex items-center justify-between gap-3">
-            <DialogTitle>{title}</DialogTitle>
-            <DialogClose render={<Button type="button" size="sm" variant="outline" />}>
-              {close}
-            </DialogClose>
-          </div>
-        </DialogHeader>
-        {children}
-      </DialogContent>
-    </Dialog>
-  )
-}
-
 export function ReportFigureHelp({ dictionary, figure }: { dictionary: Dictionary; figure: ReportFigure }) {
   const definitions = dictionary.reportFigureDefinitions
   return (
-    <ReportGuideDialog
-      title={figure.label}
-      close={dictionary.close}
-      trigger={(
-        <DialogTrigger
-          render={<Button type="button" size="icon-sm" variant="ghost" />}
-          aria-label={dictionary.reportFigureHelpLabel.replace('{figure}', figure.label)}
-          className="no-print text-muted-foreground"
-        >
-          <Info aria-hidden="true" />
-        </DialogTrigger>
+    <FigureHelp dictionary={dictionary} label={figure.label}>
+      <p>{definitions[figure.key]}</p>
+      {figure.key === 'operatingProfitMinor' && (
+        <p><strong className="text-foreground">{dictionary.profitMargin}</strong> · {definitions.profitMarginBps}</p>
       )}
-    >
-      <div className="space-y-2 text-muted-foreground">
-        <p>{definitions[figure.key]}</p>
-        {figure.key === 'operatingProfitMinor' && (
-          <p><strong className="text-foreground">{dictionary.profitMargin}</strong> · {definitions.profitMarginBps}</p>
-        )}
-      </div>
-    </ReportGuideDialog>
+    </FigureHelp>
   )
 }
 
@@ -66,7 +28,7 @@ export function ReportFiguresGuide({ dictionary, figures, hasComparison }: {
   hasComparison: boolean
 }) {
   return (
-    <ReportGuideDialog
+    <GuideDialog
       title={dictionary.reportFiguresGuide}
       close={dictionary.close}
       trigger={(
@@ -94,6 +56,6 @@ export function ReportFiguresGuide({ dictionary, figures, hasComparison }: {
           </div>
         )}
       </dl>
-    </ReportGuideDialog>
+    </GuideDialog>
   )
 }

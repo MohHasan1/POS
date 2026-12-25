@@ -6,7 +6,6 @@ import {
   ChevronUp,
   Minus,
   Plus,
-  Search,
   ShoppingCart,
   Trash2,
 } from 'lucide-react'
@@ -52,7 +51,7 @@ import {
 } from '@/lib/pos-types'
 import type { ProductBuyingEstimates } from '@/lib/product-pricing'
 import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine, maxAdjustedSubtotalMinor } from '@/lib/vat'
-import { findScan, stockSalePiecesByProduct, stockShortages, stockUnits, type CheckoutPurchaseInput } from '@/lib/stock'
+import { stockSalePiecesByProduct, stockShortages, stockUnits, type CheckoutPurchaseInput } from '@/lib/stock'
 import { pieceDefinition, stockPricePerUnit, stockUnitLabel, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import type { MoneyPerson } from '@/payload-types'
 
@@ -60,7 +59,7 @@ import { updateCartItemPricing, type CartItem, type ReplacementDraft } from './c
 import { CheckoutCustomProductDialog } from './CheckoutCustomProductDialog'
 import type { ProductCategorySummary } from '@/lib/product-categories'
 import { CheckoutLineTotals } from './CheckoutLineTotals'
-import { CheckoutProductList } from './CheckoutProductList'
+import { CheckoutCatalog } from './CheckoutCatalog'
 import { CheckoutProductNames } from './CheckoutProductNames'
 import { CheckoutPurchaseDialog, CheckoutPurchaseSummary } from './CheckoutPurchaseDialog'
 import { CheckoutQuickRestock } from './CheckoutQuickRestock'
@@ -117,8 +116,6 @@ export function CheckoutClient({
   categories: ProductCategorySummary[]
 }) {
   const router = useRouter()
-  const [search, setSearch] = useState('')
-  const [scanError, setScanError] = useState(false)
   const [deductHistoricalStock, setDeductHistoricalStock] = useState(false)
   const [cart, setCart] = useState<CartItem[]>(replacement?.cart ?? [])
   const [purchaseDraft, setPurchaseDraft] = useState<CheckoutPurchaseInput | null>(null)
@@ -159,13 +156,6 @@ export function CheckoutClient({
   const [refundNow, setRefundNow] = useState(false)
   const [pending, startTransition] = useTransition()
 
-  const query = search.trim().toLocaleLowerCase()
-  const filtered = products.filter((product) =>
-    [product.nameEnglish, product.nameBangla, product.nameArabic, product.sku,
-      ...stockUnits(product).flatMap(({ code, externalCode }) => [code, externalCode])]
-      .filter(Boolean)
-      .some((value) => value!.toLocaleLowerCase().includes(query)),
-  )
   const historical = saleMode === 'historical'
   const purchase = historical || replacement ? null : purchaseDraft
   const unadjustedLines = cart.map((item) => calculateLine(item, item.lineSubtotalMinor))
@@ -458,55 +448,20 @@ export function CheckoutClient({
         {replacement.missingItems && <p className="mt-1 text-muted-foreground">{dictionary.invoiceCredit.missingItems}</p>}
       </div>}
       <div className="grid items-start gap-4 lg:h-[calc(100dvh-10rem)] lg:min-h-[32rem] lg:grid-cols-[minmax(0,1fr)_420px]">
-      <section className="flex min-h-0 flex-col overflow-hidden rounded-lg border bg-card lg:h-full">
-        <div className="border-b p-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="relative flex-1">
-              <Search
-                className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <Input
-                className="pl-8"
-                type="search"
-                placeholder={dictionary.stock.scanSearch}
-                aria-label={dictionary.stock.scanSearch}
-                value={search}
-                onChange={(event) => { setSearch(event.target.value); setScanError(false) }}
-                onKeyDown={(event) => {
-                  if (event.key !== 'Enter' || !search.trim()) return
-                  const match = findScan(products, search, 'sell')
-                  if (match) {
-                    event.preventDefault()
-                    addProduct(match.product, match.unit)
-                    setSearch('')
-                    setScanError(false)
-                  } else {
-                    setScanError(true)
-                  }
-                }}
-              />
-            </div>
-            <CheckoutCustomProductDialog
-              autoTranslateProducts={autoTranslateProducts}
-              defaultPriceIncludesVat={defaultPriceIncludesVat}
-              dictionary={dictionary}
-              market={market}
-              secondaryLanguage={secondaryLanguage}
-              onAddCustom={addCustom}
-              onAddProduct={addProduct}
-              stockUnitDefinitions={stockUnitDefinitions}
-              categories={categories}
-            />
-          </div>
-          {scanError && <p role="status" className="mt-1 text-xs text-destructive">{dictionary.stock.invalidCode}</p>}
-          <p className="mt-1.5 text-xs text-muted-foreground" aria-live="polite">
-            {dictionary.productsAvailable.replace('{count}', String(filtered.length))}
-          </p>
-        </div>
-        <CheckoutProductList buyingEstimates={buyingEstimates} dictionary={dictionary} market={market} moneyLocale={moneyLocale}
-          onAdd={addProduct} products={filtered} secondaryLanguage={secondaryLanguage} />
-      </section>
+      <CheckoutCatalog buyingEstimates={buyingEstimates} dictionary={dictionary} market={market} moneyLocale={moneyLocale}
+        onAdd={addProduct} products={products} categories={categories} secondaryLanguage={secondaryLanguage}>
+        <CheckoutCustomProductDialog
+          autoTranslateProducts={autoTranslateProducts}
+          defaultPriceIncludesVat={defaultPriceIncludesVat}
+          dictionary={dictionary}
+          market={market}
+          secondaryLanguage={secondaryLanguage}
+          onAddCustom={addCustom}
+          onAddProduct={addProduct}
+          stockUnitDefinitions={stockUnitDefinitions}
+          categories={categories}
+        />
+      </CheckoutCatalog>
 
       <aside className="flex min-h-0 flex-col overflow-clip rounded-lg border bg-card lg:sticky lg:top-20 lg:h-full lg:self-start">
         <div className="flex flex-wrap items-center gap-2 border-b bg-muted p-3 sm:sticky sm:top-14 sm:z-20 lg:top-0">

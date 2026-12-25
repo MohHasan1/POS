@@ -3,7 +3,6 @@
 import { useState } from 'react'
 
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { toast } from '@/components/ui/sonner'
 import type { Dictionary, Locale } from '@/lib/localization'
 import type { LockScreenIdentity, PosAccessStatus } from '@/lib/pos-access'
 import { LockScreenCard } from './LockScreenCard'
@@ -44,7 +43,6 @@ export function LockScreenContent({
       if (!response.ok) throw new Error('Locale update failed.')
       const preferences: LockScreenPreferences = await response.json()
       setPreferences(preferences)
-      toast.success(preferences.dictionary.saved)
       onLocaleChange?.(preferences.locale)
     } catch {
       setLocaleError(true)

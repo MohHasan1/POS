@@ -33,6 +33,7 @@
     "empty": "No categories found."
   },
   "inventoryStats": {
+    "sellingValueHelp": "For each product, divide the default sale unit’s price excluding VAT by the pieces in that unit. Multiply by the pieces in stock. Only the default unit’s price is used.",
     "title": "Inventory Stats",
     "description": "Current stock quantities, buying value, and potential selling value (excluding VAT).",
     "stockedProducts": "Products in stock",
@@ -199,6 +200,16 @@
   "appName": "QuickPOS",
   "home": "Home",
   "checkout": "Checkout",
+  "productSearch": {
+    "placeholder": "Search by name, SKU, unit or barcode",
+    "suggestions": "Close matches",
+    "chooseProduct": "Choose a product",
+    "chooseUnit": "Choose a unit",
+    "more": "More",
+    "searchCategories": "Search categories",
+    "noCategories": "No matching categories",
+    "clearFilters": "Clear filters"
+  },
   "products": "Products",
   "supplies": "Supplies",
   "employees": "Employees",
