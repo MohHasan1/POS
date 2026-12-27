@@ -15,11 +15,17 @@ export type StockLevel = (typeof stockLevels)[number]
 
 export const stockUnitKeySchema = z.union([z.literal(baseStockUnit), z.uuid()])
 const optionalText = (length: number) => z.string().trim().max(length).optional()
+const lowStockThresholdSchema = z.int().min(0).max(maxStockPieces)
+
+export const stockThresholdSchema = z.object({
+  productId: z.uuid(),
+  lowStockThreshold: lowStockThresholdSchema.nullable(),
+})
 
 export const stockSettingsSchema = z.object({
   productId: z.uuid(),
   trackStock: z.boolean(),
-  lowStockThreshold: z.int().min(0).max(maxStockPieces).optional(),
+  lowStockThreshold: lowStockThresholdSchema.optional(),
   units: z.array(z.object({
     key: stockUnitKeySchema,
     definitionId: stockUnitDefinitionIdSchema.optional(),
@@ -89,6 +95,7 @@ export const countHistoryChangeSchema = z.object({
 }).refine(({ movementId, deleted }) => deleted || !!movementId, 'Choose a count adjustment to restore.')
 
 export type StockSettingsInput = z.input<typeof stockSettingsSchema>
+export type StockThresholdInput = z.input<typeof stockThresholdSchema>
 export type StockPurchaseInput = z.input<typeof stockPurchaseSchema>
 export type CheckoutPurchaseInput = z.input<typeof checkoutPurchaseSchema>
 export type StockCountInput = z.input<typeof stockCountSchema>
@@ -103,6 +110,10 @@ export function stockUnitDefinitionId(definition: ProductStockUnit['definition']
 
 export function stockUnitIdentity(productId: string, unitKey: string) {
   return productId + ':' + unitKey
+}
+
+export function stockProductHref(productId: string) {
+  return '/stock/products/' + encodeURIComponent(productId)
 }
 
 export function stockRestockHref(productId: string) {

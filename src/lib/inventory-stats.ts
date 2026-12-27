@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import type { Product, StockMovement } from '@/payload-types'
 import type { MarketProfile } from './market'
+import type { Dictionary } from './localization'
 import { allCategories, productCategoryId, uncategorized } from './product-categories'
 import { proportionalStockCost, stockLevel, stockLevels, stockUnits, type StockLevel } from './stock'
 import { isUnpricedCount } from './stock-count-cost'
@@ -96,14 +97,27 @@ export function inventoryQuery(params: { q?: string; category?: string; level?: 
 }
 export type InventoryFilter = ReturnType<typeof inventoryQuery>
 
-export function inventoryHref(filter: InventoryFilter) {
+export function inventoryFilterLabels(dictionary: Dictionary) {
+  const copy = dictionary.inventoryStats
+  return {
+    levelLabels: {
+      allStock: dictionary.stock.allStock, inStock: dictionary.stock.inStock, low: dictionary.stock.low,
+      zero: dictionary.stock.zero, negative: dictionary.stock.negative, missingCost: copy.missingCost, untracked: copy.untracked,
+    },
+    sortLabels: {
+      cost: copy.sortCost, selling: copy.sortSelling, quantity: copy.sortQuantity, name: copy.sortName, profit: copy.sortProfit,
+    },
+  }
+}
+
+export function inventoryHref(filter: InventoryFilter, print = false) {
   const params = new URLSearchParams()
   if (filter.search) params.set('q', filter.search)
   if (filter.category !== allCategories) params.set('category', filter.category)
   if (filter.level !== 'allStock') params.set('level', filter.level)
   if (filter.sort !== 'cost') params.set('sort', filter.sort)
-  if (filter.page > 1) params.set('page', String(filter.page))
-  return '/products/stats' + (params.size ? '?' + params : '')
+  if (!print && filter.page > 1) params.set('page', String(filter.page))
+  return '/products/stats' + (print ? '/print' : '') + (params.size ? '?' + params : '')
 }
 
 export function filterInventory(rows: readonly InventoryRow[], filter: InventoryFilter) {

@@ -4,6 +4,7 @@ import { getPayload } from 'payload'
 import { dateInputToISOString, getPeriodBounds } from '@/lib/calendar'
 import type { MarketProfile } from '@/lib/market'
 import type { MoneyPayment } from '@/payload-types'
+import { getExtraPaymentAmounts } from './money-document-payments'
 
 export type StockPayment = {
   id: string
@@ -40,7 +41,7 @@ export async function getDailyStockPayments(market: MarketProfile, date: string)
         'account.stockPurchase': { exists: true },
       },
       select: { account: true, paymentDate: true, createdAt: true, amountMinor: true, paymentMethod: true, reference: true },
-      populate: { 'money-accounts': { stockPurchase: true }, 'stock-purchases': { number: true, supplierName: true, reference: true } },
+      populate: { 'money-accounts': { stockPurchase: true, originalAmountMinor: true }, 'stock-purchases': { number: true, supplierName: true, reference: true } },
     }),
   ])
   const payments: StockPayment[] = direct.map((purchase) => ({
@@ -54,16 +55,18 @@ export async function getDailyStockPayments(market: MarketProfile, date: string)
     supplier: purchase.supplierName,
     purchaseReference: purchase.reference,
   }))
+  const extra = await getExtraPaymentAmounts(payload, linked.flatMap(({ account }) => typeof account === 'string' ? [] : [account]))
   for (const payment of linked) {
     const purchase = typeof payment.account === 'string' ? undefined : payment.account?.stockPurchase
-    if (!purchase || typeof purchase === 'string') continue
+    const amountMinor = payment.amountMinor - (extra.get(payment.id) ?? 0)
+    if (!purchase || typeof purchase === 'string' || !amountMinor) continue
     payments.push({
       id: 'payment:' + payment.id,
       purchaseId: purchase.id,
       purchaseNumber: purchase.number,
       paidOn: payment.paymentDate,
       recordedAt: payment.createdAt,
-      amountMinor: payment.amountMinor,
+      amountMinor,
       method: payment.paymentMethod,
       supplier: purchase.supplierName,
       reference: payment.reference,

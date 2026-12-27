@@ -3,29 +3,37 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, describe, it } from 'node:test'
 import { getPayload } from 'payload'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
+import { MoneyStatementDocument } from '@/components/money/MoneyStatementDocument'
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { allocatePayment, oldestFirst } from '@/lib/money-allocations'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getCashReport } from '@/services/cash-report'
 import { addMoneyAmount, voidMoneyAddition } from '@/services/money-additions'
+import { updateMoneyEntry } from '@/services/money-entry-edits'
 import { getMoneyRecord } from '@/services/money-record'
 import { createSplitPayment } from '@/services/money-split-payments'
 import { loadGoalSources } from '@/services/savings-goal-sources'
 import { MARKET_PROFILES } from '@/lib/market'
+import { dictionaryForLocale } from '@/lib/localization'
+import { buildMoneyStatement } from '@/lib/money-statement'
 import { cashTenderResult } from '@/lib/money'
-import { filterMoneyRecords, getMoneyPersonPreviews, moneyRelationId, summarizeMoneyAccounts } from '@/lib/money-accounts'
+import { filterMoneyRecords, getMoneyPersonBalances, moneyRelationId, summarizeMoneyAccounts } from '@/lib/money-accounts'
 import {
   createMoneyAccount,
   createMoneyPayment,
   createMoneyPerson,
   getInvoiceMoneyAccount,
+  getInvoicePaymentSummaries,
   getMoneyDashboard,
   getMoneyLedgerSummary,
   getMoneyOverview,
   voidMoneyAccount,
   updateMoneyAccount,
   updateMoneyPerson,
+  updateMoneyRecordDetails,
   updateReceivedMoneyPaymentAmount,
   voidMoneyPayment,
 } from '@/services/money'
@@ -44,6 +52,21 @@ const voucherIds: string[] = []
 const additionIds: string[] = []
 
 for (const market of [MARKET_PROFILES.SA, MARKET_PROFILES.BD]) {
+  it(`uses local midnight for statement dates in ${market.timeZone}`, () => {
+    const start = Date.parse(dateInputToISOString('2025-06-01', market))
+    const rows = [
+      { id: 'first', kind: 'opening' as const, date: new Date(start - 1).toISOString(), amountMinor: 50_000, balanceMinor: 50_000 },
+      { id: 'second', kind: 'credit' as const, date: new Date(start).toISOString(), number: 'CN-1', adjustmentMinor: -10_000, balanceMinor: 40_000 },
+      { id: 'third', kind: 'credit' as const, date: new Date(start + 86_400_000).toISOString(), number: 'CN-2', adjustmentMinor: -5_000, balanceMinor: 35_000 },
+    ]
+    const statement = buildMoneyStatement(rows, 'confirmed', market, {
+      from: '2025-06-01', to: '2025-06-01', includeNotes: false, includeVoided: false,
+    })!
+    assert.deepEqual([statement.openingMinor, statement.creditMinor, statement.closingMinor], [50_000, -10_000, 40_000])
+    assert.equal(statement.entries.length, 1)
+    assert.equal(statement.entries[0].row.id, 'second')
+  })
+
   it(`calculates checkout cash change in ${market.currencyCode}`, () => {
     assert.deepEqual(cashTenderResult(' ', 1_730, market), { status: 'blank' })
     assert.deepEqual(cashTenderResult('17.30', 1_730, market), { status: 'ready', amountMinor: 0 })
@@ -58,7 +81,10 @@ for (const market of [MARKET_PROFILES.SA, MARKET_PROFILES.BD]) {
 describe('money owed management', () => {
   after(async () => {
     const payload = await getPayload({ config })
-    for (const id of paymentIds) await payload.delete({ collection: 'money-payments', id })
+    for (const id of paymentIds) {
+      await payload.delete({ collection: 'cash-ledger', where: { source: { equals: 'payment:' + id } } })
+      await payload.delete({ collection: 'money-payments', id })
+    }
     for (const id of additionIds) await payload.delete({ collection: 'money-additions', id })
     for (const id of accountIds) await payload.delete({ collection: 'money-accounts', id })
     for (const id of voucherIds) await payload.delete({ collection: 'receipt-vouchers', id })
@@ -261,9 +287,14 @@ describe('money owed management', () => {
     })
     accountIds.push(linked.id)
     assert.equal(linked.originalAmountMinor, invoice.totalMinor)
-    await assert.rejects(addMoneyAmount({
-      accountId: linked.id, description: 'Not on invoice', entryDate: today, amountMinor: 100, idempotencyKey: randomUUID(),
-    }), /new record/)
+    const addition = await addMoneyAmount({
+      accountId: linked.id, description: 'Extra charge', entryDate: today, amountMinor: 100, idempotencyKey: randomUUID(),
+    })
+    additionIds.push(addition.id)
+    assert.equal(moneyRelationId(addition.account), linked.id)
+    const ledger = (await getMoneyRecord(linked.id))!
+    assert.deepEqual(ledger.rows.map(({ balanceMinor }) => balanceMinor), [11_500, 11_600])
+    assert.equal((await getMoneyOverview('owedToUs', person.id)).accounts.length, 1)
     const edited = await updateMoneyAccount(linked.id, {
       kind: 'unpaidInvoice',
       originalAmountMinor: 999_999,
@@ -271,7 +302,29 @@ describe('money owed management', () => {
       recordDate: today,
     })
     assert.equal(edited.originalAmountMinor, invoice.totalMinor)
+    const openingEdit = { kind: 'opening' as const, accountId: linked.id, id: linked.id, expectedUpdatedAt: edited.updatedAt,
+      amountMinor: invoice.totalMinor, description: 'Delivery note' }
+    await assert.rejects(updateMoneyEntry({ ...openingEdit, amountMinor: 1 }), /linked document/)
+    await updateMoneyEntry(openingEdit)
+    assert.equal((await getMoneyRecord(linked.id))?.view.account.note, 'Delivery note')
     assert.equal((await getInvoiceMoneyAccount(invoice.id))?.account.id, linked.id)
+    const before = (await getCashReport({ period: 'today' }, MARKET_PROFILES.SA, 1)).activity.breakdown
+    const payment = await createMoneyPayment({
+      accountId: linked.id, paymentDate: today, amountMinor: 11_600, paymentMethod: 'cash', idempotencyKey: randomUUID(),
+    })
+    paymentIds.push(payment.id)
+    const settled = (await getMoneyRecord(linked.id))!
+    assert.equal(settled.view.paidMinor, 11_600)
+    assert.equal(settled.view.remainingMinor, 0)
+    assert.equal((await getInvoiceMoneyAccount(invoice.id))?.paidMinor, 11_500)
+    assert.equal((await getInvoicePaymentSummaries([invoice])).get(invoice.id)?.paidMinor, 11_500)
+    const cash = (await getCashReport({ period: 'today' }, MARKET_PROFILES.SA, 1)).activity.breakdown
+    assert.equal(cash.salesReceived.cashMinor - before.salesReceived.cashMinor, 10_000)
+    assert.equal(cash.otherIn.cashMinor - before.otherIn.cashMinor, 100)
+    await assert.rejects(voidMoneyAddition(addition.id, 'Too much'), /negative/)
+    await voidMoneyPayment(payment.id, 'Reversed')
+    await voidMoneyAddition(addition.id, 'Reversed')
+    assert.equal((await getMoneyRecord(linked.id))?.view.remainingMinor, 11_500)
     await assert.rejects(
       createMoneyAccount({
         direction: 'owedToUs', idempotencyKey: randomUUID(), invoiceId: invoice.id,
@@ -357,7 +410,7 @@ describe('money owed management', () => {
     assert.deepEqual(summarizeMoneyAccounts(selected), {
       openRecords: 1, overdueMinor: 6_000, paidMinor: 1_000, remainingMinor: 6_000,
     })
-    assert.deepEqual(getMoneyPersonPreviews(matches, dashboard.people, 'en').map(({ person, remainingMinor }) => [person.id, remainingMinor]), [
+    assert.deepEqual(getMoneyPersonBalances(matches, dashboard.people, 'en').map(({ person, remainingMinor }) => [person.id, remainingMinor]), [
       [person.id, 6_000], [other.id, 24_000],
     ])
     const updated = await updateMoneyAccount(payable.id, {
@@ -370,7 +423,7 @@ describe('money owed management', () => {
     assert.equal(totalDocs, 0)
   })
 
-  it('previews up to three records per person, prioritizes unpaid records, and includes settled history', async () => {
+  it('summarizes each person across all records and includes people with settled history', async () => {
     const person = await createMoneyPerson({ name: 'Ali' })
     const settled = await createMoneyPerson({ name: 'Zakir' })
     personIds.push(person.id, settled.id)
@@ -392,14 +445,68 @@ describe('money owed management', () => {
     await voidMoneyAccount(voided.id, 'Duplicate')
     const dashboard = await getMoneyOverview('weOwe')
     const records = dashboard.accounts.filter(({ account }) => personIds.slice(-2).includes(moneyRelationId(account.person)!))
-    const previews = getMoneyPersonPreviews(records, dashboard.people, 'en')
-    assert.deepEqual(previews.map(({ person, remainingMinor, openRecords }) => [person.id, remainingMinor, openRecords]), [
+    const balances = getMoneyPersonBalances(records, dashboard.people, 'en')
+    assert.deepEqual(balances.map(({ person, remainingMinor, openRecords }) => [person.id, remainingMinor, openRecords]), [
       [person.id, 4_000, 4], [settled.id, 0, 0],
     ])
-    assert.deepEqual(previews[0].records.map(({ account }) => account.title), ['Delivery 4', 'Delivery 3', 'Delivery 2'])
-    assert.equal(previews[1].records[0].derivedStatus, 'voided')
+    assert.equal((await getMoneyOverview('weOwe', person.id)).accounts.length, 5)
     const settledRecords = filterMoneyRecords(records, dashboard.market, { from: '', to: '', search: '', status: 'paid' })
-    assert.equal(getMoneyPersonPreviews(settledRecords, dashboard.people, 'en')[0].remainingMinor, 0)
+    assert.equal(getMoneyPersonBalances(settledRecords, dashboard.people, 'en')[0].remainingMinor, 0)
+  })
+
+  it('prints an inclusive statement with the carried balance and keeps private details and voids opt-in', async () => {
+    const person = await createMoneyPerson({ name: 'Statement customer' })
+    personIds.push(person.id)
+    const account = await createMoneyAccount({
+      personId: person.id, idempotencyKey: randomUUID(), recordDate: '2020-05-31',
+      direction: 'owedToUs', kind: 'moneyLent', originalAmountMinor: 50_000,
+      reference: 'Private-Reference', note: 'Private-Description',
+    })
+    accountIds.push(account.id)
+    const payment = await createMoneyPayment({
+      accountId: account.id, idempotencyKey: randomUUID(), amountMinor: 10_000, paymentDate: '2020-06-01',
+      paymentMethod: 'cash', note: 'Private-Payment', reference: 'Private-Payment-Reference',
+    })
+    paymentIds.push(payment.id)
+    const addition = await addMoneyAmount({
+      accountId: account.id, amountMinor: 1_000, idempotencyKey: randomUUID(),
+      entryDate: '2020-06-30', description: 'Private-Addition',
+    })
+    additionIds.push(addition.id)
+    const voided = await addMoneyAmount({
+      accountId: account.id, amountMinor: 2_000, idempotencyKey: randomUUID(),
+      entryDate: '2020-06-30', description: 'Private-Void',
+    })
+    additionIds.push(voided.id)
+    await voidMoneyAddition(voided.id, 'Private-Reason')
+    const record = (await getMoneyRecord(account.id))!
+    const defaults = { from: '2020-06-01', to: '2020-06-30', includeNotes: false, includeVoided: false }
+    const select = (options: Partial<typeof defaults>) =>
+      buildMoneyStatement(record.rows, record.view.account.status, record.market, { ...defaults, ...options })
+    const june = select({})!
+    assert.deepEqual([june.openingMinor, june.addedMinor, june.paidMinor, june.closingMinor], [50_000, 1_000, 10_000, 41_000])
+    assert.equal(june.entries.length, 2)
+    const day = select({ to: '2020-06-01' })!
+    assert.equal(day.closingMinor, 40_000)
+    const empty = select({ from: '2020-06-02', to: '2020-06-29' })!
+    assert.deepEqual([empty.openingMinor, empty.closingMinor, empty.entries.length], [40_000, 40_000, 0])
+    assert.equal(select({ from: '2020-07-01' }), null)
+    assert.equal(select({ from: '2020-02-30' }), null)
+    const print = (statement: typeof june) => renderToStaticMarkup(createElement(MoneyStatementDocument, {
+      account: record.view.account, statement, dictionary: dictionaryForLocale('en'), locale: 'en',
+      report: { market: record.market, generatedAt: account.createdAt, businessName: 'Test Shop' },
+    }))
+    assert.doesNotMatch(print(june), /Private-|Voided/)
+    assert.match(print(empty), /No entries in this date range/)
+    const withVoids = select({ includeVoided: true })!
+    assert.equal(withVoids.entries.length, 3)
+    assert.deepEqual([withVoids.addedMinor, withVoids.closingMinor], [1_000, 41_000])
+    assert.match(print(withVoids), /Voided/)
+    assert.doesNotMatch(print(withVoids), /Private-/)
+    const detailed = print(select({ includeNotes: true, includeVoided: true })!)
+    for (const text of ['Reference', 'Description', 'Payment', 'Payment-Reference', 'Addition', 'Void', 'Reason']) {
+      assert.ok(detailed.includes('Private-' + text))
+    }
   })
 
   it('reopens a manual record, checks the running balance and updates period reports and savings', async () => {
@@ -418,6 +525,17 @@ describe('money owed management', () => {
     })
     paymentIds.push(payment.id)
     assert.equal((await getMoneyRecord(account.id))?.view.derivedStatus, 'paid')
+    const details = { title: ' Delivery 2 ', reference: 'REF-12', note: 'New details\nSecond line' }
+    await updateMoneyRecordDetails(account.id, details)
+    const renamed = (await getMoneyRecord(account.id))!
+    assert.equal(renamed.view.account.title, 'Delivery 2')
+    assert.equal(renamed.view.account.recordNumber, account.recordNumber)
+    assert.equal(renamed.view.remainingMinor, 0)
+    assert.equal(renamed.view.payments[0].id, payment.id)
+    assert.equal(filterMoneyRecords([renamed.view], market, { search: 'second line', from: '', to: '' }).length, 1)
+    await assert.rejects(updateMoneyRecordDetails(account.id, { ...details, title: 'x'.repeat(161) }))
+    await assert.rejects(updateMoneyRecordDetails(account.id, { ...details, reference: 'x'.repeat(121) }))
+    await assert.rejects(updateMoneyRecordDetails(account.id, { ...details, note: 'x'.repeat(501) }))
     const input = {
       accountId: account.id, amountMinor: 2_000, idempotencyKey: randomUUID(),
       entryDate: '2020-05-04', description: 'Extra items',
@@ -503,6 +621,19 @@ describe('money owed management', () => {
     await assert.rejects(updateReceivedMoneyPaymentAmount({
       paymentId: payments[0].id, expectedAmountMinor: 2_500, amountMinor: 2_000,
     }), /split payment/)
+    const edit = { kind: 'payment' as const, accountId: records[0].id, id: payments[0].id,
+      expectedUpdatedAt: payments[0].updatedAt, amountMinor: 2_000, description: 'Corrected delivery payment' }
+    await updateMoneyEntry(edit)
+    await updateMoneyEntry(edit)
+    const corrected = (await getMoneyRecord(records[0].id))!.view.payments[0]
+    assert.equal(corrected.paymentGroupId, payments[0].paymentGroupId)
+    assert.equal(corrected.note, edit.description)
+    const replacementId = moneyRelationId(corrected.receiptVoucher)!
+    voucherIds.push(replacementId)
+    const voucher = await payload.findByID({ collection: 'receipt-vouchers', id: replacementId })
+    assert.deepEqual([voucher.amountMinor, voucher.notes, voucher.status], [2_000, edit.description, 'issued'])
+    assert.equal((await getMoneyRecord(records[1].id))?.view.paidMinor, 2_500)
+    assert.equal((await getCashReport({ period: 'today' }, MARKET_PROFILES.SA, 1)).activity.net.cashMinor - before.activity.net.cashMinor, 4_500)
     await voidMoneyPayment(payments[0].id, 'Wrong split')
     assert.equal((await getMoneyOverview('owedToUs', person.id)).summary.remainingMinor, 10_000)
     for (const payment of payments) {
@@ -510,6 +641,49 @@ describe('money owed management', () => {
       assert.equal(voucher.status, 'voided')
     }
     assert.deepEqual((await getCashReport({ period: 'today' }, MARKET_PROFILES.SA, 1)).activity.net, before.activity.net)
+  })
+
+  it('edits an opening, addition and outgoing payment on the same ledger and rejects stale or negative corrections', async () => {
+    const market = MARKET_PROFILES.SA
+    const person = await createMoneyPerson({ name: 'Payable corrections' })
+    personIds.push(person.id)
+    const account = await createMoneyAccount({
+      direction: 'weOwe', kind: 'other', personId: person.id, recordDate: '2020-01-01',
+      originalAmountMinor: 10_000, idempotencyKey: randomUUID(),
+    })
+    accountIds.push(account.id)
+    const addition = await addMoneyAmount({
+      accountId: account.id, entryDate: '2020-01-03', amountMinor: 2_000, description: 'Second delivery', idempotencyKey: randomUUID(),
+    })
+    additionIds.push(addition.id)
+    const payment = await createMoneyPayment({
+      accountId: account.id, paymentDate: '2020-01-02', amountMinor: 8_000, paymentMethod: 'cash',
+      reference: 'Ref 1', idempotencyKey: randomUUID(),
+    })
+    paymentIds.push(payment.id)
+    const opening = { kind: 'opening' as const, accountId: account.id, id: account.id, expectedUpdatedAt: account.updatedAt,
+      amountMinor: 9_000, description: 'First delivery' }
+    await assert.rejects(updateMoneyEntry({ ...opening, amountMinor: 7_000 }), /negative/)
+    await updateMoneyEntry(opening)
+    await assert.rejects(updateMoneyEntry({ ...opening, description: 'Stale change' }), /changed/)
+    await updateMoneyEntry({ kind: 'addition', accountId: account.id, id: addition.id, expectedUpdatedAt: addition.updatedAt,
+      amountMinor: 3_000, description: 'Additional items' })
+    const edit = { kind: 'payment' as const, accountId: account.id, id: payment.id, expectedUpdatedAt: payment.updatedAt,
+      amountMinor: 9_000, description: 'Partial payment' }
+    await assert.rejects(updateMoneyEntry({ ...edit, amountMinor: 10_000 }), /negative/)
+    const before = await getCashReport({ period: 'all' }, market, 1)
+    await updateMoneyEntry(edit)
+    const record = (await getMoneyRecord(account.id))!
+    assert.deepEqual(record.rows.map(({ balanceMinor }) => balanceMinor), [9_000, 0, 3_000])
+    assert.equal(record.view.account.note, opening.description)
+    assert.equal(record.view.additions[0].description, 'Additional items')
+    assert.equal(record.view.payments[0].note, edit.description)
+    assert.equal(record.view.payments[0].reference, payment.reference)
+    const after = await getCashReport({ period: 'all' }, market, 1)
+    assert.equal(after.activity.breakdown.moneyPaidToPeople.cashMinor - before.activity.breakdown.moneyPaidToPeople.cashMinor, -1_000)
+    assert.equal((await getMoneyOverview('weOwe', person.id)).summary.remainingMinor, 3_000)
+    await voidMoneyPayment(payment.id, 'Duplicate')
+    await assert.rejects(updateMoneyEntry(edit), /voided/)
   })
 
   it('posts loan advances once, adjusts the opening cash and reverses both movements when voided', async () => {
@@ -533,10 +707,18 @@ describe('money owed management', () => {
     additionIds.push(entry.id)
     const after = await getCashReport({ period: 'today' }, market, 1)
     assert.equal(after.activity.net.cashMinor - before.activity.net.cashMinor, -600)
+    const details = { title: 'Loan', note: 'Repay in parts', reference: '' }
+    await updateMoneyRecordDetails(account.id, details)
+    assert.deepEqual((await getCashReport({ period: 'today' }, market, 1)).activity.net, after.activity.net)
     assert.equal(after.activity.net.bankMinor - before.activity.net.bankMinor, -200)
     assert.deepEqual(after.activity.breakdown.salesReceived, before.activity.breakdown.salesReceived)
+    await updateMoneyEntry({ kind: 'addition', id: entry.id, accountId: account.id, expectedUpdatedAt: entry.updatedAt,
+      amountMinor: 300, description: 'Updated loan' })
+    const corrected = await getCashReport({ period: 'today' }, market, 1)
+    assert.equal(corrected.activity.net.bankMinor - before.activity.net.bankMinor, -300)
     await voidMoneyAddition(entry.id, 'Duplicate')
     await voidMoneyAccount(account.id, 'Wrong record')
+    await assert.rejects(updateMoneyRecordDetails(account.id, details), /voided/)
     assert.deepEqual((await getCashReport({ period: 'today' }, market, 1)).activity.net, before.activity.net)
   })
 

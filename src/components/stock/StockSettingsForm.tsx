@@ -18,6 +18,7 @@ import { baseStockUnit, stockUnitDefinitionId, stockUnits } from '@/lib/stock'
 import type { StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import type { Product } from '@/payload-types'
 
+import { StockThresholdField } from './StockThresholdField'
 import { PrintStockLabel, StockUnitSettings, type StockUnitDraft } from './StockUnitSettings'
 
 export function StockSettingsForm({ dictionary, market, product, definitions, estimates }: {
@@ -114,9 +115,7 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
               </span>
             </span>
           </Label>
-          {track && <Label className="grid gap-1.5">{copy.lowThreshold}
-            <Input className="w-32" type="number" min={0} step={1} value={threshold} onChange={(event) => { setThreshold(event.target.value) }} />
-          </Label>}
+          {track && <StockThresholdField className="w-32" label={copy.lowThreshold} value={threshold} onChange={setThreshold} />}
         </div>
       </section>
       {track ? <StockUnitSettings dictionary={dictionary} market={market} product={product}

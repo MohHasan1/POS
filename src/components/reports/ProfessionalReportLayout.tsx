@@ -12,8 +12,8 @@ export function ProfessionalReportLayout({
   displayLocale: string
   headerDetail?: ReactNode
   headerNote?: string
-  periodLabel: string
-  rangeLabel: string
+  periodLabel?: string
+  rangeLabel?: string
   report: Pick<BusinessReport, 'businessName' | 'generatedAt' | 'market'>
   title: string
 }) {
@@ -21,13 +21,15 @@ export function ProfessionalReportLayout({
     <article className="professional-report space-y-6">
       <header className="border-b-2 border-black pb-3">
         <div className="flex items-start justify-between gap-6">
-          <div>
+          <div className="min-w-0 wrap-anywhere">
             <h1 className="text-2xl font-bold">{report.businessName}</h1>
             <p className="mt-1 text-lg font-semibold">{title}</p>
-            <p className="mt-1 text-sm">{periodLabel}{rangeLabel !== periodLabel && ` · ${rangeLabel}`}</p>
+            {(periodLabel || rangeLabel) && <p className="mt-1 text-sm">
+              {[periodLabel, rangeLabel !== periodLabel ? rangeLabel : undefined].filter(Boolean).join(' · ')}
+            </p>}
             {headerDetail && <p className="mt-1 text-sm">{headerDetail}</p>}
           </div>
-          <div className="text-right text-xs text-muted-foreground">
+          <div className="shrink-0 text-right text-xs text-muted-foreground">
             <p>{dictionary.reportGeneratedAt}</p>
             <p className="mt-1 font-medium text-foreground">
               {formatMarketDateTime(report.generatedAt, report.market, displayLocale)}
@@ -60,7 +62,7 @@ export function ProfessionalReportMetrics({ columns, items, title }: {
         {items.map(([label, value]) => (
           <div key={label} className="border-b border-r border-black/30 p-2">
             <p className="text-[8pt] text-muted-foreground">{label}</p>
-            <p className="mt-1 text-[11pt] font-bold tabular-nums">{value}</p>
+            <p className="mt-1 text-[11pt] font-bold tabular-nums wrap-anywhere">{value}</p>
           </div>
         ))}
       </div>

@@ -14,7 +14,6 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import { toMarketDateInput } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
@@ -22,6 +21,7 @@ import { invoiceCollectionAmount, isLoan, moneyKindLabel, moneyKinds, moneyRecor
 import type { CashAccount } from '@/lib/cash'
 import type { MoneyAccountView, MoneyRecordSummary, MoneyDirection, MoneyInvoiceOption, MoneyKind } from '@/lib/money-types'
 import { LoanCashField } from './LoanCashField'
+import { MoneyRecordDetailsFields, readRecordDetails } from './MoneyRecordDetailsFields'
 import { decimalToMinor, minorToDecimal } from '@/lib/money'
 import type { MoneyPerson, Product } from '@/payload-types'
 
@@ -61,15 +61,12 @@ export function MoneyAccountDialog({
   const [people, setPeople] = useState(initialPeople)
   const [kind, setKind] = useState<MoneyKind>(existing?.kind || (initialInvoiceId ? 'unpaidInvoice' : kinds[0]))
   const [personId, setPersonId] = useState(moneyRelationId(existing?.person) || initialPersonId || '')
-  const [title, setTitle] = useState(existing?.title || '')
   const [openingCashAccount, setOpeningCashAccount] = useState<CashAccount>()
   const [invoiceId, setInvoiceId] = useState(moneyRelationId(existing?.invoice) || initialInvoiceId || '')
   const [excludeInvoiceVat, setExcludeInvoiceVat] = useState<boolean>()
   const [recordDate, setRecordDate] = useState(existing ? toMarketDateInput(existing.recordDate, market) : today)
   const [dueDate, setDueDate] = useState(existing?.dueDate ? toMarketDateInput(existing.dueDate, market) : '')
   const [amount, setAmount] = useState(existing ? minorToDecimal(existing.originalAmountMinor, market) : '')
-  const [reference, setReference] = useState(existing?.reference || '')
-  const [note, setNote] = useState(existing?.note || '')
   const [productRows, setProductRows] = useState<MoneyProductRow[]>(
     (existing?.products || []).map((row) => {
       const productId = moneyRelationId(row.product) || ''
@@ -156,22 +153,21 @@ export function MoneyAccountDialog({
       return setError(dictionary.amountBelowPaymentsReceived)
     }
     if (!parsedProducts.every((row) => row !== null)) return setError(dictionary.moneyAmountError)
+    const details = readRecordDetails(event.currentTarget)
     setError('')
     startTransition(async () => {
       const vatPreference = voidedAccount ? collectWithoutVat : excludeInvoiceVat
       const common = {
-        title,
+        ...details,
         dueDate: dueDate || undefined,
         excludeInvoiceVat: canChooseInvoiceVat ? vatPreference : undefined,
         kind,
-        note: note || undefined,
         originalAmountMinor,
         personId: selectedPersonId,
         products: canAddProducts
           ? parsedProducts.map(({ productId, quantityMilliunits, unitPriceMinor }) => ({ productId, quantityMilliunits, unitPriceMinor }))
           : undefined,
         recordDate: shownDate,
-        reference: reference || undefined,
       }
       if (existing) {
         const result = await updateMoneyAccountAction(existing.id, common)
@@ -220,10 +216,6 @@ export function MoneyAccountDialog({
                 aria-expanded={quickPerson} onClick={() => setQuickPerson((value) => !value)} />
             </div>}
           </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="money-title">{dictionary.moneyLedger.title}</Label>
-            <Input id="money-title" value={title} maxLength={160} onChange={(event) => setTitle(event.target.value)} />
-          </div>
           {!existing && isLoan(kind) && <LoanCashField dictionary={dictionary} account={openingCashAccount} onChange={setOpeningCashAccount} />}
           {quickPerson && (
             <div className="grid gap-3 rounded-lg bg-muted/50 p-3 sm:col-span-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
@@ -232,6 +224,7 @@ export function MoneyAccountDialog({
               <Button type="button" variant="add" disabled={pending || !newPersonName.trim()} onClick={quickCreatePerson}>{dictionary.create}</Button>
             </div>
           )}
+          <MoneyRecordDetailsFields account={existing} dictionary={dictionary} supplierReference={kind === 'pastTransaction'} />
           {direction === 'owedToUs' && kind === 'unpaidInvoice' && !existing && (
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="money-invoice">{dictionary.selectInvoice} *</Label>
@@ -250,8 +243,7 @@ export function MoneyAccountDialog({
           )}
           <div className="space-y-1.5"><Label htmlFor="money-record-date">{dictionary.moneyRecordDate} *</Label><Input id="money-record-date" type="date" required max={today} disabled={Boolean(selectedInvoice || existing?.invoice)} value={shownDate} onChange={(event) => setRecordDate(event.target.value)} /></div>
           <div className="space-y-1.5"><Label htmlFor="money-due-date">{dictionary.dueDateOptional}</Label><Input id="money-due-date" type="date" min={shownDate} value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></div>
-          <div className="space-y-1.5"><Label htmlFor="money-amount">{linkedAmount !== undefined ? dictionary.amountToCollect : dictionary.moneyLedger.opening} *</Label><Input id="money-amount" inputMode="decimal" required disabled={linkedAmount !== undefined || usesProductTotal} value={shownAmount} onChange={(event) => setAmount(event.target.value)} /></div>
-          <div className="space-y-1.5"><Label htmlFor="money-reference">{kind === 'pastTransaction' ? dictionary.supplierInvoiceNumberOptional : dictionary.reference}</Label><Input id="money-reference" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} /></div>
+          <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="money-amount">{linkedAmount !== undefined ? dictionary.amountToCollect : dictionary.moneyLedger.opening} *</Label><Input id="money-amount" inputMode="decimal" required disabled={linkedAmount !== undefined || usesProductTotal} value={shownAmount} onChange={(event) => setAmount(event.target.value)} /></div>
           {kind === 'pastTransaction' && !existing && <MoneySupplierInvoicePicker accounts={accounts} dictionary={dictionary} onOpen={onClose} />}
           {canAddProducts && (
             <MoneyProductFields
@@ -266,7 +258,6 @@ export function MoneyAccountDialog({
                 rows.map((row) => row.productId === productId ? { ...row, ...patch } : row))}
             />
           )}
-          <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="money-note">{dictionary.note}</Label><Textarea id="money-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></div>
           {error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive sm:col-span-2" role="alert">{error}</p>}
           <DialogFooter className="sm:col-span-2">
             <Button type="button" variant="cancel" onClick={onClose}>{dictionary.cancel}</Button>

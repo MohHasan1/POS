@@ -268,6 +268,30 @@ button:disabled,
   --border: #d1d5db;
 }
 
+.professional-report .report-detail-table {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 9pt;
+}
+
+.report-detail-table th,
+.report-detail-table td {
+  padding: 2mm;
+  vertical-align: top;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.report-detail-table th {
+  height: auto;
+  font-weight: 600;
+  background: var(--muted);
+}
+
+.report-detail-table td {
+  border-bottom: 1px solid var(--border);
+}
+
 @page {
   size: A4;
   margin: 10mm;
@@ -287,6 +311,16 @@ button:disabled,
 
   body * {
     visibility: hidden;
+  }
+
+  /* Keep the app shell on the same paper size to avoid a trailing blank page. */
+  html:has(.report-print),
+  body:has(.report-print) {
+    color-scheme: light !important;
+  }
+
+  body:has(.report-print) {
+    page: report;
   }
 
   .invoice-page,

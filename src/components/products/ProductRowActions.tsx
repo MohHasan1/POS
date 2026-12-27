@@ -15,7 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Tooltip } from '@/components/ui/tooltip'
 import type { Dictionary } from '@/lib/localization'
 import type { ProductSummary } from '@/lib/pos-types'
-import { stockRestockHref } from '@/lib/stock'
+import { stockProductHref, stockRestockHref } from '@/lib/stock'
 
 export function ProductRowActions({ product, dictionary, onEdit }: {
   product: ProductSummary
@@ -66,7 +66,7 @@ export function ProductRowActions({ product, dictionary, onEdit }: {
         } />
       )}
       <Tooltip label={dictionary.stock.settings} trigger={
-        <Link href={`/stock/products/${encodeURIComponent(product.id)}`} prefetch={false}
+        <Link href={stockProductHref(product.id)} prefetch={false}
           className={buttonVariants({ size: 'icon', variant: 'outline' })} aria-label={dictionary.stock.settings}>
           <Tag aria-hidden="true" />
         </Link>

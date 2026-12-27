@@ -4,12 +4,11 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Dictionary } from '@/lib/localization'
 
-export function MoneyEntryActions({ dictionary, label, onEdit, onVoid, payment = false }: {
+export function MoneyEntryActions({ dictionary, label, onEdit, onVoid }: {
   dictionary: Dictionary
   label: string
   onEdit?: () => void
   onVoid?: () => void
-  payment?: boolean
 }) {
   if (!onEdit && !onVoid) return null
   return (
@@ -21,7 +20,7 @@ export function MoneyEntryActions({ dictionary, label, onEdit, onVoid, payment =
       </DropdownMenuTrigger>
       <DropdownMenuContent>
         {onEdit && <DropdownMenuItem onClick={onEdit}>
-          <Pencil aria-hidden="true" />{payment ? dictionary.editPaymentAmount : dictionary.editMoneyRecord}
+          <Pencil aria-hidden="true" />{dictionary.editMoneyRecord}
         </DropdownMenuItem>}
         {onVoid && <DropdownMenuItem onClick={onVoid} className="text-destructive">
           <XCircle aria-hidden="true" />{dictionary.void}

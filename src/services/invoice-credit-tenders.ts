@@ -2,6 +2,7 @@ import type { Invoice, InvoiceCreditNote } from '@/payload-types'
 import { proratedMinor, readCreditFunding } from '@/lib/invoice-credit'
 import { cashAccountForPayment, type CashBalances } from '@/lib/cash'
 import { invoiceCollectionAmount, moneyRelationId } from '@/lib/money-accounts'
+import { documentPaymentLimit, documentPayments } from '@/lib/money-ledger'
 
 import { creditBalances, invoiceCreditBalance } from './invoice-credit-balances'
 import { cashLedgerExcludingSalesVat, type PaymentSource } from './cash-report-ledger'
@@ -26,8 +27,8 @@ export async function getCreditTender(invoice: Invoice, notes: InvoiceCreditNote
   ])
   const receipts = receiptsByInvoice.get(invoice.id) ?? []
   const deposited = totalInvoiceReceipts(receipts)
-  const payments = account ? (await req.payload.find({
-    collection: 'money-payments', req, depth: 0, pagination: false, sort: ['paymentDate', 'id'],
+  const received = account ? (await req.payload.find({
+    collection: 'money-payments', req, depth: 0, pagination: false,
     where: { account: { equals: account.id }, status: { equals: 'confirmed' } },
   })).docs : []
   const balance = invoiceCreditBalance(invoice.id, creditBalances(notes))
@@ -37,6 +38,7 @@ export async function getCreditTender(invoice: Invoice, notes: InvoiceCreditNote
     account ? account.originalAmountMinor === invoiceCollectionAmount(invoice, true) : carried?.replacementExcludedVatMinor
   ))
   const base = account?.originalAmountMinor ?? invoiceCollectionAmount(invoice, vatExcluded)
+  const payments = documentPayments(received, documentPaymentLimit(base, balance))
   const paid = deposited.cashMinor + deposited.bankMinor +
     payments.reduce((sum, payment) => sum + payment.amountMinor, 0) + balance.carriedMinor
   const collectible = Math.max(0, base - balance.reductionMinor)
@@ -48,11 +50,13 @@ export async function getCreditTender(invoice: Invoice, notes: InvoiceCreditNote
   const funding = { cashMinor: deposited.cashMinor + (carried?.carried.cashMinor ?? 0),
     bankMinor: deposited.bankMinor + (carried?.carried.bankMinor ?? 0) }
   const sources = new Map<string, PaymentSource>()
+  const originalAmounts = new Map(received.map(({ id, amountMinor }) => [id, amountMinor]))
   for (const payment of payments) {
     const method = cashAccountForPayment(payment.paymentMethod)
     if (!method) continue
     funding[method === 'cash' ? 'cashMinor' : 'bankMinor'] += payment.amountMinor
-    sources.set(`payment:${payment.id}`, { kind: 'salesReceived', invoiceId: invoice.id, collectionAmountMinor: base })
+    sources.set(`payment:${payment.id}`, { kind: 'salesReceived', invoiceId: invoice.id, collectionAmountMinor: base,
+      extraMinor: originalAmounts.get(payment.id)! - payment.amountMinor })
   }
   const bookedVat: CashBalances = { ...carried?.carryVat ?? zero }
   if (receipts.length || sources.size) {
@@ -76,7 +80,7 @@ export async function getCreditTender(invoice: Invoice, notes: InvoiceCreditNote
       bookedVat[method] += snapshot.retainedVatDelta[method]
     }
   }
-  return { account, base, vatExcluded, collectible, paidAvailable, vat, funding, bookedVat, verified }
+  return { account, base, vatExcluded, collectible, paidAvailable, vat, funding, bookedVat, verified, payments }
 }
 
 export function allocateCreditTender(

@@ -1,12 +1,11 @@
 'use client'
 
 import { Search } from 'lucide-react'
-import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { type RefObject, useMemo, useRef, useState } from 'react'
 
 import { ProductEditorDialog } from '@/components/products/ProductEditorDialog'
-import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
+import { ProductNameCell } from '@/components/products/ProductNameCell'
 import { ProductPriceCells } from '@/components/products/ProductPriceCells'
 import { ProductRowActions } from '@/components/products/ProductRowActions'
 import { ProductCategorySelect } from '@/components/products/ProductCategorySelect'
@@ -143,15 +142,7 @@ export function ProductsManager({
             )
             return <TableRow key={product.id}>
               <TableCell className="text-center tabular-nums text-muted-foreground">{(index + 1).toLocaleString(numberLocale)}</TableCell>
-              <TableCell>
-                <div className="flex max-w-80 items-center gap-1">
-                  <Link href={`/products/${encodeURIComponent(product.id)}`} prefetch={false}
-                    title={product.nameEnglish} className="min-w-0 truncate font-medium underline underline-offset-4">
-                    {product.nameEnglish}
-                  </Link>
-                  <ProductInternalInfoButton name={product.nameEnglish} info={product.internalInfo} dictionary={dictionary} />
-                </div>
-              </TableCell>
+              <ProductNameCell product={product} dictionary={dictionary} numberLocale={numberLocale} />
               {secondaryLanguage !== 'none' && (
                 <TableCell dir={secondaryLanguage === 'ar' ? 'rtl' : undefined}>
                   <span className="block max-w-48 truncate" title={translatedName ?? undefined}>{translatedName || '—'}</span>

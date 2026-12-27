@@ -1,12 +1,61 @@
 import type { MoneyAccount, MoneyAddition, MoneyPayment } from '@/payload-types'
 
-import type { MoneyCredit } from './money-types'
+import type { EditableMoneyRow, MoneyCredit, MoneyLedgerRow } from './money-types'
 
 export const maxMoneyMinor = 99_999_999_999
+
+export function moneyEntryDetails(row: EditableMoneyRow, account: MoneyAccount) {
+  switch (row.kind) {
+    case 'opening':
+      return { amountMinor: row.amountMinor, description: account.note ?? '', updatedAt: account.updatedAt, amountLock: row.amountLock }
+    case 'addition':
+      return { amountMinor: row.addition.amountMinor, description: row.addition.description, updatedAt: row.addition.updatedAt, amountLock: undefined }
+    case 'payment':
+      return { amountMinor: row.payment.amountMinor, description: row.payment.note ?? '', updatedAt: row.payment.updatedAt, amountLock: row.amountLock }
+  }
+}
+
+export function openingAmountLock(account: MoneyAccount) {
+  if (account.invoice || account.stockPurchase) return 'document'
+  if (account.products?.length) return 'products'
+}
+
+export function moneyLedgerAmounts(row: MoneyLedgerRow) {
+  if (row.kind === 'opening') return { added: row.amountMinor }
+  if (row.kind === 'addition') return { added: row.addition.amountMinor }
+  if (row.kind === 'payment') return { paid: row.payment.amountMinor }
+  return { added: undefined, paid: undefined }
+}
+
+export function isVoidedMoneyRow(row: MoneyLedgerRow, status: MoneyAccount['status']) {
+  if (row.kind === 'opening') return status === 'voided'
+  if (row.kind === 'addition') return row.addition.status === 'voided'
+  return row.kind === 'payment' && row.payment.status === 'voided'
+}
 
 export function moneyBalance(totalAdded: number, paid: number, credit?: MoneyCredit) {
   const settled = Math.max(0, paid + (credit?.carriedMinor ?? 0) - (credit?.setAsideMinor ?? 0))
   return Math.max(0, totalAdded - (credit?.reductionMinor ?? 0) - settled)
+}
+
+// Payments settle the original document first. Only the excess pays later ledger additions.
+export function documentPaymentLimit(original: number, credit?: MoneyCredit) {
+  return Math.max(0, original - (credit?.reductionMinor ?? 0) - (credit?.carriedMinor ?? 0) + (credit?.setAsideMinor ?? 0))
+}
+
+export function documentPayments<T extends Pick<MoneyPayment, 'id' | 'paymentDate' | 'createdAt' | 'amountMinor' | 'status'>>(
+  payments: T[], limit: number,
+) {
+  const ordered = payments.filter(({ status }) => status === 'confirmed').sort((a, b) =>
+    a.paymentDate.localeCompare(b.paymentDate) || a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
+  const applied: T[] = []
+  for (const payment of ordered) {
+    if (!limit) break
+    const amountMinor = Math.min(limit, payment.amountMinor)
+    applied.push(amountMinor === payment.amountMinor ? payment : { ...payment, amountMinor })
+    limit -= amountMinor
+  }
+  return applied
 }
 
 export function addedAmount(opening: number, additions: MoneyAddition[]) {

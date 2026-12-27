@@ -16,6 +16,7 @@ import { calculateCreditItems } from '@/lib/invoice-credit'
 import { dictionaryForLocale } from '@/lib/localization'
 import { MARKET_PROFILES } from '@/lib/market'
 import { moneyRelationId } from '@/lib/money-accounts'
+import { buildMoneyStatement } from '@/lib/money-statement'
 import { decodeZatcaQr } from '@/lib/zatca-qr'
 import { getBusinessReport } from '@/services/business-reporting'
 import { postInvoiceReceipt } from '@/services/cash-postings'
@@ -26,7 +27,7 @@ import { getInventorySnapshot } from '@/services/inventory-stats'
 import { createEmployee } from '@/services/employees'
 import { getInvoiceCreditContext, issueInvoiceCredit, recordInvoiceRefund } from '@/services/invoice-credits'
 import { finalizeInvoice } from '@/services/invoices'
-import { createMoneyPayment, createMoneyPerson, getInvoiceMoneyAccount, getInvoicePaymentSummaries, getMoneyLedgerSummary, updateReceivedMoneyPaymentAmount } from '@/services/money'
+import { createMoneyPayment, createMoneyPerson, getInvoiceMoneyAccount, getInvoicePaymentSummaries, getMoneyLedgerSummary, updateMoneyRecordDetails, updateReceivedMoneyPaymentAmount } from '@/services/money'
 import { getMoneyRecord } from '@/services/money-record'
 import { getPayrollDashboard, saveCompensationPlan } from '@/services/payroll'
 import { createProduct } from '@/services/products'
@@ -130,6 +131,14 @@ describe('Saudi invoice credits and refunds', () => {
     const ledger = await getMoneyRecord(account!.id)
     assert.deepEqual(ledger?.rows.map(({ balanceMinor }) => balanceMinor), [11_500, 6_500, 0])
     assert.equal(ledger?.rows[2].kind, 'credit')
+    const statement = buildMoneyStatement(ledger!.rows, 'confirmed', market, {
+      from: todayDateInput(market), to: todayDateInput(market, now), includeNotes: false, includeVoided: false,
+    })!
+    assert.deepEqual([statement.addedMinor, statement.paidMinor, statement.creditMinor, statement.closingMinor], [11_500, 5_000, -6_500, 0])
+    await updateMoneyRecordDetails(account!.id, { title: 'Corrected delivery', note: 'Reference only', reference: '' })
+    const updated = await getMoneyRecord(account!.id)
+    assert.equal(updated?.view.account.title, 'Corrected delivery')
+    assert.deepEqual(updated?.rows, ledger?.rows)
     await assert.rejects(createMoneyPayment({ accountId: account!.id, amountMinor: 1, idempotencyKey: randomUUID(),
       paymentDate: todayDateInput(market), paymentMethod: 'cash' }), /remaining amount/)
     await assert.rejects(updateReceivedMoneyPaymentAmount({ paymentId: initialPayment!.id, amountMinor: 4_500, expectedAmountMinor: 5_000 }), /credit note/)

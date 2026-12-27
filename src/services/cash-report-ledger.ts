@@ -5,8 +5,10 @@ import type { CashLedger, Invoice } from '@/payload-types'
 import type { CashRequest } from './cash-postings'
 
 export type CashOpeningBalance = Pick<CashLedger, 'effectiveAt' | 'cashMinor' | 'bankMinor'>
-export type PaymentSource = { kind: 'salesReceived'; invoiceId: string; collectionAmountMinor: number }
+export type PaymentSource = (
+  | { kind: 'salesReceived'; invoiceId: string; collectionAmountMinor: number }
   | { kind: 'expensesPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' }
+) & { extraMinor?: number }
 type InvoiceVat = Pick<Invoice, 'totalMinor' | 'vatMinor'>
 
 const accounts = ['cashMinor', 'bankMinor'] as const
@@ -98,6 +100,7 @@ export async function cashLedgerExcludingSalesVat(
     const invoiceId = receiptInvoiceId(row.source, payments)
     const invoice = invoiceId ? invoices.get(invoiceId) : undefined
     const payment = row.source ? payments.get(row.source) : undefined
+    const extra = payment?.extraMinor ?? 0
     const explicitVat = entries.some((entry) => entry.cashVatMinor != null || entry.bankVatMinor != null)
     if (explicitVat) {
       for (const entry of entries) {
@@ -113,7 +116,7 @@ export async function cashLedgerExcludingSalesVat(
         result.set(entry.id, adjusted)
       }
       if (invoiceId && invoice) {
-        paidByInvoice.set(invoiceId, (paidByInvoice.get(invoiceId) ?? 0) + amounts.cashMinor + amounts.bankMinor)
+        paidByInvoice.set(invoiceId, (paidByInvoice.get(invoiceId) ?? 0) + amounts.cashMinor + amounts.bankMinor - extra)
       }
       continue
     }
@@ -131,7 +134,8 @@ export async function cashLedgerExcludingSalesVat(
       // cannot move a rounding cent when ledger entries share the same timestamp.
       for (const account of accounts) {
         for (const adjusted of adjustedEntries) {
-          const next = paid + adjusted[account]
+          const amount = adjusted[account]
+          const next = paid + Math.sign(amount) * Math.max(0, Math.abs(amount) - extra)
           adjusted[account] -= vatOnReceipts(next, invoice) - vatOnReceipts(paid, invoice)
           paid = next
           net[account] += adjusted[account]
@@ -204,7 +208,15 @@ export function summarizeCashActivity(rows: CashLedger[], paymentSources = new M
     activity.moneyOut.bankMinor += Math.max(0, -bankMinor)
     const kind = row.source?.split(':', 1)[0] ?? row.kind
     if (kind === 'income') addBalances(activity.moneyAdded, amounts)
-    const subject = kind === 'payment' ? paymentSources.get(row.source ?? '')?.kind : undefined
+    const payment = kind === 'payment' ? paymentSources.get(row.source ?? '') : undefined
+    const subject = payment?.kind
+    if (payment?.extraMinor) {
+      // A single receipt or payout can cover both the document and an added balance.
+      const account = cashMinor ? 'cashMinor' : 'bankMinor'
+      const extra = Math.sign(amounts[account]) * payment.extraMinor
+      amounts[account] -= extra
+      breakdown[subject === 'salesReceived' ? 'otherIn' : 'moneyPaidToPeople'][account] += extra
+    }
     switch (subject ?? kind) {
       case 'creditVat':
       case 'refundVat': addBalances(breakdown.salesPaymentAdjustments, amounts); break

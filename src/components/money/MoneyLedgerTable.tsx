@@ -1,3 +1,4 @@
+import { Pencil } from 'lucide-react'
 import Link from 'next/link'
 import { useState } from 'react'
 
@@ -9,8 +10,9 @@ import { formatMarketDate } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { moneyRelationId } from '@/lib/money-accounts'
-import type { MoneyLedgerRow } from '@/lib/money-types'
-import type { MoneyAccount, MoneyPayment } from '@/payload-types'
+import { isVoidedMoneyRow, moneyLedgerAmounts } from '@/lib/money-ledger'
+import type { EditableMoneyRow, MoneyLedgerRow } from '@/lib/money-types'
+import type { MoneyAccount } from '@/payload-types'
 import { MoneyPagination } from './MoneyPagination'
 import { MoneyEntryActions } from './MoneyEntryActions'
 
@@ -29,7 +31,12 @@ function RowDescription({ row, account, dictionary, money }: {
     </Link>
   }
   if (row.kind === 'opening') {
-    return <>{copy.opening}{account.openingCashAccount && ` · ${copy[account.openingCashAccount]}`}</>
+    return <>
+      {account.note && <p className="whitespace-pre-line">{account.note}</p>}
+      <span className={account.note ? 'text-xs text-muted-foreground' : undefined}>
+        {copy.opening}{account.openingCashAccount && ` · ${copy[account.openingCashAccount]}`}
+      </span>
+    </>
   }
   if (row.kind === 'addition') {
     const { description, cashAccount } = row.addition
@@ -39,7 +46,9 @@ function RowDescription({ row, account, dictionary, money }: {
   const receipt = moneyRelationId(payment.receiptVoucher)
   return (
     <>
-      {payment.note || payment.reference || (account.direction === 'owedToUs' ? copy.received : dictionary.amountPaid)}
+      <span className="whitespace-pre-line">
+        {payment.note || payment.reference || (account.direction === 'owedToUs' ? copy.received : dictionary.amountPaid)}
+      </span>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {dictionary[`payment_${payment.paymentMethod}`]}
         {payment.note && payment.reference && <span>{payment.reference}</span>}
@@ -52,13 +61,6 @@ function RowDescription({ row, account, dictionary, money }: {
   )
 }
 
-function rowAmounts(row: MoneyLedgerRow) {
-  if (row.kind === 'opening') return { added: row.amountMinor }
-  if (row.kind === 'addition') return { added: row.addition.amountMinor }
-  if (row.kind === 'payment') return { paid: row.payment.amountMinor }
-  return { added: undefined, paid: undefined }
-}
-
 export function MoneyLedgerTable({ rows, account, dictionary, market, locale, money, onEdit, onVoid }: {
   rows: MoneyLedgerRow[]
   account: MoneyAccount
@@ -66,7 +68,7 @@ export function MoneyLedgerTable({ rows, account, dictionary, market, locale, mo
   market: MarketProfile
   locale: string
   money: (value: number) => string
-  onEdit?: (payment: MoneyPayment) => void
+  onEdit: (row: EditableMoneyRow, number: number) => void
   onVoid: (row: MoneyLedgerRow) => void
 }) {
   const [page, setPage] = useState(1)
@@ -98,14 +100,13 @@ export function MoneyLedgerTable({ rows, account, dictionary, market, locale, mo
           </TableHeader>
           <TableBody className="max-md:block">
             {rows.slice(offset, offset + pageSize).map((row, index) => {
-              const { added, paid } = rowAmounts(row)
-              const voided = row.kind === 'opening' ? account.status === 'voided'
-                : row.kind === 'addition' ? row.addition.status === 'voided'
-                  : row.kind === 'payment' && row.payment.status === 'voided'
-              const canChange = !voided && account.status === 'confirmed' && (row.kind === 'payment' || row.kind === 'addition')
+              const { added, paid } = moneyLedgerAmounts(row)
+              const voided = isVoidedMoneyRow(row, account.status)
+              const canChange = !voided && account.status === 'confirmed' && row.kind !== 'credit'
+              const number = offset + index + 1
               return (
                 <TableRow key={row.id} className="border-border tabular-nums max-md:grid max-md:grid-cols-3 max-md:px-2 max-md:py-2">
-                  <TableCell className="text-muted-foreground max-md:col-start-1 max-md:row-start-1">{offset + index + 1}</TableCell>
+                  <TableCell className="text-muted-foreground max-md:col-start-1 max-md:row-start-1">{number}</TableCell>
                   <TableCell className="whitespace-normal wrap-anywhere max-md:col-span-3 max-md:row-start-2 md:min-w-44 md:max-w-sm">
                     <RowDescription row={row} account={account} dictionary={dictionary} money={money} />
                     {voided && <p className="mt-1 text-xs text-muted-foreground">
@@ -128,9 +129,14 @@ export function MoneyLedgerTable({ rows, account, dictionary, market, locale, mo
                     {money(row.balanceMinor)}
                   </TableCell>
                   <TableCell className="text-right max-md:col-start-3 max-md:row-start-1">
-                    {canChange && <MoneyEntryActions dictionary={dictionary} label={`#${offset + index + 1}`}
-                      payment={row.kind === 'payment'} onVoid={() => onVoid(row)}
-                      onEdit={row.kind === 'payment' && !row.payment.paymentGroupId && onEdit ? () => onEdit(row.payment) : undefined} />}
+                    {canChange && <div className="flex items-center justify-end gap-1">
+                      <Button type="button" variant="ghost" size="icon" title={copy.editEntry}
+                        aria-label={`${copy.editEntry} · #${number}`} onClick={() => onEdit(row, number)}>
+                        <Pencil aria-hidden="true" />
+                      </Button>
+                      {row.kind !== 'opening' && <MoneyEntryActions dictionary={dictionary} label={`#${number}`}
+                        onVoid={() => onVoid(row)} />}
+                    </div>}
                   </TableCell>
                 </TableRow>
               )

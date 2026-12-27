@@ -2,40 +2,32 @@ import type { Payload } from 'payload'
 
 import { getPeriodBounds } from '@/lib/calendar'
 import type { MarketProfile } from '@/lib/market'
-import { moneyRelationId } from '@/lib/money-accounts'
 import type { CashLedger } from '@/payload-types'
 
-import { getPaymentSources, invoicePaymentSource } from './cash-payment-sources'
-import { cashLedgerExcludingSalesVat, receiptInvoiceId, summarizeCashActivity, type PaymentSource } from './cash-report-ledger'
+import { getPaymentSources } from './cash-payment-sources'
+import { cashLedgerExcludingSalesVat, receiptInvoiceId, summarizeCashActivity } from './cash-report-ledger'
 import type { CashRequest } from './cash-postings'
 
 const batchSize = 200
 
 async function earlierInvoiceReceipts(
   payload: Payload, invoiceIds: string[], countryCode: MarketProfile['countryCode'],
-  start: string, paymentSources: Map<string, PaymentSource>, req?: CashRequest,
+  start: string, req?: CashRequest,
 ) {
   const history: CashLedger[] = []
   for (let offset = 0; offset < invoiceIds.length; offset += batchSize) {
     const ids = invoiceIds.slice(offset, offset + batchSize)
     const sources = ids.map((id) => `sale:${id}`)
     const { docs: accounts } = await payload.find({
-      collection: 'money-accounts', req, depth: 0, pagination: false, select: { invoice: true, originalAmountMinor: true },
+      collection: 'money-accounts', req, depth: 0, pagination: false, select: { id: true },
       where: { invoice: { in: ids } },
     })
     if (accounts.length) {
-      const accountById = new Map(accounts.map((account) => [account.id, account]))
       const { docs: payments } = await payload.find({
-        collection: 'money-payments', req, depth: 0, pagination: false, select: { account: true },
-        where: { account: { in: [...accountById.keys()] }, direction: { equals: 'owedToUs' } },
+        collection: 'money-payments', req, depth: 0, pagination: false, select: { id: true },
+        where: { account: { in: accounts.map(({ id }) => id) }, direction: { equals: 'owedToUs' } },
       })
-      for (const payment of payments) {
-        const paymentSource = invoicePaymentSource(accountById.get(moneyRelationId(payment.account) ?? ''))
-        if (!paymentSource) continue
-        const source = `payment:${payment.id}`
-        sources.push(source)
-        paymentSources.set(source, paymentSource)
-      }
+      sources.push(...payments.map(({ id }) => `payment:${id}`))
     }
     for (let index = 0; index < sources.length; index += batchSize) {
       const { docs } = await payload.find({
@@ -67,7 +59,9 @@ export async function getTodayCashActivity(payload: Payload, market: MarketProfi
   let rows = docs
   if (market.taxMode === 'saudiVat' && (invoiceIds.length || docs.some(({ cashVatMinor, bankVatMinor }) => cashVatMinor != null || bankVatMinor != null))) {
     // Earlier payments on these invoices affect the VAT allocated to today's receipts.
-    const history = await earlierInvoiceReceipts(payload, invoiceIds, market.countryCode, start, paymentSources, req)
+    const history = await earlierInvoiceReceipts(payload, invoiceIds, market.countryCode, start, req)
+    const earlierSources = await getPaymentSources(payload, history, req)
+    for (const [key, source] of earlierSources) paymentSources.set(key, source)
     rows = (await cashLedgerExcludingSalesVat(payload, [...history, ...docs], paymentSources, () => null, req))
       .filter(({ effectiveAt }) => effectiveAt >= start)
   }

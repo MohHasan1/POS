@@ -3,7 +3,8 @@ import { getPayload, type Payload, type Where } from 'payload'
 
 import {
   baseStockUnit, checkedStockAmount, countHistoryChangeSchema, existingStockSchema, generatedCodePrefix, stockCountFallback,
-  stockCountSchema, stockSettingsSchema, stockUnitDefinitionId,
+  stockCountSchema, stockSettingsSchema, stockThresholdSchema, stockUnitDefinitionId,
+  type StockThresholdInput,
   type CountHistoryChangeInput, type ExistingStockInput, type ProductStockUnit, type StockCountInput, type StockSettingsInput,
 } from '@/lib/stock'
 import type { Product, StockPurchase } from '@/payload-types'
@@ -112,6 +113,18 @@ export async function saveStockSettings(input: StockSettingsInput): Promise<Prod
     })
     await fillUnpricedCountStock(req, updated)
     return updated
+  })
+}
+
+export async function updateStockThreshold(input: StockThresholdInput) {
+  const { productId, lowStockThreshold } = stockThresholdSchema.parse(input)
+  return withStockTransaction(async (req) => {
+    const product = await getTrackedProduct(productId, req)
+    if ((product.lowStockThreshold ?? null) === lowStockThreshold) return
+    await req.payload.update({
+      collection: 'products', id: product.id, req, depth: 0,
+      data: { lowStockThreshold },
+    })
   })
 }
 
@@ -262,7 +275,7 @@ async function getPurchaseBalances(payload: Payload, records: StockPurchase[]) {
   }
   return records.map((record) => {
     const account = accountByPurchase.get(record.id)
-    const paid = account ? (paidByAccount.get(account.id) ?? 0) : record.totalMinor
+    const paid = account ? Math.min(record.totalMinor, paidByAccount.get(account.id) ?? 0) : record.totalMinor
     return { record, account, paid, remaining: record.totalMinor - paid }
   })
 }

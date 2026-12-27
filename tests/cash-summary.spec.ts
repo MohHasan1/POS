@@ -29,6 +29,7 @@ import { classifyCashSales, confirmBankReceipt, correctSalePaymentMethod, getCas
 import { createEmployee } from '@/services/employees'
 import { createExpenseCategory, createVariableExpense, updateExpense, voidExpense } from '@/services/expenses'
 import { createMoneyAccount, createMoneyPayment, createMoneyPerson, getInvoicePaymentSummaries, updateMoneyAccount, voidMoneyAccount, voidMoneyPayment } from '@/services/money'
+import { updateMoneyEntry } from '@/services/money-entry-edits'
 import { createPayrollPayout, updatePayrollEntry } from '@/services/payroll'
 import { createProduct } from '@/services/products'
 import { getReportSalesPayments } from '@/services/report-sales-payments'
@@ -562,6 +563,11 @@ describe('cash tracking with real source records', () => {
     assert.deepEqual(figures.productCosts.map(({ value }) => value), [3_000, 27_000])
     assert.deepEqual(figures.profit.map(({ value }) => value), [27_000, 1_000, 26_000])
     assert.equal(figures.totalProfitExpenses, 4_000)
+    const edit = { kind: 'payment' as const, accountId: supplier.id, id: paidSupplier.id, expectedUpdatedAt: paidSupplier.updatedAt,
+      description: 'Paid supplier', amountMinor: 1_000 }
+    await assert.rejects(updateMoneyEntry({ ...edit, amountMinor: 900 }), /linked document/)
+    await updateMoneyEntry(edit)
+    assert.deepEqual((await getCashReport({ period: 'today' }, profile, 1)).activity.net, expenseReport.activity.net)
     await assert.rejects(voidMoneyPayment(paidSupplier.id, 'Mistake'), /Unlink this payment/)
     await voidExpense(linked.id, 'Duplicate bill')
     await voidMoneyPayment(paidSupplier.id, 'Mistake')

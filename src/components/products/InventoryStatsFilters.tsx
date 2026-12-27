@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { inventoryLevels, inventorySorts, type InventoryFilter } from '@/lib/inventory-stats'
+import { inventoryFilterLabels, inventoryLevels, inventorySorts, type InventoryFilter } from '@/lib/inventory-stats'
 import type { Dictionary } from '@/lib/localization'
 import type { ProductCategorySummary } from '@/lib/product-categories'
 
@@ -19,12 +19,8 @@ export function InventoryStatsFilters({ dictionary, categories, filter }: {
   const [category, setCategory] = useState(filter.category)
   const [level, setLevel] = useState(filter.level)
   const [sort, setSort] = useState(filter.sort)
-  const levels = inventoryLevels.map((value) => ({
-    value, label: value === 'missingCost' ? copy.missingCost : value === 'untracked' ? copy.untracked : dictionary.stock[value],
-  }))
-  const sortLabels: Record<InventoryFilter['sort'], string> = {
-    cost: copy.sortCost, selling: copy.sortSelling, quantity: copy.sortQuantity, name: copy.sortName, profit: copy.sortProfit,
-  }
+  const { levelLabels, sortLabels } = inventoryFilterLabels(dictionary)
+  const levels = inventoryLevels.map((value) => ({ value, label: levelLabels[value] }))
   return (
     <form action="/products/stats" className="flex flex-wrap items-center gap-2">
       <Input type="search" name="q" aria-label={dictionary.search} placeholder={dictionary.searchProducts}

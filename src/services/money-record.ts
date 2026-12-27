@@ -1,10 +1,10 @@
 import config from '@payload-config'
-import { getPayload } from 'payload'
+import { getPayload, type PayloadRequest } from 'payload'
 
 import { toMarketDateInput } from '@/lib/calendar'
 import { getDocumentMarket } from '@/lib/market'
 import { moneyRelationId } from '@/lib/money-accounts'
-import { moneyBalance } from '@/lib/money-ledger'
+import { moneyBalance, openingAmountLock } from '@/lib/money-ledger'
 import type { MoneyAccountView, MoneyLedgerRow } from '@/lib/money-types'
 import type { InvoiceCreditNote } from '@/payload-types'
 
@@ -12,7 +12,7 @@ import { applyCreditNote, creditBalances, findCreditsForInvoices, invoiceCreditB
 import { buildMoneyAccountViews } from './money'
 import { getRecordAdditions } from './money-additions'
 
-export function buildMoneyLedgerRows(view: MoneyAccountView, notes: InvoiceCreditNote[]): MoneyLedgerRow[] {
+export function buildMoneyLedgerRows(view: MoneyAccountView, notes: InvoiceCreditNote[], expensePayments = new Set<string>()): MoneyLedgerRow[] {
   const { account, additions, payments } = view
   const market = getDocumentMarket(account)
   const invoiceId = moneyRelationId(account.invoice)
@@ -39,7 +39,7 @@ export function buildMoneyLedgerRows(view: MoneyAccountView, notes: InvoiceCredi
   let credit = invoiceCreditBalance(invoiceId, applied)
   const rows: MoneyLedgerRow[] = [{
     kind: 'opening', id: account.id, date: account.recordDate, amountMinor: account.originalAmountMinor,
-    balanceMinor: balance, voidReason: isVoided ? account.voidReason : undefined,
+    balanceMinor: balance, amountLock: openingAmountLock(account), voidReason: isVoided ? account.voidReason : undefined,
   }]
   for (const event of events) {
     const { id, date } = event
@@ -53,7 +53,8 @@ export function buildMoneyLedgerRows(view: MoneyAccountView, notes: InvoiceCredi
       const { payment } = event
       if (payment.status === 'confirmed') paid += payment.amountMinor
       balance = moneyBalance(totalAdded, paid, credit)
-      rows.push({ kind: 'payment', id, date, payment, balanceMinor: balance, voidReason: payment.voidReason })
+      const amountLock = view.credit ? 'credit' : expensePayments.has(id) ? 'expense' : undefined
+      rows.push({ kind: 'payment', id, date, payment, amountLock, balanceMinor: balance, voidReason: payment.voidReason })
     } else {
       const { addition } = event
       if (addition.status === 'confirmed') totalAdded += addition.amountMinor
@@ -64,16 +65,27 @@ export function buildMoneyLedgerRows(view: MoneyAccountView, notes: InvoiceCredi
   return rows
 }
 
-export async function getMoneyRecord(id: string) {
-  const payload = await getPayload({ config })
-  const account = await payload.findByID({ collection: 'money-accounts', id, depth: 1, disableErrors: true })
+export async function getMoneyRecord(id: string, req?: Partial<PayloadRequest>) {
+  const payload = req?.payload ?? await getPayload({ config })
+  const account = await payload.findByID({ collection: 'money-accounts', id, req, depth: 1, disableErrors: true })
   if (!account) return null
   const invoiceId = moneyRelationId(account.invoice)
   const [payments, additions, notes] = await Promise.all([
-    payload.find({ collection: 'money-payments', depth: 0, pagination: false, where: { account: { equals: id } } }),
-    getRecordAdditions(payload, account),
-    findCreditsForInvoices(payload, invoiceId ? [invoiceId] : []),
+    payload.find({ collection: 'money-payments', req, depth: 0, pagination: false, where: { account: { equals: id } } }),
+    getRecordAdditions(payload, account, req),
+    findCreditsForInvoices(payload, invoiceId ? [invoiceId] : [], req),
   ])
   const [view] = buildMoneyAccountViews([account], payments.docs, new Date(), notes, additions)
-  return { view, rows: buildMoneyLedgerRows(view, notes), market: getDocumentMarket(account) }
+  const expensePayments = new Set<string>()
+  if (account.direction === 'weOwe' && payments.docs.length) {
+    const { docs } = await payload.find({
+      collection: 'expenses', req, depth: 0, pagination: false, select: { cashPayment: true },
+      where: { 'cashPayment.account': { equals: id } },
+    })
+    for (const expense of docs) {
+      const paymentId = moneyRelationId(expense.cashPayment)
+      if (paymentId) expensePayments.add(paymentId)
+    }
+  }
+  return { view, rows: buildMoneyLedgerRows(view, notes, expensePayments), market: getDocumentMarket(account) }
 }

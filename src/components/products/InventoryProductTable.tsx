@@ -10,6 +10,7 @@ import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import type { ProductCategorySummary } from '@/lib/product-categories'
+import { stockProductHref } from '@/lib/stock'
 
 export function InventoryProductTable({ rows, categories, offset, dictionary, market, numberLocale }: {
   rows: InventoryRow[]; categories: ProductCategorySummary[]; offset: number
@@ -71,7 +72,7 @@ export function InventoryProductTable({ rows, categories, offset, dictionary, ma
                     aria-label={dictionary.productDetails.stats} className={buttonVariants({ size: 'icon', variant: 'outline' })}>
                     <ChartNoAxesCombined aria-hidden="true" />
                   </Link>
-                  {product.trackStock && <Link href={`/stock/products/${encodeURIComponent(product.id)}`} title={dictionary.stock.settings}
+                  {product.trackStock && <Link href={stockProductHref(product.id)} title={dictionary.stock.settings}
                     aria-label={dictionary.stock.settings} className={buttonVariants({ size: 'icon', variant: 'outline' })}>
                     <Tag aria-hidden="true" />
                   </Link>}

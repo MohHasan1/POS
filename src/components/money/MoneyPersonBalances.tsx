@@ -1,59 +1,45 @@
-import { ArrowRight } from 'lucide-react'
-
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
-import { NavigationButtonLink } from '@/components/ui/button'
+import { Table, TableBody, TableCell, TableEmpty, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { Dictionary } from '@/lib/localization'
-import type { MarketProfile } from '@/lib/market'
 import { moneyPersonHref } from '@/lib/money-accounts'
-import type { MoneyDirection, MoneyPersonPreview } from '@/lib/money-types'
-import { MoneyRecordsTable } from './MoneyRecordsTable'
+import type { MoneyDirection, MoneyPersonBalance } from '@/lib/money-types'
+import { MoneyListRow } from './MoneyListRow'
 
-export function MoneyPersonBalances({ balances, dictionary, locale, money, direction, market, expanded, onExpand, overview }: {
-  balances: MoneyPersonPreview[]
+export function MoneyPersonBalances({ balances, dictionary, locale, money, direction, offset, overview }: {
+  balances: MoneyPersonBalance[]
   dictionary: Dictionary
   locale: string
   money: (value: number) => string
   direction: MoneyDirection
-  market: MarketProfile
-  expanded: string
-  onExpand: (id: string) => void
+  offset: number
   overview: string
 }) {
   const count = new Intl.NumberFormat(locale)
-  if (!balances.length) return <p className="p-6 text-center text-sm text-muted-foreground">{dictionary.noMoneyRecords}</p>
   return (
-    <Accordion value={expanded ? [expanded] : []} onValueChange={(ids: string[]) => onExpand(ids[0] ?? '')}
-      className="divide-y divide-border/80">
-      {balances.map(({ person, openRecords, remainingMinor, records }) => (
-        <AccordionItem key={person.id} value={person.id}>
-          <AccordionTrigger className="min-h-16">
-            <span className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_minmax(9rem,auto)]">
-              <span className="min-w-0">
-                <span className="block text-base font-semibold wrap-anywhere">{person.name}</span>
-                {person.phone && <span className="block text-xs font-normal text-muted-foreground">{person.phone}</span>}
-              </span>
-              <span className="col-start-1 row-start-2 text-xs font-normal text-muted-foreground sm:col-start-auto sm:row-start-auto sm:text-sm">
-                {count.format(openRecords)} {dictionary.openRecords.toLocaleLowerCase()}
-              </span>
-              <span className="col-start-2 row-span-2 row-start-1 text-right sm:col-start-auto sm:row-span-1 sm:row-start-auto">
-                <span className="block text-xs font-normal text-muted-foreground">{dictionary.amountRemaining}</span>
-                <strong className="block text-base font-semibold tabular-nums">{money(remainingMinor)}</strong>
-              </span>
-            </span>
-          </AccordionTrigger>
-          <AccordionContent className="space-y-3 px-4 pt-1 pb-4 sm:px-5">
-            <div className="overflow-hidden rounded-md border">
-              <MoneyRecordsTable preview records={records} dictionary={dictionary} direction={direction}
-                market={market} locale={locale} money={money} />
-            </div>
-            <div className="flex justify-end">
-              <NavigationButtonLink size="lg" href={moneyPersonHref(person.id, direction, overview)}>
-                {dictionary.moneyLedger.viewAll}<ArrowRight aria-hidden="true" />
-              </NavigationButtonLink>
-            </div>
-          </AccordionContent>
-        </AccordionItem>
-      ))}
-    </Accordion>
+    <Table aria-label={dictionary.balancesByPerson} className="max-md:block">
+      <TableHeader className="max-md:sr-only">
+        <TableRow className="bg-muted/40 hover:bg-muted/40">
+          <TableHead className="pl-4">#</TableHead>
+          <TableHead>{dictionary.person}</TableHead>
+          <TableHead className="text-right">{dictionary.openRecords}</TableHead>
+          <TableHead className="px-4 text-right">{dictionary.amountRemaining}</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody className="max-md:block">
+        {balances.map(({ person, openRecords, remainingMinor }, index) => (
+          <MoneyListRow key={person.id} number={offset + index + 1} title={person.name} detail={person.phone}
+            href={moneyPersonHref(person.id, direction, overview)}>
+            <TableCell className="text-right tabular-nums max-md:col-span-2 max-md:row-start-2 max-md:text-left">
+              <span className="block text-xs text-muted-foreground md:hidden">{dictionary.openRecords}</span>
+              {count.format(openRecords)}
+            </TableCell>
+            <TableCell className="px-4 text-right font-semibold tabular-nums max-md:col-start-3 max-md:row-start-2 max-md:px-2">
+              <span className="block text-xs font-normal text-muted-foreground md:hidden">{dictionary.amountRemaining}</span>
+              {money(remainingMinor)}
+            </TableCell>
+          </MoneyListRow>
+        ))}
+        {!balances.length && <TableEmpty colSpan={4}>{dictionary.noMoneyRecords}</TableEmpty>}
+      </TableBody>
+    </Table>
   )
 }

@@ -3,16 +3,22 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { afterEach, describe, it } from 'node:test'
 import { getPayload } from 'payload'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 
+import { InventoryReportDocument } from '@/components/products/InventoryReportDocument'
+import { dictionaryForLocale } from '@/lib/localization'
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { estimateCartCosts, estimateStockCost } from '@/lib/checkout-cost'
 import { previewCheckoutPurchase } from '@/lib/checkout-purchase-preview'
 import { MARKET_PROFILES } from '@/lib/market'
-import { filterInventory, inventoryByCategory, inventoryQuery, summarizeInventory } from '@/lib/inventory-stats'
+import { moneyRelationId } from '@/lib/money-accounts'
+import { filterInventory, inventoryByCategory, inventoryHref, inventoryQuery, summarizeInventory } from '@/lib/inventory-stats'
 import { productCategoryId, uncategorized } from '@/lib/product-categories'
 import { formatStockRate, parseStockCostRate, stockRateDecimal } from '@/lib/stock-cost-rate'
 import { formatCountCostPerPiece } from '@/lib/stock-count-cost'
-import { findScan, stockSalePiecesByProduct, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
+import { previewStockCount, stockCountDraft, type StockCountMode } from '@/lib/stock-count'
+import { findScan, stockLevel, stockSalePiecesByProduct, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getCheckoutStockCosts } from '@/services/checkout-costs'
 import { getInventorySnapshot } from '@/services/inventory-stats'
@@ -20,14 +26,14 @@ import { finalizeCheckoutSale } from '@/services/checkout-sale'
 import { dailyOpeningId } from '@/services/cash-opening'
 import { getCashReport, getExpenseCashLinks } from '@/services/cash-report'
 import { finalizeInvoice, findByIdempotencyKey } from '@/services/invoices'
-import { createMoneyPayment, createMoneyPerson, voidMoneyPayment } from '@/services/money'
+import { createMoneyPayment, createMoneyPerson, updateMoneyRecordDetails, voidMoneyPayment } from '@/services/money'
 import { getProductBuyingEstimates, getProductBuyingHistory, getProductSellingHistory } from '@/services/product-pricing'
 import { createProduct, updateProduct, setProductActive } from '@/services/products'
 import { getProductCategories, saveProductCategory, setProductCategoryArchived } from '@/services/product-categories'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { addServiceBoardColumn, createServiceBoardSale, getServiceBoardView, removeServiceBoardColumn } from '@/services/service-board'
 import { updateShopSettings } from '@/services/settings'
-import { addExistingStock, adjustStockCount, changeCountHistory, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, getVisibleStockCountTotal, saveStockSettings } from '@/services/stock'
+import { addExistingStock, adjustStockCount, changeCountHistory, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, getVisibleStockCountTotal, saveStockSettings, updateStockThreshold } from '@/services/stock'
 import { correctCountCosts, getMissingCountCosts } from '@/services/stock-count-cost'
 import { getCountPurgeCandidates, purgeCountHistory } from '@/services/stock-count-purge'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
@@ -94,6 +100,7 @@ describe('retail stock and supplier purchases', () => {
       collection: 'money-accounts', depth: 0, pagination: false, where: { person: { in: people } },
     })
     for (const account of accounts) {
+      await db.delete({ collection: 'money-additions', where: { account: { equals: account.id } } })
       const { docs: payments } = await db.find({ collection: 'money-payments', depth: 0, pagination: false, where: { account: { equals: account.id } } })
       for (const { id } of payments) await db.delete({ collection: 'cash-ledger', where: { source: { equals: 'payment:' + id } } })
       await db.delete({ collection: 'money-payments', where: { account: { equals: account.id } } })
@@ -111,6 +118,86 @@ describe('retail stock and supplier purchases', () => {
     for (const id of categoryIds.splice(0)) await db.delete({ collection: 'product-categories', id })
     for (const id of people.splice(0)) await db.delete({ collection: 'money-people', id })
     await configure('SA')
+  })
+
+  it('calculates set, add and remove previews in pieces and blocks invalid balances', () => {
+    const preview = (mode: StockCountMode, quantity: string, onHand = 25, piecesPerUnit = 1) =>
+      previewStockCount(onHand, { ...stockCountDraft(mode, onHand), quantity }, piecesPerUnit)
+    assert.deepEqual(stockCountDraft('set', 25), { mode: 'set', quantity: '25', unitKey: 'piece' })
+    assert.deepEqual(stockCountDraft('add', 25), { mode: 'add', quantity: '', unitKey: 'piece' })
+    assert.deepEqual(preview('set', '0'), { status: 'ready', countedPieces: 0, change: -25 })
+    assert.deepEqual(preview('add', '2', 25, 12), { status: 'ready', countedPieces: 49, change: 24 })
+    assert.deepEqual(preview('remove', '2', 25, 12), { status: 'ready', countedPieces: 1, change: -24 })
+    assert.equal(preview('set', '25').status, 'unchanged')
+    assert.equal(preview('remove', '3', 25, 12).status, 'insufficient')
+    assert.equal(preview('remove', '1', 0).status, 'insufficient')
+    assert.equal(preview('remove', '1', -3).status, 'insufficient')
+    assert.equal(preview('add', '2', -3).status, 'belowZero')
+    assert.deepEqual(preview('add', '3', -3), { status: 'ready', countedPieces: 0, change: 3 })
+    assert.equal(preview('add', '1', 1_000_000_000).status, 'invalid')
+    for (const mode of ['set', 'add', 'remove'] as const) {
+      assert.equal(preview(mode, '').status, 'empty')
+      assert.equal(preview(mode, '-1').status, 'invalid')
+      assert.equal(preview(mode, '1.5').status, 'invalid')
+    }
+    assert.equal(preview('add', '0').status, 'invalid')
+    assert.equal(preview('remove', '0').status, 'invalid')
+  })
+
+  it('posts a converted count once and prices only the added pieces in the chosen cost unit', async () => {
+    const product = await enable((await newProduct('Count adjustment modes')).id)
+    const opening = await adjustStockCount({
+      id: randomUUID(), productId: product.id, countedPieces: 25, expectedRevision: 0, note: 'Opening',
+    })
+    const add = previewStockCount(opening.balancePieces, { mode: 'add', quantity: '2', unitKey: pack }, 10)
+    assert.equal(add.status, 'ready')
+    const request = {
+      id: randomUUID(), productId: product.id, countedPieces: add.countedPieces, expectedRevision: opening.sequence,
+      note: 'Two packs', costUnitKey: 'piece', unitCostMinor: 350,
+    }
+    const added = await adjustStockCount(request)
+    assert.deepEqual([added.quantityPieces, added.balancePieces, added.costMinor], [20, 45, 7000])
+    assert.equal((await adjustStockCount(request)).id, added.id)
+    await assert.rejects(adjustStockCount({ ...request, id: randomUUID() }), /Stock changed/)
+    const remove = previewStockCount(added.balancePieces, { mode: 'remove', quantity: '1', unitKey: pack }, 10)
+    assert.equal(remove.status, 'ready')
+    const removed = await adjustStockCount({
+      id: randomUUID(), productId: product.id, countedPieces: remove.countedPieces,
+      expectedRevision: added.sequence, note: 'One pack removed',
+    })
+    assert.deepEqual([removed.quantityPieces, removed.balancePieces, removed.costMinor], [-10, 35, 40_000])
+    assert.equal((await getStockHistory({ product: product.id, page: 1 })).totalDocs, 3)
+  })
+
+  it('updates the minimum in pieces without changing quantities, units, prices or stock history', async () => {
+    const { id } = await newProduct('Minimum stock')
+    const setMinimum = (lowStockThreshold: number | null) => updateStockThreshold({ productId: id, lowStockThreshold })
+    await assert.rejects(setMinimum(10), /stock tracking/)
+    await enable(id)
+    await adjustStockCount({ id: randomUUID(), productId: id, expectedRevision: 0, countedPieces: 10, note: 'Opening' })
+    const before = await getStockProduct(id)
+    assert.ok(before)
+    assert.equal(stockLevel(before), 'inStock')
+    await setMinimum(10)
+    const low = await getStockProduct(id)
+    assert.ok(low)
+    assert.equal(stockLevel(low), 'low')
+    assert.equal(low.stockOnHand, before.stockOnHand)
+    assert.equal(low.stockRevision, before.stockRevision)
+    assert.equal(low.priceMinor, before.priceMinor)
+    assert.deepEqual(low.stockUnits, before.stockUnits)
+    assert.equal((await getStockHistory({ product: id, page: 1 })).totalDocs, 1)
+    await assert.rejects(setMinimum(-1))
+    await assert.rejects(setMinimum(1.5))
+    await setMinimum(0)
+    assert.equal((await getStockProduct(id))?.lowStockThreshold, 0)
+    await setMinimum(null)
+    const cleared = await getStockProduct(id)
+    assert.ok(cleared)
+    assert.equal(cleared.lowStockThreshold, null)
+    assert.equal(stockLevel(cleared), 'inStock')
+    await setProductActive(id, false)
+    await assert.rejects(setMinimum(10), /active product/)
   })
 
   it('manages categories, prevents duplicates and preserves archived assignments until changed', async () => {
@@ -141,6 +228,38 @@ describe('retail stock and supplier purchases', () => {
     assert.equal(cleared.description, null)
     assert.equal(productCategoryId((await updateProduct(product.id, { ...input, category: null })).category), undefined)
     assert.equal(productCategoryId((await updateProduct(product.id, { ...input, category: category.id })).category), category.id)
+  })
+
+  it('prints all matching inventory across pages with the selected filters, status and value warnings', async () => {
+    const market = await configure('SA')
+    const category = await saveProductCategory({ name: 'Print category' })
+    categoryIds.push(category.id)
+    const product = await createProduct({
+      nameEnglish: 'Print test', category: category.id, priceMinor: 1000, priceIncludesVat: false,
+      vatCategory: 'standard', trackStock: true,
+    })
+    products.push(product.id)
+    await adjustStockCount({ id: randomUUID(), productId: product.id, expectedRevision: 0, countedPieces: 3, note: 'Unpriced' })
+    const row = (await getInventorySnapshot(market, product.id)).rows[0]
+    const filter = inventoryQuery({ q: 'Print test', category: category.id, level: 'missingCost', sort: 'quantity', page: '2' })
+    const printUrl = new URL(inventoryHref(filter, true), 'http://localhost')
+    assert.equal(printUrl.pathname, '/products/stats/print')
+    assert.equal(printUrl.searchParams.has('page'), false)
+    assert.deepEqual(inventoryQuery(Object.fromEntries(printUrl.searchParams)), { ...filter, page: 1 })
+    const rows = Array.from({ length: 31 }, (_, i) => ({
+      ...row, product: { ...row.product, id: randomUUID(), nameEnglish: 'Print test #' + (i + 1) },
+    }))
+    const report = { rows, categories: [category], filter, market, businessName: 'Test shop',
+      generatedAt: product.createdAt, totalProducts: rows.length }
+    const html = renderToStaticMarkup(createElement(InventoryReportDocument, {
+      report, dictionary: dictionaryForLocale('en'), locale: 'en',
+    }))
+    assert.equal(html.match(/Print test #\d+/g)?.length, 31)
+    assert.match(html, /Print category/)
+    assert.match(html, /3 pieces lack cost data/)
+    assert.match(html, /Known stock buying value/)
+    assert.match(html, /Highest stock quantity/)
+    assert.match(html, /93/)
   })
 
   it('values remaining FIFO stock by category using default selling units and excluding VAT', async () => {
@@ -277,6 +396,12 @@ describe('retail stock and supplier purchases', () => {
     assert.equal((await postStockPurchase(purchaseInput)).id, purchase.id)
     assert.equal((await getStockProduct(product.id))?.stockOnHand, 3)
     assert.equal((await getStockPurchase(purchase.id))?.remaining, 10_500)
+    const db = await getPayload({ config })
+    const { docs: [linked] } = await db.find({ collection: 'money-accounts', depth: 0, where: { stockPurchase: { equals: purchase.id } } })
+    const renamed = await updateMoneyRecordDetails(linked.id, { title: 'First delivery', reference: 'Delivery 1', note: '' })
+    assert.equal(renamed.title, 'First delivery')
+    assert.equal(renamed.stockPurchase, purchase.id)
+    assert.equal((await getStockPurchase(purchase.id))?.remaining, 10_500)
 
     const invoiceInput = { idempotencyKey: randomUUID(), invoiceType: 'simplified' as const, items }
     assert.equal(await findByIdempotencyKey(invoiceInput.idempotencyKey), null)
@@ -412,9 +537,11 @@ describe('retail stock and supplier purchases', () => {
     const first = (await getStockPurchase(draft.id))!.account!
     const second = (await getStockPurchase(deferred.id))!.account!
     const date = todayDateInput(market)
-    await assert.rejects(addMoneyAmount({
+    const addition = await addMoneyAmount({
       accountId: second.id, description: 'Extra items', entryDate: date, amountMinor: 500, idempotencyKey: randomUUID(),
-    }), /new record/)
+    })
+    assert.equal(moneyRelationId(addition.account), second.id)
+    assert.equal((await getStockPurchase(deferred.id))?.remaining, 10_004)
     const splitInput = {
       direction: 'weOwe' as const, personId: supplier.id, paymentDate: date, paymentMethod: 'cash' as const,
       amountMinor: 6_000, idempotencyKey: randomUUID(),
@@ -431,6 +558,16 @@ describe('retail stock and supplier purchases', () => {
     assert.equal((await getStockPurchase(deferred.id))?.remaining, 10_004)
     assert.deepEqual((await getCashReport({ period: 'today' }, market, 1)).activity.breakdown.stockPurchasesPaid,
       afterDeferred.activity.breakdown.stockPurchasesPaid)
+    const payment = await createMoneyPayment({
+      accountId: second.id, paymentDate: date, amountMinor: 10_504, paymentMethod: 'cash', idempotencyKey: randomUUID(),
+    })
+    const purchase = (await getStockPurchase(deferred.id))!
+    assert.deepEqual([purchase.paid, purchase.remaining], [10_004, 0])
+    const daily = (await getDailyStockPayments(market, date)).find(({ id }) => id === 'payment:' + payment.id)
+    assert.equal(daily?.amountMinor, 10_004)
+    const cash = (await getCashReport({ period: 'today' }, market, 1)).activity.breakdown
+    assert.equal(cash.stockPurchasesPaid.cashMinor - afterDeferred.activity.breakdown.stockPurchasesPaid.cashMinor, -10_004)
+    assert.equal(cash.moneyPaidToPeople.cashMinor - afterDeferred.activity.breakdown.moneyPaidToPeople.cashMinor, -500)
   })
 
   it('shares fixed packs across products with separate prices and barcodes and keeps archived units usable', async () => {

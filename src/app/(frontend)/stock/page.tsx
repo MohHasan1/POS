@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/layout/PageHeader'
 import { StockCountDialog } from '@/components/stock/StockCountDialog'
 import { StockFilter } from '@/components/stock/StockFilter'
 import { StockNavigation, StockPagination } from '@/components/stock/StockNavigation'
+import { StockThresholdDialog } from '@/components/stock/StockThresholdDialog'
 import { StockUnitEquivalents } from '@/components/stock/StockUnitEquivalents'
 import { Badge } from '@/components/ui/badge'
 import { NavigationButtonLink, buttonVariants } from '@/components/ui/button'
@@ -66,6 +67,7 @@ export default async function StockPage({ searchParams }: {
             <TableHead>{dictionary.products}</TableHead><TableHead>SKU</TableHead>
             <TableHead>{dictionary.productCategories.category}</TableHead>
             <TableHead className="text-right">{copy.onHand} ({copy.pieces})</TableHead>
+            <TableHead className="text-right">{copy.minimumStock} ({copy.pieces})</TableHead>
             <TableHead>{dictionary.status}</TableHead><TableHead className="text-right">{dictionary.actions}</TableHead>
           </TableRow></TableHeader>
           <TableBody>{rows.map((product, index) => {
@@ -83,12 +85,22 @@ export default async function StockPage({ searchParams }: {
                   <span className="font-semibold tabular-nums">{pieces.format(product.stockOnHand ?? 0)}</span>
                   <StockUnitEquivalents product={product} dictionary={dictionary} locale={numberLocale} />
                 </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {product.lowStockThreshold == null ? '—' : pieces.format(product.lowStockThreshold)}
+                </TableCell>
                 <TableCell>
                   <Badge variant={level === 'inStock' ? 'success' : level === 'low' ? 'warning' : 'destructive'}>
                     {copy[level]}
                   </Badge>
                 </TableCell>
-                <TableCell className="text-right">{product.active && <StockCountDialog dictionary={dictionary} market={profile} product={product} estimates={estimates[product.id] ?? {}} />}</TableCell>
+                <TableCell>
+                  {product.active && <div className="flex flex-wrap justify-end gap-2">
+                    <StockThresholdDialog dictionary={dictionary} productId={product.id}
+                      productName={product.nameEnglish} minimum={product.lowStockThreshold} />
+                    <StockCountDialog dictionary={dictionary} market={profile} numberLocale={numberLocale}
+                      product={product} estimates={estimates[product.id] ?? {}} />
+                  </div>}
+                </TableCell>
               </TableRow>
             )
           })}</TableBody>

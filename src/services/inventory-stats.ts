@@ -1,7 +1,8 @@
 import type { MarketProfile } from '@/lib/market'
-import { type InventoryLot, type InventoryRow, valueInventoryProduct } from '@/lib/inventory-stats'
+import { filterInventory, type InventoryFilter, type InventoryLot, type InventoryRow, valueInventoryProduct } from '@/lib/inventory-stats'
 
 import { getProductCategories } from './product-categories'
+import { getShopSettings, marketContextFromSettings } from './settings'
 import { withStockTransaction } from './stock-ledger'
 
 export async function getInventorySnapshot(market: MarketProfile, productId?: string) {
@@ -37,4 +38,17 @@ export async function getInventorySnapshot(market: MarketProfile, productId?: st
     }
     return { rows, categories }
   })
+}
+
+export async function getInventoryReport(filter: InventoryFilter) {
+  const settings = await getShopSettings()
+  const { profile: market } = marketContextFromSettings(settings)
+  const { rows, categories } = await getInventorySnapshot(market)
+  return {
+    businessName: settings.sellerNameEnglish || 'QuickPOS',
+    generatedAt: new Date().toISOString(),
+    market, categories, filter,
+    totalProducts: rows.length,
+    rows: filterInventory(rows, filter),
+  }
 }

@@ -3,12 +3,13 @@ import type { Payload, PayloadRequest } from 'payload'
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { getDocumentMarket } from '@/lib/market'
 import { isLoan, moneyRelationId } from '@/lib/money-accounts'
-import { addedAmount, maxMoneyMinor, validateMoneyTimeline } from '@/lib/money-ledger'
+import { addedAmount, documentPaymentLimit, maxMoneyMinor, validateMoneyTimeline } from '@/lib/money-ledger'
 import type { MoneyAdditionInput } from '@/lib/money-types'
 import type { MoneyAccount, MoneyAddition } from '@/payload-types'
 
 import { postMoneyAdvance, type CashRequest } from './cash-postings'
 import { cashTransaction } from './cash-report'
+import { creditBalances, findCreditsForInvoices, invoiceCreditBalance } from './invoice-credit-balances'
 
 export async function loadMoneyAdditions(payload: Payload, ids: string[], req?: Partial<PayloadRequest>) {
   const result: MoneyAddition[] = []
@@ -23,13 +24,12 @@ export async function loadMoneyAdditions(payload: Payload, ids: string[], req?: 
 }
 
 export async function getRecordAdditions(payload: Payload, account: MoneyAccount, req?: Partial<PayloadRequest>) {
-  return account.invoice || account.stockPurchase ? [] : loadMoneyAdditions(payload, [account.id], req)
+  return loadMoneyAdditions(payload, [account.id], req)
 }
 
-async function manualAccount(req: CashRequest, id: string) {
+async function confirmedAccount(req: CashRequest, id: string) {
   const account = await req.payload.findByID({ collection: 'money-accounts', id, req, depth: 0 })
   if (account.status !== 'confirmed') throw new Error('This record is voided.')
-  if (account.invoice || account.stockPurchase) throw new Error('Create a new record for this charge.')
   return account
 }
 
@@ -44,7 +44,7 @@ export async function addMoneyAmount(input: MoneyAdditionInput) {
       if (moneyRelationId(previous.account) !== input.accountId) throw new Error('This entry was already saved on another record.')
       return previous
     }
-    const account = await manualAccount(req, input.accountId)
+    const account = await confirmedAccount(req, input.accountId)
     const market = getDocumentMarket(account)
     const entryDate = dateInputToISOString(input.entryDate, market)
     if (entryDate < account.recordDate || input.entryDate > todayDateInput(market)) {
@@ -77,13 +77,16 @@ export async function voidMoneyAddition(id: string, reason: string) {
     const entry = await payload.findByID({ collection: 'money-additions', id, req, depth: 0 })
     if (entry.status === 'voided') return entry
     if (!reason.trim()) throw new Error('Enter a reason for voiding this amount.')
-    const account = await manualAccount(req, moneyRelationId(entry.account)!)
+    const account = await confirmedAccount(req, moneyRelationId(entry.account)!)
     const { docs: payments } = await payload.find({
       collection: 'money-payments', req, depth: 0, pagination: false,
       where: { account: { equals: account.id }, status: { equals: 'confirmed' } },
     })
     const remaining = (await getRecordAdditions(payload, account, req)).filter((item) => item.id !== id)
-    validateMoneyTimeline(account, remaining, payments)
+    const invoiceId = moneyRelationId(account.invoice)
+    const notes = invoiceId ? await findCreditsForInvoices(payload, [invoiceId], req) : []
+    const credit = invoiceCreditBalance(invoiceId, creditBalances(notes))
+    validateMoneyTimeline({ ...account, originalAmountMinor: documentPaymentLimit(account.originalAmountMinor, credit) }, remaining, payments)
     const result = await payload.update({
       collection: 'money-additions', req, depth: 0, id,
       data: { status: 'voided', voidReason: reason.trim(), voidedAt: new Date().toISOString() },

@@ -3,8 +3,9 @@ import type { CashLedger, MoneyAccount } from '@/payload-types'
 
 import type { CashRequest } from './cash-postings'
 import type { PaymentSource } from './cash-report-ledger'
+import { getExtraPaymentAmounts } from './money-document-payments'
 
-export function invoicePaymentSource(account: Pick<MoneyAccount, 'invoice' | 'originalAmountMinor'> | string | null | undefined): PaymentSource | undefined {
+function invoicePaymentSource(account: Pick<MoneyAccount, 'invoice' | 'originalAmountMinor'> | string | null | undefined): PaymentSource | undefined {
   if (!account || typeof account === 'string') return
   const invoiceId = moneyRelationId(account.invoice)
   if (invoiceId) return { kind: 'salesReceived', invoiceId, collectionAmountMinor: account.originalAmountMinor }
@@ -18,7 +19,7 @@ export async function getPaymentSources(payload: CashRequest['payload'], rows: C
     const ids = keys.slice(i, i + 200)
     const [{ docs: payments }, { docs: expenses }] = await Promise.all([
       payload.find({
-        collection: 'money-payments', req, depth: 1, pagination: false, select: { account: true, direction: true },
+        collection: 'money-payments', req, depth: 1, pagination: false, select: { account: true, direction: true, amountMinor: true },
         populate: { 'money-accounts': { invoice: true, originalAmountMinor: true, stockPurchase: true } },
         where: { id: { in: ids } },
       }),
@@ -27,14 +28,18 @@ export async function getPaymentSources(payload: CashRequest['payload'], rows: C
         where: { cashPayment: { in: ids }, status: { equals: 'confirmed' } },
       }),
     ])
+    const extra = await getExtraPaymentAmounts(payload, payments.flatMap(({ account }) => typeof account === 'string' ? [] : [account]), req)
     for (const payment of payments) {
+      const extraMinor = extra.get(payment.id)
+      const fullyExtra = extraMinor === payment.amountMinor
       if (payment.direction === 'weOwe') {
         const isStockPurchase = typeof payment.account !== 'string' && payment.account?.stockPurchase
-        sources.set(`payment:${payment.id}`, { kind: isStockPurchase ? 'stockPurchasesPaid' : 'moneyPaidToPeople' })
+        sources.set(`payment:${payment.id}`, isStockPurchase && !fullyExtra
+          ? { kind: 'stockPurchasesPaid', extraMinor } : { kind: 'moneyPaidToPeople' })
         continue
       }
       const source = invoicePaymentSource(payment.account)
-      if (source) sources.set(`payment:${payment.id}`, source)
+      if (source && !fullyExtra) sources.set(`payment:${payment.id}`, { ...source, extraMinor })
     }
     for (const expense of expenses) {
       if (typeof expense.cashPayment === 'string') sources.set(`payment:${expense.cashPayment}`, { kind: 'expensesPaid' })

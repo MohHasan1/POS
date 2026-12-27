@@ -93,6 +93,15 @@ export type MoneyPaymentAmountInput = {
   amountMinor: number
 }
 
+export type MoneyEntryEdit = {
+  kind: EditableMoneyRow['kind']
+  accountId: string
+  id: string
+  expectedUpdatedAt: string
+  amountMinor: number
+  description: string
+}
+
 export type MoneyAdditionInput = {
   accountId: string
   amountMinor: number
@@ -130,17 +139,18 @@ export type MoneyLedgerRow = {
   balanceMinor: number
   voidReason?: string | null
 } & (
-  | { kind: 'opening'; amountMinor: number }
+  | { kind: 'opening'; amountMinor: number; amountLock?: 'document' | 'products' }
   | { kind: 'addition'; addition: MoneyAddition }
-  | { kind: 'payment'; payment: MoneyPayment }
+  | { kind: 'payment'; payment: MoneyPayment; amountLock?: 'credit' | 'expense' }
   | { kind: 'credit'; number: string; adjustmentMinor: number }
 )
 
-export type MoneyPersonPreview = {
+export type EditableMoneyRow = Exclude<MoneyLedgerRow, { kind: 'credit' }>
+
+export type MoneyPersonBalance = {
   openRecords: number
   person: MoneyPerson
   remainingMinor: number
-  records: MoneyRecordSummary[]
 }
 
 export type MoneySummary = {

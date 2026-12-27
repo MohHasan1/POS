@@ -6,15 +6,15 @@ import { InventoryCategoryBreakdown } from '@/components/products/InventoryCateg
 import { InventoryProductTable } from '@/components/products/InventoryProductTable'
 import { InventoryStatsFilters } from '@/components/products/InventoryStatsFilters'
 import { InventoryValueCards } from '@/components/products/InventoryValueCards'
+import { ReportPrintLink } from '@/components/reports/ReportPrintPreview'
 import { StockPagination } from '@/components/stock/StockNavigation'
 import { Badge } from '@/components/ui/badge'
 import { buttonVariants } from '@/components/ui/button'
-import { filterInventory, inventoryHref, inventoryQuery, summarizeInventory } from '@/lib/inventory-stats'
+import { inventoryHref, inventoryQuery, summarizeInventory } from '@/lib/inventory-stats'
 import { getDictionary } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
 import { requirePosAccess } from '@/lib/require-pos-access'
-import { getInventorySnapshot } from '@/services/inventory-stats'
-import { getMarketContext } from '@/services/settings'
+import { getInventoryReport } from '@/services/inventory-stats'
 
 export const metadata: Metadata = { title: 'Inventory Stats' }
 
@@ -24,9 +24,8 @@ export default async function InventoryStatsPage({ searchParams }: {
   const params = await searchParams
   await requirePosAccess('/products/stats', params)
   const filter = inventoryQuery(params)
-  const [{ dictionary, locale }, { profile }] = await Promise.all([getDictionary(), getMarketContext()])
-  const { rows, categories } = await getInventorySnapshot(profile)
-  const matching = filterInventory(rows, filter)
+  const [{ dictionary, locale }, report] = await Promise.all([getDictionary(), getInventoryReport(filter)])
+  const { rows: matching, categories, market: profile, totalProducts } = report
   const totals = summarizeInventory(matching)
   const pageSize = 25
   const totalPages = Math.max(1, Math.ceil(matching.length / pageSize))
@@ -40,6 +39,7 @@ export default async function InventoryStatsPage({ searchParams }: {
         <Link href="/products" className={buttonVariants({ variant: 'outline' })}>{dictionary.products}</Link>
         <Link href="/products/stats/missing-costs" className={buttonVariants({ variant: 'outline' })}>{dictionary.stock.fixMissingCosts}</Link>
         <Link href="/products/categories" className={buttonVariants({ variant: 'outline' })}>{dictionary.productCategories.title}</Link>
+        <ReportPrintLink href={inventoryHref(filter, true)} dictionary={dictionary} />
       </>} />
       <InventoryStatsFilters key={JSON.stringify(filter)} dictionary={dictionary} categories={categories} filter={filter} />
       <InventoryValueCards rows={matching} dictionary={dictionary} market={profile} numberLocale={numberLocale} />
@@ -54,7 +54,7 @@ export default async function InventoryStatsPage({ searchParams }: {
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold">{copy.productBreakdown}</h2>
-          <p className="text-sm text-muted-foreground">{dictionary.productOverview.matching.replace('{count}', number(matching.length)).replace('{total}', number(rows.length))}</p>
+          <p className="text-sm text-muted-foreground">{dictionary.productOverview.matching.replace('{count}', number(matching.length)).replace('{total}', number(totalProducts))}</p>
         </div>
         <InventoryProductTable rows={matching.slice((page - 1) * pageSize, page * pageSize)} offset={(page - 1) * pageSize}
           categories={categories} dictionary={dictionary} market={profile} numberLocale={numberLocale} />

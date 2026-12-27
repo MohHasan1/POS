@@ -85,7 +85,8 @@ export default async function StockProductPage({ params, searchParams }: {
             categories={categories}
           />
           {product.trackStock && product.active && (
-            <StockCountDialog dictionary={dictionary} market={profile} product={product} estimates={preferred} />
+            <StockCountDialog dictionary={dictionary} market={profile} numberLocale={numberLocale}
+              product={product} estimates={preferred} />
           )}
         </>} />
       </header>

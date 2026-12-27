@@ -210,12 +210,13 @@ export const syncCashInvoiceTracking: CollectionAfterChangeHook<MoneyAccount> = 
   return doc
 }
 
-export const postCashPayment: CollectionAfterChangeHook<MoneyPayment> = async ({ doc, req, context }) => {
-  if (doc.status === 'voided') {
+export const postCashPayment: CollectionAfterChangeHook<MoneyPayment> = async ({ doc, previousDoc, operation, req, context }) => {
+  const amountChanged = operation === 'update' && previousDoc.amountMinor !== doc.amountMinor
+  if (doc.status === 'voided' || amountChanged) {
     const expense = await req.payload.count({
       collection: 'expenses', req, where: { cashPayment: { equals: doc.id } },
     })
-    if (expense.totalDocs) throw new Error('Unlink this payment from its expense before voiding it.')
+    if (expense.totalDocs) throw new Error('Unlink this payment from its expense before changing the amount or voiding it.')
   }
 
   let vatMinor = typeof context.invoiceReceiptVatMinor === 'number' ? context.invoiceReceiptVatMinor : undefined
@@ -228,8 +229,9 @@ export const postCashPayment: CollectionAfterChangeHook<MoneyPayment> = async ({
       if (notes.length) {
         const invoice = await req.payload.findByID({ collection: 'invoices', id: invoiceId, depth: 0, req })
         const tender = await getCreditTender(invoice, notes, req)
+        const applied = tender.payments.find(({ id }) => id === doc.id)?.amountMinor ?? 0
         vatMinor = proratedMinor(tender.vat, tender.paidAvailable, tender.collectible) -
-          proratedMinor(tender.vat, tender.paidAvailable - doc.amountMinor, tender.collectible)
+          proratedMinor(tender.vat, tender.paidAvailable - applied, tender.collectible)
       }
     }
   }

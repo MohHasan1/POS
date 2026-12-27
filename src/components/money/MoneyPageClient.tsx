@@ -12,7 +12,7 @@ import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import {
-  filterMoneyRecords, getMoneyPersonPreviews, moneyKinds, moneyPersonHref,
+  filterMoneyRecords, getMoneyPersonBalances, moneyKinds, moneyPersonHref,
   summarizeMoneyAccounts, type MoneyRecordFilters,
 } from '@/lib/money-accounts'
 import type { MoneyDashboard, MoneyDirection, MoneyInvoiceOption, MoneyRecordSummary } from '@/lib/money-types'
@@ -43,12 +43,13 @@ function readFilters(params: URLSearchParams, direction: MoneyDirection, profile
 function useMoneyList(direction: MoneyDirection, profile?: MoneyPerson) {
   const searchParams = useSearchParams()
   const params = new URLSearchParams(searchParams)
+  params.delete('expanded')
   const overview = params.get('overview') ?? ''
   const page = Number(params.get('page'))
   function update(key: string, value: string) {
     const next = new URLSearchParams(window.location.search)
-    if (key !== 'expanded') next.delete('expanded')
-    if (key !== 'expanded' && key !== 'page') next.delete('page')
+    next.delete('expanded')
+    if (key !== 'page') next.delete('page')
     if (value) next.set(key, value)
     else next.delete(key)
     replace(next)
@@ -92,7 +93,7 @@ export function MoneyPageClient({
   const query = params.toString()
   const { records, people, summary } = useMemo(() => {
     const records = filterMoneyRecords(dashboard.accounts, dashboard.market, readFilters(new URLSearchParams(query), direction, profile))
-    const people = profile ? [] : getMoneyPersonPreviews(records, dashboard.people, displayLocale)
+    const people = profile ? [] : getMoneyPersonBalances(records, dashboard.people, displayLocale)
     return { records, people, summary: summarizeMoneyAccounts(records) }
   }, [dashboard, query, direction, profile, displayLocale])
   const totalPages = Math.max(1, Math.ceil((profile ? records.length : people.length) / pageSize))
@@ -150,12 +151,11 @@ export function MoneyPageClient({
             params={params} onChange={update} onReset={reset} />
         </CardHeader>
         {profile ? (
-          <MoneyRecordsTable records={records.slice(offset, offset + pageSize)} dictionary={dictionary}
+          <MoneyRecordsTable records={records.slice(offset, offset + pageSize)} offset={offset} dictionary={dictionary}
             direction={direction} market={dashboard.market} locale={displayLocale} money={money} list={query} />
         ) : (
-          <MoneyPersonBalances balances={people.slice(offset, offset + pageSize)} dictionary={dictionary}
-            direction={direction} market={dashboard.market} locale={displayLocale} money={money}
-            expanded={params.get('expanded') ?? ''} onExpand={(id) => update('expanded', id)} overview={query} />
+          <MoneyPersonBalances balances={people.slice(offset, offset + pageSize)} offset={offset} dictionary={dictionary}
+            direction={direction} locale={displayLocale} money={money} overview={query} />
         )}
         {totalPages > 1 && <div className="border-t p-4 sm:px-5">
           <MoneyPagination dictionary={dictionary} page={currentPage} totalPages={totalPages}

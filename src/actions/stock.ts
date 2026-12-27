@@ -4,8 +4,11 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import { requirePosAccess } from '@/lib/require-pos-access'
-import { stockUnits, type CountHistoryChangeInput, type ExistingStockInput, type StockCountInput, type StockPurchaseInput, type StockSettingsInput } from '@/lib/stock'
-import { addExistingStock, adjustStockCount, changeCountHistory, getStockProduct, saveStockSettings } from '@/services/stock'
+import {
+  stockUnits, type CountHistoryChangeInput, type ExistingStockInput, type StockCountInput,
+  type StockPurchaseInput, type StockSettingsInput, type StockThresholdInput,
+} from '@/lib/stock'
+import { addExistingStock, adjustStockCount, changeCountHistory, getStockProduct, saveStockSettings, updateStockThreshold } from '@/services/stock'
 import { correctCountCosts } from '@/services/stock-count-cost'
 import { purgeCountHistory, type CountPurgeInput } from '@/services/stock-count-purge'
 import type { CountCostCorrectionInput } from '@/lib/stock-count-cost'
@@ -55,6 +58,10 @@ export async function getQuickRestockDetailsAction(productId: string, returnPath
 
 export async function saveStockSettingsAction(input: StockSettingsInput) {
   return saveStock(() => saveStockSettings(input))
+}
+
+export async function updateStockThresholdAction(input: StockThresholdInput) {
+  return saveStock(() => updateStockThreshold(input))
 }
 
 export async function adjustStockCountAction(input: StockCountInput) {

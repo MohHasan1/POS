@@ -2,15 +2,17 @@ import { ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 
+import { ReportPrintLink } from '@/components/reports/ReportPrintPreview'
 import { Button, NavigationButtonLink } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { formatMarketDate } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatQuantity } from '@/lib/money'
-import { moneyKindLabel, moneyPersonHref, moneyRecordName, moneyRelationId } from '@/lib/money-accounts'
+import { moneyKindLabel, moneyPersonHref, moneyRecordHref, moneyRecordName, moneyRelationId } from '@/lib/money-accounts'
 import type { MoneyRecordSummary } from '@/lib/money-types'
 import { MoneyEntryActions } from './MoneyEntryActions'
+import { MoneyRecordDetailsDialog } from './MoneyRecordDetailsDialog'
 import { MoneyRecordStatus } from './MoneyRecordStatus'
 
 export function MoneyRecordHeader({ view, dictionary, market, locale, money, onAdd, onPayment, onEdit, onVoid }: {
@@ -53,6 +55,7 @@ export function MoneyRecordHeader({ view, dictionary, market, locale, money, onA
             {purchaseId && <NavigationButtonLink href={`/stock/purchases/${purchaseId}`}>
               {typeof stockPurchase === 'object' ? stockPurchase?.number : dictionary.stock.purchase}
             </NavigationButtonLink>}
+            <ReportPrintLink href={moneyRecordHref(account.id) + '/print'} dictionary={dictionary} />
             <MoneyEntryActions dictionary={dictionary} label={recordNumber} onEdit={onEdit} onVoid={onVoid} />
           </div>
         </div>
@@ -62,6 +65,7 @@ export function MoneyRecordHeader({ view, dictionary, market, locale, money, onA
               {personSnapshot.name} · <span className="whitespace-pre-line">{name}</span>
             </h1>
             <MoneyRecordStatus status={derivedStatus} dictionary={dictionary} />
+            {account.status === 'confirmed' && <MoneyRecordDetailsDialog account={account} dictionary={dictionary} />}
           </div>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
             <span className="font-medium tabular-nums">{recordNumber}</span>
@@ -70,7 +74,7 @@ export function MoneyRecordHeader({ view, dictionary, market, locale, money, onA
             {personSnapshot.phone && <span>{personSnapshot.phone}</span>}
             {account.dueDate && <span>{copy.dueDate} {formatMarketDate(account.dueDate, market, locale)}</span>}
           </div>
-          {account.reference && account.reference !== name && <p className="text-sm wrap-anywhere">{dictionary.reference} {account.reference}</p>}
+          {account.reference && account.reference !== name && <p className="text-sm wrap-anywhere">{copy.reference} · {account.reference}</p>}
           {account.note && <p className="text-sm whitespace-pre-wrap wrap-anywhere">{account.note}</p>}
           {account.products?.map(({ id, productSnapshot, quantityMilliunits }) =>
             <p key={id} className="text-sm wrap-anywhere">{productSnapshot.name} × {formatQuantity(quantityMilliunits, locale)}</p>)}
