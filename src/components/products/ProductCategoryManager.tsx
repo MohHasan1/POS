@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { Pencil, Search } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
@@ -51,7 +51,7 @@ export function ProductCategoryManager({ dictionary, categories, counts, numberL
         description: String(fields.get('description') ?? ''),
       })
       if (!result.ok) { setError(result.error); return }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, 'productCategorySaved')
       setEditor(null)
       router.refresh()
     })
@@ -63,7 +63,7 @@ export function ProductCategoryManager({ dictionary, categories, counts, numberL
     startTransition(async () => {
       const result = await setProductCategoryArchivedAction(archive.id, !archive.archived)
       if (!result.ok) { setError(result.error); return }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, archive.archived ? 'productCategoryRestored' : 'productCategoryArchived')
       setArchive(null)
       router.refresh()
     })

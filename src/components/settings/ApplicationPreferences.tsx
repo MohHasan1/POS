@@ -6,6 +6,7 @@ import { useSyncExternalStore, useTransition } from 'react'
 import { setLocaleAction } from '@/actions/locale'
 import { useTheme } from '@/components/layout/ThemeProvider'
 import { Label } from '@/components/ui/label'
+import { dismissNotifications } from '@/components/ui/sonner'
 import {
   Select,
   SelectContent,
@@ -36,6 +37,7 @@ export function ApplicationPreferences({
   function changeLanguage(value: string | null) {
     if ((value !== 'en' && value !== 'bn') || value === locale) return
 
+    dismissNotifications()
     startLanguageTransition(async () => {
       await setLocaleAction(value)
       router.refresh()

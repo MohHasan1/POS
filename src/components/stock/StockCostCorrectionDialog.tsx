@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition, type SubmitEvent } from 'react'
 
@@ -53,7 +53,7 @@ export function StockCostCorrectionDialog({ dictionary, market, product, lot, es
     startTransition(async () => {
       const result = await correctCountCostsAction([input])
       if (!result.ok) { setError(result.error); return }
-      toast.success(dictionary.notifications.costCorrected)
+      notifySuccess(dictionary, 'costCorrected')
       setOpen(false)
       router.refresh()
     })

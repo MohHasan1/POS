@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
 
@@ -90,7 +90,7 @@ export function MoneyPaymentDialog({
           })
         : await createMoneyPaymentAction({ ...details, accountId: view.account.id })
       if (!result.ok) return setError(result.error)
-      toast.success(dictionary.notifications.paymentRecorded)
+      notifySuccess(dictionary, 'paymentRecorded')
       onClose()
       router.refresh()
     })

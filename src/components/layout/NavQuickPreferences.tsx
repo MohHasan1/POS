@@ -7,6 +7,7 @@ import { useSyncExternalStore, useTransition } from 'react'
 import { setLocaleAction } from '@/actions/locale'
 import { useTheme } from '@/components/layout/ThemeProvider'
 import { Button } from '@/components/ui/button'
+import { dismissNotifications } from '@/components/ui/sonner'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { cn } from '@/lib/utils'
 
@@ -37,6 +38,7 @@ export function NavQuickPreferences({
   const nextLocaleLabel = nextLocale === 'bn' ? dictionary.bangla : dictionary.english
 
   function toggleLanguage() {
+    dismissNotifications()
     startLanguageTransition(async () => {
       if (onLocaleChange) {
         await onLocaleChange(nextLocale)

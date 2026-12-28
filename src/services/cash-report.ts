@@ -4,7 +4,7 @@ import { getPayload } from 'payload'
 import { resolveBusinessReportPeriod } from '@/lib/business-report-periods'
 import { cashMovementCanChangeShift, cashMovementShift, cashShiftRange, cashShiftView, type CashShift, type CashShiftSummary, type CashWorkShift } from '@/lib/cash-shifts'
 import type { BusinessReportFilter, BusinessReportRange } from '@/lib/business-report-types'
-import { dateInputToISOString, todayDateInput, toMarketDateInput } from '@/lib/calendar'
+import { dateInputToISOString, shiftCalendarDate, todayDateInput, toMarketDateInput } from '@/lib/calendar'
 import { cashMovementDeltas, cashMovementExceedsBalance, type CashBalances, type CashMovementInput, type CashMovementShiftInput, type CashOpeningInput, type DailyCashOpeningInput } from '@/lib/cash'
 import { moneyRelationId } from '@/lib/money-accounts'
 import { getMarketProfile, type MarketProfile } from '@/lib/market'
@@ -428,22 +428,37 @@ export async function getCashReport(
 
 export type CashReport = Awaited<ReturnType<typeof getCashReport>>
 
-export async function getExpenseCashLinks(market: MarketProfile) {
+export async function getExpenseCashLinks(market: MarketProfile, match?: {
+  date: string
+  method: 'cash' | 'bank'
+  amountMinor: number
+}) {
   const payload = await getPayload({ config })
+  const matchingPayment = match && {
+    countryCode: { equals: market.countryCode },
+    effectiveAt: {
+      greater_than_equal: dateInputToISOString(match.date, market),
+      less_than: dateInputToISOString(shiftCalendarDate(match.date, 1), market),
+    },
+    cashMinor: { equals: match.method === 'cash' ? -match.amountMinor : 0 },
+    bankMinor: { equals: match.method === 'bank' ? -match.amountMinor : 0 },
+  }
   const [{ docs }, { docs: linkedExpenses }] = await Promise.all([
     payload.find({
       collection: 'cash-ledger', depth: 0, pagination: false, sort: '-effectiveAt',
-      where: { kind: { equals: 'payment' }, activeSource: { exists: true } },
+      where: { kind: { equals: 'payment' }, activeSource: { exists: true }, ...matchingPayment },
     }),
-    payload.find({
+    match ? { docs: [] } : payload.find({
       collection: 'expenses', depth: 0, pagination: false, select: { cashPayment: true },
       where: { cashPayment: { exists: true } },
     }),
   ])
   const claims = new Map(linkedExpenses.map(({ id, cashPayment }) => [cashPayment, id]))
   const sources = await getPaymentSources(payload, docs)
-  return docs.filter(({ cashMinor, bankMinor, activeSource }) =>
-    (cashMinor < 0 || bankMinor < 0) && sources.get(activeSource ?? '')?.kind !== 'stockPurchasesPaid')
+  return docs.filter(({ cashMinor, bankMinor, activeSource }) => {
+    const kind = sources.get(activeSource ?? '')?.kind
+    return (cashMinor < 0 || bankMinor < 0) && kind !== 'stockPurchasesPaid' && (!match || kind === 'moneyPaidToPeople')
+  })
     .map(({ activeSource, cashMinor, bankMinor, note, effectiveAt }) => {
       const id = activeSource!.slice('payment:'.length)
       return {

@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -94,7 +94,7 @@ export function MissingCostsClient({
       })
       if (!result.ok) setError(result.error)
       else {
-        toast.success(dictionary.saved)
+        notifySuccess(dictionary, 'invoiceCostUpdated')
         setSelected(null)
         router.refresh()
       }

@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { Download, Upload } from 'lucide-react'
 import { type SubmitEvent, useRef, useState, useTransition } from 'react'
 
@@ -38,9 +38,8 @@ export function ProductImportExport({ dictionary }: { dictionary: Dictionary }) 
           return
         }
 
-        toast.success(dictionary.productImportComplete, {
-          description: `${response.data.created} ${dictionary.productsCreated}, ${response.data.updated} ${dictionary.productsUpdated}.`,
-        })
+        if (response.data.created || response.data.updated) notifySuccess(dictionary, 'productsImported',
+          `${response.data.created} ${dictionary.productsCreated}, ${response.data.updated} ${dictionary.productsUpdated}.`)
         setResult(response.data)
         formRef.current?.reset()
       } catch {

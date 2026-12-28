@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
 
@@ -36,7 +36,7 @@ export function IssueReceiptVoucherButton({
         setError(result.error)
         return
       }
-      toast.success(dictionary.notifications.voucherIssued)
+      notifySuccess(dictionary, 'voucherIssued')
       setOpen(false)
       router.refresh()
     })

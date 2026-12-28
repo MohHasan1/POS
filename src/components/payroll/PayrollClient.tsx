@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { Pencil, Percent, WalletCards } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -561,6 +561,7 @@ export function PayrollDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (!kind) return
     const amountMinor = decimalToMinor(amount, dashboard.market)
     if (amountMinor === null || amountMinor < (kind === 'commission' ? 0 : 1) || !employeeId) {
       setError(dictionary.payrollAmountError)
@@ -626,7 +627,13 @@ export function PayrollDialog({
         setError(result.error)
         return
       }
-      toast.success(dictionary.saved)
+      const notice = {
+        commission: 'commissionCorrected',
+        edit: 'payrollUpdated',
+        monthly: 'salaryConfirmed',
+        payout: 'payoutRecorded',
+      } as const
+      notifySuccess(dictionary, notice[kind])
       router.refresh()
       onClose()
     })

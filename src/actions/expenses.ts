@@ -6,6 +6,9 @@ import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
 
 import type { ActionResult } from '@/actions/products'
+import { todayDateInput } from '@/lib/calendar'
+import { getExpenseCashLinks, type ExpenseCashLink } from '@/services/cash-report'
+import { getMarketContext } from '@/services/settings'
 import type {
   ExpenseRecordInput,
   ExpenseTemplateInput,
@@ -16,6 +19,7 @@ import {
   createExpenseCategory,
   createManualExpense,
   createExpenseTemplate,
+  getExpenseCategories,
   setExpenseCategoryActive,
   skipExpenseOccurrence,
   updateExpense,
@@ -70,7 +74,44 @@ function revalidateExpenses() {
   revalidatePath('/reports')
   revalidatePath('/reports/cash')
   revalidatePath('/reports/costs')
+  revalidatePath('/money/goals')
   revalidatePath('/')
+}
+
+export async function getQuickExpenseOptionsAction(): Promise<ActionResult<{
+  categories: { id: string; name: string; active: boolean }[]
+  today: string
+}>> {
+  await requirePosAccess()
+  try {
+    const { profile } = await getMarketContext()
+    const categories = await getExpenseCategories()
+    return { ok: true, data: {
+      categories: categories.map(({ id, name, active }) => ({ id, name, active })),
+      today: todayDateInput(profile),
+    } }
+  } catch (error) {
+    return errorResult(error)
+  }
+}
+
+export async function getQuickExpensePaymentsAction(input: {
+  date: string
+  method: 'cash' | 'bank'
+  amountMinor: number
+}): Promise<ActionResult<ExpenseCashLink[]>> {
+  await requirePosAccess()
+  const parsed = z.object({
+    date: z.iso.date(), method: z.enum(['cash', 'bank']), amountMinor: z.int().positive(),
+  }).safeParse(input)
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
+  try {
+    const { profile } = await getMarketContext()
+    const links = await getExpenseCashLinks(profile, parsed.data)
+    return { ok: true, data: links }
+  } catch (error) {
+    return errorResult(error)
+  }
 }
 
 export async function createExpenseCategoryAction(input: {

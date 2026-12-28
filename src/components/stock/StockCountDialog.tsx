@@ -7,7 +7,7 @@ import { adjustStockCountAction } from '@/actions/stock'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { Textarea } from '@/components/ui/textarea'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
@@ -100,7 +100,7 @@ export function StockCountDialog({ dictionary, market, numberLocale, product, es
         router.refresh()
         return
       }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, 'stockCountUpdated')
       setOpen(false)
       router.refresh()
     })

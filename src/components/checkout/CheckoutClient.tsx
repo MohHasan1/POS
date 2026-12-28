@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import {
   ChevronDown,
   ChevronUp,
@@ -64,8 +64,9 @@ import { CheckoutCatalog } from './CheckoutCatalog'
 import { CheckoutProductNames } from './CheckoutProductNames'
 import { HistoricalSaleHeader, HistoricalStockChoiceField, type HistoricalStockChoice } from './HistoricalSaleControls'
 import { SaleDialogSections, SaleTotal } from './SaleDialogSections'
-import { CheckoutPurchaseDialog, CheckoutPurchaseSummary } from './CheckoutPurchaseDialog'
+import { CartStockDialog, CheckoutPurchaseSummary } from './CartStockDialog'
 import { CheckoutQuickRestock } from './CheckoutQuickRestock'
+import { QuickExpenseButton } from './QuickExpenseButton'
 import { CheckoutTotalAdjustment } from './CheckoutTotalAdjustment'
 import { CheckoutBuyingPrice, CheckoutCostValue, sellingPriceLabel } from './CheckoutUnitPrices'
 
@@ -442,10 +443,10 @@ export function CheckoutClient({
         setIdempotencyKey(crypto.randomUUID())
         setSettlement(createSaleSettlementDraft(saleDate))
         closeSaleConfirmation()
-        toast.success(dictionary.historicalSaleRecorded)
+        notifySuccess(dictionary, 'pastSaleRecorded')
         return
       }
-      toast.success(dictionary.notifications.invoiceCreated)
+      notifySuccess(dictionary, replacement ? 'replacementIssued' : 'invoiceCreated')
       closeSaleConfirmation()
       router.push(`/invoices/${result.data.id}`)
     })
@@ -474,6 +475,7 @@ export function CheckoutClient({
           stockUnitDefinitions={stockUnitDefinitions}
           categories={categories}
         />
+        <QuickExpenseButton dictionary={dictionary} market={market} disabled={!settingsReady || pending} />
       </CheckoutCatalog>
 
       <aside className="flex min-h-0 flex-col overflow-clip rounded-lg border bg-card lg:sticky lg:top-20 lg:h-full lg:self-start">
@@ -503,26 +505,13 @@ export function CheckoutClient({
               { value: 'standard', label: dictionary.standardInvoice },
             ]} />
         </div> : <div className="border-b bg-card p-3 text-sm font-medium">{dictionary.salesInvoice}</div>}
-        {(cartPurchases.length > 0 || purchase) && (
-          <div className="space-y-2 border-b p-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {restockIds.length > 0 && (
-                <CheckoutQuickRestock dictionary={dictionary} market={market} people={people} today={saleToday}
-                  request={{ cart, productIds: restockIds }} onRestocked={onRestocked}
-                  returnPath={historical ? '/historical-sales' : '/checkout'} disabled={!settingsReady || pending} />
-              )}
-              {!historical && !replacement && (
-                <CheckoutPurchaseDialog suggestions={purchaseSuggestions} products={products} requestedPieces={requestedStock}
-                  dictionary={dictionary} market={market} locale={moneyLocale} people={people} today={saleToday}
-                  purchase={purchase} disabled={!settingsReady || pending} onChange={(draft) => { setPurchaseDraft(draft); setError('') }} />
-              )}
-            </div>
-            {purchase && <p className="text-xs text-muted-foreground">{dictionary.stock.restockConflict}</p>}
-            {!historical && purchaseSuggestions.length < cartPurchases.length && (
-              <p className="text-xs text-muted-foreground">{dictionary.stock.alreadyRestocked}</p>
-            )}
-            {invalidPurchase && <p role="alert" className="text-sm text-destructive">{dictionary.stock.purchaseNoLongerMatches}</p>}
-          </div>
+        {!replacement && (
+          <CartStockDialog cart={cart} restockIds={restockIds} suggestions={purchaseSuggestions}
+            products={products} requestedPieces={requestedStock} dictionary={dictionary}
+            market={market} locale={moneyLocale} people={people} today={saleToday}
+            purchase={purchase} historical={historical} invalidPurchase={Boolean(invalidPurchase)}
+            disabled={!settingsReady || pending} onRestocked={onRestocked}
+            onChange={(draft) => { setPurchaseDraft(draft); setError('') }} />
         )}
         {cartScrollState.hasOverflow && (
           <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">

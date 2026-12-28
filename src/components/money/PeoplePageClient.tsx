@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { ContactRound, Mail, MapPin, Pencil, Search } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -99,7 +99,7 @@ export function PeoplePageClient({
         setError(result.error)
         return
       }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, formPerson ? 'personUpdated' : 'personCreated')
       setFormPerson(undefined)
       router.refresh()
     })
@@ -120,7 +120,7 @@ export function PeoplePageClient({
         setError(result.error)
         return
       }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, 'personUpdated')
       router.refresh()
     })
   }

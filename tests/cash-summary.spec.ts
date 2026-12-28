@@ -542,12 +542,18 @@ describe('cash tracking with real source records', () => {
     assert.deepEqual((await reportPayments()).cash, {
       salesMinor: 21_739, expensesMinor: 0, peopleMinor: 1_000, paidMinor: 1_000, remainingMinor: 20_739,
     })
+    const match = { date: today, method: 'cash' as const, amountMinor: 1_000 }
+    const available = await getExpenseCashLinks(profile, match)
+    assert.ok(available.some(({ id }) => id === paidSupplier.id))
+    assert.deepEqual(await getExpenseCashLinks(profile, { ...match, method: 'bank' }), [])
+    assert.deepEqual(await getExpenseCashLinks(profile, { ...match, amountMinor: 999 }), [])
     const linked = keep('expenses', await createVariableExpense({
       ...bill, idempotencyKey: randomUUID(), totalMinor: 1_000, paymentMethod: 'cash',
       paymentStatus: 'paid', paidAt: today, cashPaymentId: paidSupplier.id,
     }))
     await balance(20_739, 28_261)
     assert.equal((await getExpenseCashLinks(profile)).find(({ id }) => id === paidSupplier.id)?.claimedBy, linked.id)
+    assert.deepEqual(await getExpenseCashLinks(profile, match), [])
     const expenseReport = await getCashReport({ period: 'today' }, profile, 1)
     assert.deepEqual(expenseReport.balances?.breakdown.expensesPaid, { cashMinor: -1_000, bankMinor: 0 })
     assert.deepEqual(expenseReport.activity.breakdown.expensesPaid, expenseReport.balances?.breakdown.expensesPaid)

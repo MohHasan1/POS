@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess, type SuccessNotice } from '@/components/ui/sonner'
 import { ArrowLeft, ArrowRight, Eye, EyeOff, FileText, RefreshCw, Settings2, Trash2 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -303,7 +303,7 @@ export function ServiceBoardClient({
     return () => window.clearInterval(interval)
   }, [anyDialogOpen, canRefreshPos, router])
 
-  function runColumnAction(action: () => Promise<{ ok: boolean; error?: string }>) {
+  function runColumnAction(notice: SuccessNotice, action: () => Promise<{ ok: boolean; error?: string }>) {
     setError('')
     startTransition(async () => {
       const result = await action()
@@ -311,7 +311,7 @@ export function ServiceBoardClient({
         setError(result.error || 'Unable to update Service Board.')
         return
       }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, notice)
       router.refresh()
     })
   }
@@ -417,7 +417,7 @@ export function ServiceBoardClient({
         return
       }
       setSaleOpen(false)
-      toast.success(dictionary.serviceBoardCreated)
+      notifySuccess(dictionary, 'saleRecorded')
       router.refresh()
     })
   }
@@ -664,7 +664,7 @@ export function ServiceBoardClient({
                             aria-label={dictionary.moveColumnLeft}
                             title={dictionary.moveColumnLeft}
                             onClick={() =>
-                              runColumnAction(() =>
+                              runColumnAction('columnMoved', () =>
                                 moveServiceBoardColumnAction(product.id, 'left'),
                               )
                             }
@@ -678,7 +678,7 @@ export function ServiceBoardClient({
                             aria-label={dictionary.moveColumnRight}
                             title={dictionary.moveColumnRight}
                             onClick={() =>
-                              runColumnAction(() =>
+                              runColumnAction('columnMoved', () =>
                                 moveServiceBoardColumnAction(product.id, 'right'),
                               )
                             }
@@ -692,7 +692,7 @@ export function ServiceBoardClient({
                             aria-label={dictionary.hideColumn}
                             title={dictionary.hideColumn}
                             onClick={() =>
-                              runColumnAction(() => removeServiceBoardColumnAction(product.id))
+                              runColumnAction('columnHidden', () => removeServiceBoardColumnAction(product.id))
                             }
                           >
                             <EyeOff />
@@ -756,7 +756,7 @@ export function ServiceBoardClient({
                   size="sm"
                   variant="add"
                   disabled={pending}
-                  onClick={() => runColumnAction(() => addServiceBoardColumnAction(product.id))}
+                  onClick={() => runColumnAction('columnAdded', () => addServiceBoardColumnAction(product.id))}
                 >
                   {dictionary.addService}
                 </Button>

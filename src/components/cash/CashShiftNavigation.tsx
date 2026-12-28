@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
@@ -42,7 +42,7 @@ export function CashShiftNavigation({ view, filter, dictionary, formatDate }: {
         setError(result.error)
         return
       }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, 'eveningStarted')
       setOpen(false)
       router.push(cashSummaryHref(filter, { shift: 'evening' }))
     })

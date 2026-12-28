@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition, type SubmitEvent } from 'react'
 
@@ -44,7 +44,7 @@ export function InvoicePaymentMethod({ invoiceId, receipt, dictionary, market, l
     startTransition(async () => {
       const result = await correctSalePaymentMethodAction({ invoiceId, receiptId: receipt.id, account })
       if (result.ok) {
-        toast.success(dictionary.saved)
+        notifySuccess(dictionary, 'paymentMethodUpdated')
         setOpen(false)
         router.refresh()
       } else {

@@ -6,7 +6,7 @@ import { useState, useTransition, type SubmitEvent } from 'react'
 import { updateStockThresholdAction } from '@/actions/stock'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import type { Dictionary } from '@/lib/localization'
 import { StockThresholdField } from './StockThresholdField'
 
@@ -43,7 +43,7 @@ export function StockThresholdDialog({ dictionary, productId, productName, minim
         setError(result.error)
         return
       }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, 'stockLimitUpdated')
       setOpen(false)
       router.refresh()
     })

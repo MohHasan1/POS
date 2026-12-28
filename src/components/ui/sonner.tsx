@@ -1,12 +1,29 @@
 'use client'
 
-import type { CSSProperties } from 'react'
+import { useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { Toaster as Sonner, toast } from 'sonner'
 
 import { useTheme } from '@/components/layout/ThemeProvider'
+import type { Dictionary, Locale } from '@/lib/localization'
 
-export function Toaster({ label }: { label: string }) {
-  const { resolvedTheme } = useTheme()
+export type SuccessNotice = Exclude<keyof Dictionary['notifications'], 'title'>
+
+export function notifySuccess(dictionary: Dictionary, notice: SuccessNotice, description?: string) {
+  toast.success(dictionary.notifications[notice], { description })
+}
+
+export function dismissNotifications() {
+  toast.dismiss()
+}
+
+export function Toaster({ label, locale }: { label: string; locale: Locale }) {
+  const { theme, resolvedTheme } = useTheme()
+  const preferences = `${locale}:${theme}:${resolvedTheme}`
+  const previous = useRef(preferences)
+  useLayoutEffect(() => {
+    if (previous.current !== preferences) dismissNotifications()
+    previous.current = preferences
+  }, [preferences])
 
   return (
     <Sonner
@@ -35,5 +52,3 @@ export function Toaster({ label }: { label: string }) {
     />
   )
 }
-
-export { toast }

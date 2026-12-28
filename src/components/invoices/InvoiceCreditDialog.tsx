@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
@@ -81,7 +81,7 @@ export function InvoiceCreditDialog({ invoice, credit, dictionary, locale, onClo
       })
       if (!result.ok) setError(result.error)
       else {
-        toast.success(dictionary.notifications.creditIssued)
+        notifySuccess(dictionary, 'creditIssued')
         router.push(`/credit-notes/${result.id}`)
       }
     })
@@ -153,7 +153,7 @@ export function InvoiceCreditDialog({ invoice, credit, dictionary, locale, onClo
               const result = await classifyCashSalesAction({ invoiceIds: [invoice.id], account })
               if (!result.ok) setError(result.error)
               else {
-                toast.success(dictionary.saved)
+                notifySuccess(dictionary, 'paymentMethodUpdated')
                 router.refresh()
               }
             })

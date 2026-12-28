@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { useCallback, useRef, useState, useTransition, type FormEvent } from 'react'
 
 import { createSavingsGoalAction, editSavingsGoalAction } from '@/actions/savings-goals'
@@ -64,7 +64,7 @@ export function SavingsGoalDialog({ goal, today, dictionary, market, locale, onC
         const result = goal ? await editSavingsGoalAction({ ...common, id: goal.goal.id, name, targetMinor })
           : await createSavingsGoalAction(newGoalInput(common, name, targetMinor, selection))
         if (result.ok) {
-          toast.success(dictionary.saved)
+          notifySuccess(dictionary, 'goalSaved')
           onClose()
         } else setError(copy.errors[result.error])
       } catch {

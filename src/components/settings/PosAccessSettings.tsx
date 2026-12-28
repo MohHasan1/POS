@@ -1,6 +1,5 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
 import { useState, useTransition, type SubmitEvent } from 'react'
 
 import { PasswordFields } from '@/components/access/PasswordFields'
@@ -47,7 +46,6 @@ export function PosAccessSettings({ dictionary, initialAccess }: {
       notifyPosAccessChanged(result.status)
       setChanging(false)
       setRecoveryCode(result.recoveryCode)
-      toast.success(dictionary.saved)
     })
   }
 
@@ -62,7 +60,6 @@ export function PosAccessSettings({ dictionary, initialAccess }: {
       }
       setAccess(result.status)
       notifyPosAccessChanged(result.status)
-      toast.success(dictionary.saved)
     })
   }
 

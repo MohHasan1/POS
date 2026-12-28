@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { type SubmitEvent, useMemo, useState, useTransition } from 'react'
 
 import { createMoneyPersonAction } from '@/actions/money'
@@ -56,7 +56,7 @@ export function MoneyPersonSelector({
         setError(result.ok ? dictionary.genericError : result.error)
         return
       }
-      toast.success(dictionary.notifications.created)
+      notifySuccess(dictionary, 'personCreated')
       const person: MoneyPerson = {
         active: true,
         createdAt: new Date().toISOString(),

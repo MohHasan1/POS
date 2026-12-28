@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { type ChangeEvent, type FormEvent, useEffect, useRef, useState, useTransition } from 'react'
 
 import { updateBusinessInformationAction } from '@/actions/business'
@@ -80,7 +80,7 @@ export function BusinessInformationForm({
       const result = await updateBusinessInformationAction(formData)
       if (result.ok) {
         setError('')
-        toast.success(dictionary.saved)
+        notifySuccess(dictionary, 'businessSaved')
       } else setError(result.error)
     })
   }

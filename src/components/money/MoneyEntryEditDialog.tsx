@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { Textarea } from '@/components/ui/textarea'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
@@ -49,7 +49,7 @@ export function MoneyEntryEditDialog({ view, row, number, dictionary, market, mo
         accountId: account.id, id: row.id, kind: row.kind, expectedUpdatedAt: current.updatedAt, amountMinor, description,
       })
       if (!result.ok) return setError(result.error)
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, 'moneyEntryUpdated')
       onClose()
       router.refresh()
     })

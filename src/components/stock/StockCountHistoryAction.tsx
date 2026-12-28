@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { Trash2, RotateCcw } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
@@ -36,7 +36,7 @@ export function StockCountHistoryAction({ productId, movementId, restore = false
         setError(result.error)
         return
       }
-      toast.success(restore ? dictionary.notifications.restored : dictionary.notifications.deleted)
+      notifySuccess(dictionary, restore ? 'countRestored' : purge ? 'countDeleted' : 'countHidden')
       setOpen(false)
       router.replace(stockHref(`/stock/products/${encodeURIComponent(productId)}`, { history: restore || purge ? 'deleted' : undefined }), { scroll: false })
       router.refresh()

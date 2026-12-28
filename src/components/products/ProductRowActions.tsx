@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { ChartNoAxesCombined, Ellipsis, PackagePlus, Pencil, Power, Tag } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -43,7 +43,7 @@ export function ProductRowActions({ product, dictionary, onEdit }: {
         setError(result.error)
         return
       }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, product.active ? 'productDeactivated' : 'productActivated')
       setConfirmOpen(false)
       router.refresh()
     })

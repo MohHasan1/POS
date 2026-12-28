@@ -5,7 +5,7 @@ import { voidMoneyAccountAction, voidMoneyAdditionAction, voidMoneyPaymentAction
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
 import { Dialog } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { Textarea } from '@/components/ui/textarea'
 import type { Dictionary } from '@/lib/localization'
 import type { MoneyLedgerRow } from '@/lib/money-types'
@@ -39,7 +39,7 @@ export function VoidMoneyEntryDialog({ row, dictionary, onClose }: {
     startTransition(async () => {
       const result = await submit(row.id, reason)
       if (!result.ok) return setError(result.error)
-      toast.success(dictionary.notifications.voided)
+      notifySuccess(dictionary, row.kind === 'payment' ? 'paymentVoided' : row.kind === 'addition' ? 'additionVoided' : 'moneyRecordVoided')
       onClose()
       router.refresh()
     })

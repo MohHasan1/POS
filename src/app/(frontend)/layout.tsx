@@ -60,7 +60,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               ) : children}
             </TableLabels>
           </DialogLabels>
-          <Toaster label={dictionary.notifications.title} />
+          <Toaster label={dictionary.notifications.title} locale={locale} />
           <PwaRegistration />
         </ThemeProvider>
       </body>

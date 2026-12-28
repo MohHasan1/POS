@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import Link from 'next/link'
 import { unstable_rethrow, useRouter } from 'next/navigation'
 import { useState, useTransition, type SubmitEvent } from 'react'
@@ -152,7 +152,7 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
       try {
         const result = await save()
         if (!result.ok) { setError(result.error); return }
-        toast.success(quickRestock ? dictionary.stock.quickRestockSaved : dictionary.saved)
+        notifySuccess(dictionary, stockOnly ? 'stockAdded' : 'purchaseRecorded')
         if (quickRestock) quickRestock.onSaved(selectedRows.map(({ product }) => product.id))
         else router.push(`/stock/purchases/${result.data.id}`)
         router.refresh()

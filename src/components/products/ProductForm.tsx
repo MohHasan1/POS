@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { Languages } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { type SubmitEvent, useState, useTransition } from 'react'
@@ -202,7 +202,7 @@ export function ProductForm({
         setError(result.error)
         return
       }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, product ? 'productUpdated' : 'productCreated')
       router.refresh()
       onDone()
     })

@@ -24,6 +24,7 @@ const buttonStyles = cva(
         cancel: outlineVariant,
         success: successVariant,
         add: successVariant,
+        restock: "bg-[#385e7d] text-white hover:bg-[#2d506d] dark:bg-[#a5c6df] dark:text-[#162f44] dark:hover:bg-[#b6d4ec]",
         link: "text-primary underline underline-offset-4",
       },
       size: {

@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
@@ -40,7 +40,7 @@ export function MissingCountCostsTable({ rows, dictionary, market }: {
         expectedNewCostMinor: countValue(price, lot.remainingPieces), unitKey: price!.unitKey,
       })), true)
       if (!result.ok) { setError(result.error); return }
-      toast.success(dictionary.notifications.costCorrected)
+      notifySuccess(dictionary, 'costCorrected')
       setOpen(false)
       setSelected([])
       router.refresh()

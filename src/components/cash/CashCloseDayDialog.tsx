@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { useId, useState, useTransition, type FormEvent } from 'react'
 
 import { closeCashDayAction } from '@/actions/cash'
@@ -76,7 +76,7 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
     startTransition(async () => {
       const result = await closeCashDayAction(parsed.data)
       if (result.status === 'saved' || result.status === 'alreadyClosed') {
-        toast.success(dictionary.saved)
+        if (result.status === 'saved') notifySuccess(dictionary, 'closingSaved')
         onSaved()
       } else if (result.status === 'drawerChanged') {
         setExpected(result.balances)

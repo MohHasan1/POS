@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { Textarea } from '@/components/ui/textarea'
 import { toMarketDateInput } from '@/lib/calendar'
 import type { CashAccount } from '@/lib/cash'
@@ -50,7 +50,7 @@ export function MoneyAdditionDialog({ view, market, dictionary, today, onClose }
       })
       if (!result.ok) return setError(result.error)
       router.refresh()
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, 'amountAdded')
       onClose()
     })
   }

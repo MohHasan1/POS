@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess, type SuccessNotice } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useId, useState, useTransition, type FormEvent, type ReactNode } from 'react'
 
@@ -54,7 +54,7 @@ export function SupplyDialog({
   description,
   submitLabel,
   submitVariant = 'success',
-  successMessage = dictionary.saved,
+  successNotice,
   successDescription,
   action,
   children,
@@ -63,7 +63,7 @@ export function SupplyDialog({
   description?: string
   submitLabel: string
   submitVariant?: 'add' | 'success'
-  successMessage?: string
+  successNotice: SuccessNotice
   successDescription?: string
   action: (data: FormData) => Promise<SupplyActionResult>
   children?: ReactNode
@@ -82,7 +82,7 @@ export function SupplyDialog({
         setError(dictionary.supplyTracker.errors[result.error])
         return
       }
-      toast.success(successMessage, { description: successDescription })
+      notifySuccess(dictionary, successNotice, successDescription)
       onSaved?.()
       onClose()
       router.refresh()
@@ -150,6 +150,7 @@ export function SupplySettingsDialog({
     <SupplyDialog
       {...props}
       title={supply ? labels.edit : labels.add}
+      successNotice="supplySaved"
       submitLabel={supply ? props.dictionary.save : labels.add}
       submitVariant={supply ? 'success' : 'add'}
       action={async (data) => {
@@ -197,6 +198,7 @@ export function SupplyArchiveDialog({ supply, ...props }: DialogProps & { supply
     <SupplyDialog
       {...props}
       title={title}
+      successNotice={supply.archived ? 'supplyRestored' : 'supplyArchived'}
       description={supply.archived ? labels.restoreDescription : labels.archiveDescription}
       submitLabel={title}
       action={() => archiveSupplyAction(supply.id, !supply.archived)}
@@ -272,7 +274,7 @@ export function SupplyUsageDialog({
       submitLabel={editor.kind === 'correct' ? props.dictionary.save : title}
       submitVariant={editor.kind === 'start' ? 'add' : 'success'}
       action={save}
-      successMessage={editor.kind === 'finish' ? labels.finishSaved : props.dictionary.saved}
+      successNotice={editor.kind === 'finish' ? 'supplyFinished' : editor.kind === 'start' ? 'supplyStarted' : 'supplyUsageUpdated'}
       successDescription={editor.kind === 'finish' && lifespan !== null
         ? `${labels.actualLifespan} · ${supplyLifespanLabel(lifespan, locale, labels)}` : undefined}
     >

@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { useState, useTransition, type FormEvent } from 'react'
 
 import { classifyCashSalesAction, confirmBankReceiptAction } from '@/actions/cash'
@@ -53,7 +53,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
       const result = await classifyCashSalesAction({ account, invoiceIds: chosen.map(({ id }) => id) })
       if (!result.ok) setError(result.error)
       else {
-        toast.success(dictionary.saved)
+        notifySuccess(dictionary, 'paymentMethodUpdated')
         setSelected([])
         onSave()
       }
@@ -76,7 +76,7 @@ export function CashSaleReviewDialog({ dictionary, locale, market, mode, sales, 
       })
       if (!result.ok) setError(result.error)
       else {
-        toast.success(dictionary.saved)
+        notifySuccess(dictionary, 'bankReceiptRecorded')
         setReceipt(null)
         onSave()
       }

@@ -7,7 +7,7 @@ import { useState, useTransition, type SubmitEvent } from 'react'
 import { updateMoneyRecordDetailsAction } from '@/actions/money'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import type { Dictionary } from '@/lib/localization'
 import type { MoneyAccount } from '@/payload-types'
 import { MoneyRecordDetailsFields, readRecordDetails } from './MoneyRecordDetailsFields'
@@ -34,7 +34,7 @@ export function MoneyRecordDetailsDialog({ account, dictionary }: {
         return
       }
       setOpen(false)
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, 'moneyRecordUpdated')
       router.refresh()
     })
   }

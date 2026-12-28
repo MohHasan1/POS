@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess } from '@/components/ui/sonner'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition, type SubmitEvent } from 'react'
 
@@ -96,7 +96,7 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
         lowStockThreshold: threshold.trim() ? Number(threshold) : undefined,
       })
       if (!result.ok) { setError(result.error); return }
-      toast.success(dictionary.saved)
+      notifySuccess(dictionary, 'stockSettingsSaved')
       router.refresh()
     })
   }

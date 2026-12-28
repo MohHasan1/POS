@@ -12,22 +12,19 @@ export function HistoricalSaleHeader({ dictionary, date, today, saudi, onDateCha
   onDateChange: (date: string) => void
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-card p-3 text-sm">
-      <div className="flex items-center gap-1 font-medium">
-        {dictionary.historicalPaperSale}
+    <div className="grid min-w-0 gap-1 bg-card px-3 pt-3">
+      <div className="flex items-center gap-1">
+        <Label htmlFor="historical-sale-date">
+          {dictionary.originalSaleDate} <span className="text-destructive" aria-hidden="true">*</span>
+        </Label>
         {saudi && (
-          <FigureHelp dictionary={dictionary} label={dictionary.historicalPaperSale}>
+          <FigureHelp dictionary={dictionary} label={dictionary.originalSaleDate}>
             <p className="text-sm">{dictionary.saudiPastSaleNotice}</p>
           </FigureHelp>
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Label htmlFor="historical-sale-date">
-          {dictionary.originalSaleDate} <span className="text-destructive" aria-hidden="true">*</span>
-        </Label>
-        <Input id="historical-sale-date" className="w-auto max-w-full" type="date" max={today}
-          required value={date} onChange={(event) => onDateChange(event.target.value)} />
-      </div>
+      <Input id="historical-sale-date" className="w-full min-w-0" type="date" max={today}
+        required value={date} onChange={(event) => onDateChange(event.target.value)} />
     </div>
   )
 }

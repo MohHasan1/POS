@@ -1,6 +1,5 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
 import { type FormEvent, useState, useTransition } from 'react'
 
 import { updateInvoicingPreferencesAction } from '@/actions/settings'
@@ -21,6 +20,7 @@ export function InvoicingPreferences({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (includesVat === defaultPriceIncludesVat) return
     setError('')
 
     startTransition(async () => {
@@ -29,7 +29,6 @@ export function InvoicingPreferences({
       })
       if (result.ok) {
         setError('')
-        toast.success(dictionary.saved)
       } else setError(result.error)
     })
   }
@@ -48,7 +47,7 @@ export function InvoicingPreferences({
       </label>
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
       <div className="flex justify-end">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || includesVat === defaultPriceIncludesVat}>
           {pending ? dictionary.saving : dictionary.save}
         </Button>
       </div>

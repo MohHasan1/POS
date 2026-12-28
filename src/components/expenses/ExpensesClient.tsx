@@ -1,19 +1,16 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess, type SuccessNotice } from '@/components/ui/sonner'
 import { Pencil, Tags, XCircle } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { type FormEvent, useMemo, useState, useTransition } from 'react'
 
 import {
-  confirmExpenseOccurrenceAction,
   createExpenseCategoryAction,
-  createManualExpenseAction,
   createExpenseTemplateAction,
   setExpenseCategoryActiveAction,
   skipExpenseOccurrenceAction,
-  updateExpenseAction,
   updateExpenseTemplateAction,
   voidExpenseAction,
 } from '@/actions/expenses'
@@ -51,8 +48,6 @@ import { formatMarketDate, toMarketDateInput } from '@/lib/calendar'
 import type {
   DueExpenseOccurrence,
   ExpenseFrequency,
-  ExpensePaymentStatus,
-  ManualExpenseRecordType,
 } from '@/lib/expense-types'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale, type MarketProfile } from '@/lib/market'
@@ -60,360 +55,13 @@ import { decimalToMinor, formatMoney, minorToDecimal } from '@/lib/money'
 import type { Expense, ExpenseCategory, ExpenseTemplate } from '@/payload-types'
 import type { ExpenseCashLink } from '@/services/cash-report'
 
+import { ExpenseRecordDialog, paymentMethodLabels, relationId, type RecordMode } from './ExpenseRecordDialog'
+
 const ALL_VALUES = '__all__'
 const PAGE_SIZE = 15
-const paymentMethodLabels = { cash: 'payrollCash', bank: 'payrollBank', other: 'payrollOther' } as const
-
-type RecordMode =
-  | { kind: 'create' }
-  | { expense: Expense; kind: 'edit' }
-  | { kind: 'occurrence'; occurrence: DueExpenseOccurrence }
-  | null
-
-function relationId(value: { id: string } | null | string | undefined) {
-  return typeof value === 'string' ? value : value?.id
-}
 
 function templateDate(value: string | null | undefined, market: MarketProfile) {
   return value ? toMarketDateInput(value, market) : ''
-}
-
-function ExpenseRecordDialog({
-  categories,
-  cashLinks,
-  dictionary,
-  market,
-  mode,
-  onClose,
-  today,
-}: {
-  categories: ExpenseCategory[]
-  cashLinks: ExpenseCashLink[]
-  dictionary: Dictionary
-  market: MarketProfile
-  mode: RecordMode
-  onClose: () => void
-  today: string
-}) {
-  const router = useRouter()
-  const existing = mode?.kind === 'edit' ? mode.expense : undefined
-  const occurrence = mode?.kind === 'occurrence' ? mode.occurrence : undefined
-  const [name, setName] = useState(existing?.name || occurrence?.name || '')
-  const [categoryId, setCategoryId] = useState(
-    relationId(existing?.category) ||
-      occurrence?.categoryId ||
-      categories.find(({ active }) => active)?.id ||
-      '',
-  )
-  const [vendor, setVendor] = useState(existing?.vendor || occurrence?.vendor || '')
-  const [billDate, setBillDate] = useState(
-    existing ? toMarketDateInput(existing.billDate, market) : occurrence?.dueDate || today,
-  )
-  const [total, setTotal] = useState(
-    minorToDecimal(existing?.totalMinor ?? occurrence?.totalMinor ?? 0, market),
-  )
-  const [vat, setVat] = useState(
-    minorToDecimal(existing?.vatMinor ?? occurrence?.vatMinor ?? 0, market),
-  )
-  const [paymentStatus, setPaymentStatus] = useState<ExpensePaymentStatus>(
-    existing?.paymentStatus || 'unpaid',
-  )
-  const [recordType, setRecordType] = useState<ManualExpenseRecordType>(
-    existing?.recordType === 'capital' ? 'capital' : 'variable',
-  )
-  const [paidAt, setPaidAt] = useState(
-    existing?.paidAt ? toMarketDateInput(existing.paidAt, market) : billDate,
-  )
-  const [paymentMethod, setPaymentMethod] = useState<'bank' | 'cash' | 'other'>(
-    existing?.paymentMethod || 'cash',
-  )
-  const [cashPaymentId, setCashPaymentId] = useState(relationId(existing?.cashPayment) ?? '')
-  const [idempotencyKey] = useState(() => crypto.randomUUID())
-  const matchingPayments = cashLinks.filter((payment) =>
-    payment.id === cashPaymentId ||
-    ((!payment.claimedBy || payment.claimedBy === existing?.id) &&
-      payment.method === paymentMethod && payment.date === paidAt &&
-      payment.amountMinor === decimalToMinor(total, market)),
-  )
-  const [reference, setReference] = useState(existing?.reference || '')
-  const [note, setNote] = useState(existing?.note || occurrence?.note || '')
-  const [error, setError] = useState('')
-  const [pending, startTransition] = useTransition()
-  const selectedCategoryName = categories.find((category) => category.id === categoryId)?.name || ''
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const totalMinor = decimalToMinor(total, market)
-    const vatMinor = market.taxMode === 'none' ? 0 : decimalToMinor(vat, market)
-    if (totalMinor === null || totalMinor < 1 || vatMinor === null || vatMinor > totalMinor) {
-      setError(dictionary.expenseAmountError)
-      return
-    }
-    setError('')
-    const common = {
-      idempotencyKey,
-      cashPaymentId: paymentStatus === 'paid' ? cashPaymentId || null : null,
-      note: note || undefined,
-      paidAt: paymentStatus === 'paid' ? paidAt : undefined,
-      paymentMethod: paymentStatus === 'paid' ? paymentMethod : undefined,
-      paymentStatus,
-      reference: reference || undefined,
-      totalMinor,
-      vatMinor,
-      vendor: vendor || undefined,
-    }
-    startTransition(async () => {
-      const result =
-        mode?.kind === 'edit'
-          ? await updateExpenseAction(mode.expense.id, {
-              ...common,
-              billDate,
-              categoryId,
-              name,
-              recordType: mode.expense.recordType === 'fixed' ? undefined : recordType,
-            })
-          : mode?.kind === 'occurrence'
-            ? await confirmExpenseOccurrenceAction({
-                dueDate: mode.occurrence.dueDate,
-                record: common,
-                templateId: mode.occurrence.templateId,
-              })
-            : await createManualExpenseAction({
-                ...common,
-                billDate,
-                categoryId,
-                name,
-                recordType,
-              })
-      if (!result.ok) setError(result.error)
-      else {
-        toast.success(dictionary.saved)
-        onClose()
-        router.refresh()
-      }
-    })
-  }
-
-  return (
-    <Dialog open={Boolean(mode)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent size="wide">
-        <DialogHeader>
-          <DialogTitle>
-            {mode?.kind === 'edit'
-              ? dictionary.editExpense
-              : mode?.kind === 'occurrence'
-                ? dictionary.confirmBill
-                : dictionary.addExpense}
-          </DialogTitle>
-          <DialogDescription>{dictionary.expenseFormDescription}</DialogDescription>
-        </DialogHeader>
-        <form className="grid gap-4 sm:grid-cols-2" onSubmit={submit}>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="expense-name">{dictionary.expenseName} *</Label>
-            <Input
-              id="expense-name"
-              required
-              maxLength={160}
-              disabled={mode?.kind === 'occurrence'}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-category">{dictionary.category} *</Label>
-            <Select
-              disabled={mode?.kind === 'occurrence'}
-              value={categoryId}
-              onValueChange={(value) => setCategoryId(value || '')}
-            >
-              <SelectTrigger id="expense-category" className="w-full">
-                <SelectValue>{selectedCategoryName}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {categories
-                  .filter(({ active, id }) => active || id === categoryId)
-                  .map((category) => (
-                    <SelectItem key={category.id} value={category.id}>
-                      {category.name}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-vendor">{dictionary.vendor}</Label>
-            <Input
-              id="expense-vendor"
-              maxLength={160}
-              value={vendor}
-              onChange={(event) => setVendor(event.target.value)}
-            />
-          </div>
-          {(mode?.kind === 'create' ||
-            (mode?.kind === 'edit' && mode.expense.recordType !== 'fixed')) && (
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="expense-record-type">{dictionary.type} *</Label>
-              <Select
-                value={recordType}
-                onValueChange={(value) => setRecordType(value as ManualExpenseRecordType)}
-              >
-                <SelectTrigger id="expense-record-type" className="w-full">
-                  <SelectValue>
-                    {recordType === 'capital'
-                      ? dictionary.capitalExpenses
-                      : dictionary.variableExpenses}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="variable">{dictionary.variableExpenses}</SelectItem>
-                  <SelectItem value="capital">{dictionary.capitalExpenses}</SelectItem>
-                </SelectContent>
-              </Select>
-              {recordType === 'capital' && (
-                <p className="text-xs text-muted-foreground">
-                  {dictionary.capitalExpenseDescription}
-                </p>
-              )}
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-date">{dictionary.billDate} *</Label>
-            <Input
-              id="expense-date"
-              type="date"
-              required
-              disabled={mode?.kind === 'occurrence'}
-              value={billDate}
-              onChange={(event) => {
-                setBillDate(event.target.value)
-                if (paymentStatus === 'paid') setPaidAt(event.target.value)
-              }}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-total">{dictionary.billTotal} *</Label>
-            <Input
-              id="expense-total"
-              inputMode="decimal"
-              required
-              value={total}
-              onChange={(event) => setTotal(event.target.value)}
-            />
-          </div>
-          {market.taxMode === 'saudiVat' && (
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-vat">{dictionary.vatAmount}</Label>
-              <Input
-                id="expense-vat"
-                inputMode="decimal"
-                value={vat}
-                onChange={(event) => setVat(event.target.value)}
-              />
-            </div>
-          )}
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-payment-status">{dictionary.paymentStatus}</Label>
-            <Select
-              value={paymentStatus}
-              onValueChange={(value) => setPaymentStatus(value as ExpensePaymentStatus)}
-            >
-              <SelectTrigger id="expense-payment-status" className="w-full">
-                <SelectValue>
-                  {paymentStatus === 'paid' ? dictionary.paid : dictionary.unpaid}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="unpaid">{dictionary.unpaid}</SelectItem>
-                <SelectItem value="paid">{dictionary.paid}</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {paymentStatus === 'paid' && (
-            <>
-              <div className="space-y-1.5">
-                <Label htmlFor="expense-paid-at">{dictionary.paymentDate}</Label>
-                <Input
-                  id="expense-paid-at"
-                  type="date"
-                  required
-                  value={paidAt}
-                  onChange={(event) => setPaidAt(event.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="expense-payment-method">{dictionary.paymentMethod}</Label>
-                <Select
-                  value={paymentMethod}
-                  onValueChange={(value) => setPaymentMethod(value as typeof paymentMethod)}
-                >
-                  <SelectTrigger id="expense-payment-method" className="w-full">
-                    <SelectValue>{dictionary[paymentMethodLabels[paymentMethod]]}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="cash">{dictionary.payrollCash}</SelectItem>
-                    <SelectItem value="bank">{dictionary.payrollBank}</SelectItem>
-                    <SelectItem value="other">{dictionary.payrollOther}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {matchingPayments.length > 0 && (
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label htmlFor="expense-money-link">{dictionary.cashSummary.expenseLink}</Label>
-                  <Select
-                    value={cashPaymentId || 'separate'}
-                    onValueChange={(value) => setCashPaymentId(!value || value === 'separate' ? '' : value)}
-                    items={[
-                      { value: 'separate', label: dictionary.cashSummary.newExpensePayment },
-                      ...matchingPayments.map(({ id, label, date }) => ({ value: id, label: `${label} · ${date}` })),
-                    ]}
-                  >
-                    <SelectTrigger id="expense-money-link" className="w-full"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="separate">{dictionary.cashSummary.newExpensePayment}</SelectItem>
-                      {matchingPayments.map(({ id, label, date }) => (
-                        <SelectItem key={id} value={id}>{label} · {date}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              )}
-            </>
-          )}
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-reference">{dictionary.reference}</Label>
-            <Input
-              id="expense-reference"
-              maxLength={120}
-              value={reference}
-              onChange={(event) => setReference(event.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="expense-note">{dictionary.note}</Label>
-            <Textarea
-              id="expense-note"
-              maxLength={500}
-              value={note}
-              onChange={(event) => setNote(event.target.value)}
-            />
-          </div>
-          {error && (
-            <p className="text-sm text-destructive sm:col-span-2" role="alert">
-              {error}
-            </p>
-          )}
-          <DialogFooter className="sm:col-span-2">
-            <Button type="button" variant="cancel" onClick={onClose}>
-              {dictionary.cancel}
-            </Button>
-            <Button type="submit" variant={mode?.kind === 'create' ? 'add' : 'success'} disabled={pending}>
-              {pending ? dictionary.saving : dictionary.save}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
-  )
 }
 
 function TemplateDialog({
@@ -492,7 +140,7 @@ function TemplateDialog({
         : await createExpenseTemplateAction(input)
       if (!result.ok) setError(result.error)
       else {
-        toast.success(dictionary.saved)
+        notifySuccess(dictionary, 'billScheduleSaved')
         onClose()
         router.refresh()
       }
@@ -770,13 +418,13 @@ export function ExpensesClient({
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const visible = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
-  function act(action: () => Promise<{ error?: string; ok: boolean }>, after?: () => void) {
+  function act(notice: SuccessNotice, action: () => Promise<{ error?: string; ok: boolean }>, after?: () => void) {
     setError('')
     startTransition(async () => {
       const result = await action()
       if (!result.ok) setError(result.error || dictionary.genericError)
       else {
-        toast.success(dictionary.saved)
+        notifySuccess(dictionary, notice)
         after?.()
         router.refresh()
       }
@@ -922,7 +570,7 @@ export function ExpensesClient({
                         variant="ghost"
                         disabled={pending}
                         onClick={() =>
-                          act(() =>
+                          act('billScheduleSaved', () =>
                             updateExpenseTemplateAction(template.id, {
                               active: !template.active,
                               categoryId: relationId(template.category)!,
@@ -1201,6 +849,7 @@ export function ExpensesClient({
             onSubmit={(event) => {
               event.preventDefault()
               act(
+                'expenseCategoryCreated',
                 () => createExpenseCategoryAction({ name: categoryName }),
                 () => setCategoryName(''),
               )
@@ -1239,7 +888,7 @@ export function ExpensesClient({
                         variant="ghost"
                         disabled={pending}
                         onClick={() =>
-                          act(() => setExpenseCategoryActiveAction(category.id, !category.active))
+                          act('expenseCategoryUpdated', () => setExpenseCategoryActiveAction(category.id, !category.active))
                         }
                       >
                         {category.active ? dictionary.deactivate : dictionary.activate}
@@ -1271,7 +920,7 @@ export function ExpensesClient({
           destructive
           onConfirm={() => {
             if (!skipOccurrence) return
-            act(() => skipExpenseOccurrenceAction({
+            act('billSkipped', () => skipExpenseOccurrenceAction({
               dueDate: skipOccurrence.dueDate,
               idempotencyKey: crypto.randomUUID(),
               templateId: skipOccurrence.templateId,
@@ -1289,7 +938,7 @@ export function ExpensesClient({
           confirmDisabled={pending || !voidReason.trim()}
           destructive
           onConfirm={() => {
-            if (voiding) act(() => voidExpenseAction(voiding.id, voidReason), () => setVoiding(null))
+            if (voiding) act('expenseVoided', () => voidExpenseAction(voiding.id, voidReason), () => setVoiding(null))
           }}
         >
           <div className="space-y-1.5">

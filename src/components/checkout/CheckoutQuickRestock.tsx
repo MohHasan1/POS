@@ -16,7 +16,7 @@ import type { MoneyPerson } from '@/payload-types'
 type SingleRestock = { productId: string; preferredUnitKey?: string; requestedPieces: number }
 type RestockRequest = { cart: CartStockLine[]; productIds: string[] } | SingleRestock
 
-type QuickRestockDetails = {
+export type QuickRestockDetails = {
   dictionary: Dictionary
   market: MarketProfile
   people: MoneyPerson[]
@@ -26,9 +26,9 @@ type QuickRestockDetails = {
   today: string
 }
 
-function QuickRestockForm({
+export function QuickRestockForm({
   dictionary, market, people, request: initialRequest, returnPath, today, onCancel, onSaved, onSavingChange,
-}: QuickRestockDetails & { onCancel: () => void; onSaved: (ids: string[]) => void; onSavingChange: (saving: boolean) => void }) {
+}: Omit<QuickRestockDetails, 'onRestocked'> & { onCancel: () => void; onSaved: (ids: string[]) => void; onSavingChange: (saving: boolean) => void }) {
   const [request] = useState(initialRequest)
   const [details, setDetails] = useState<Awaited<ReturnType<typeof getQuickRestockDetailsAction>> | 'failed' | null>(null)
   const [loadAttempt, setLoadAttempt] = useState(0)
@@ -75,8 +75,6 @@ function singleRestock(product: ProductSummary, request: SingleRestock) {
 export function CheckoutQuickRestock({ disabled, ...details }: QuickRestockDetails & { disabled: boolean }) {
   const { dictionary } = details
   const copy = dictionary.stock
-  const cart = 'cart' in details.request
-  const title = cart ? copy.restockCart : copy.quickRestock
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -86,12 +84,12 @@ export function CheckoutQuickRestock({ disabled, ...details }: QuickRestockDetai
       setOpen(next)
     }}>
       <DialogTrigger disabled={disabled} render={<Button type="button" size="sm" variant="add" />}>
-        {title}
+        {copy.quickRestock}
       </DialogTrigger>
       <DialogContent size="wide" showCloseButton={!saving}>
         <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{cart ? copy.restockCartDescription : copy.quickRestockDescription}</DialogDescription>
+          <DialogTitle>{copy.quickRestock}</DialogTitle>
+          <DialogDescription>{copy.quickRestockDescription}</DialogDescription>
         </DialogHeader>
         {open && <QuickRestockForm {...details} onCancel={() => setOpen(false)} onSavingChange={setSaving}
           onSaved={(ids) => { details.onRestocked(ids); setOpen(false) }} />}

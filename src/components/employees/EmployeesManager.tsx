@@ -1,6 +1,6 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
+import { notifySuccess, type SuccessNotice } from '@/components/ui/sonner'
 import { Pencil, Search, Star, WalletCards } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { useState, useTransition } from 'react'
@@ -73,13 +73,13 @@ export function EmployeesManager({
     if (initialCompensationEmployeeId) router.replace('/employees', { scroll: false })
   }
 
-  function run(action: () => Promise<{ ok: boolean; error?: string }>) {
+  function run(notice: SuccessNotice, action: () => Promise<{ ok: boolean; error?: string }>) {
     setError('')
     startTransition(async () => {
       const result = await action()
       if (!result.ok) setError(result.error || 'Unable to update employee.')
       else {
-        toast.success(dictionary.saved)
+        notifySuccess(dictionary, notice)
         router.refresh()
       }
     })
@@ -153,7 +153,7 @@ export function EmployeesManager({
                       size="sm"
                       variant="ghost"
                       disabled={pending || !employee.active}
-                      onClick={() => run(() => setDefaultEmployeeAction(isDefault ? null : employee.id))}
+                      onClick={() => run('defaultEmployeeUpdated', () => setDefaultEmployeeAction(isDefault ? null : employee.id))}
                     >
                       <Star /> {isDefault ? dictionary.clearDefault : dictionary.setAsDefault}
                     </Button>
@@ -161,7 +161,7 @@ export function EmployeesManager({
                       size="sm"
                       variant="ghost"
                       disabled={pending}
-                      onClick={() => run(() => setEmployeeActiveAction(employee.id, !employee.active))}
+                      onClick={() => run('employeeUpdated', () => setEmployeeActiveAction(employee.id, !employee.active))}
                     >
                       {employee.active ? dictionary.deactivate : dictionary.activate}
                     </Button>

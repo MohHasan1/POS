@@ -1,6 +1,5 @@
 'use client'
 
-import { toast } from '@/components/ui/sonner'
 import { type FormEvent, useState, useTransition } from 'react'
 
 import { updateLanguagePreferencesAction } from '@/actions/settings'
@@ -30,9 +29,11 @@ export function ProductLanguagePreferences({
   const [autoTranslate, setAutoTranslate] = useState(autoTranslateProducts)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
+  const unchanged = language === secondaryLanguage && autoTranslate === autoTranslateProducts
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (unchanged) return
     startTransition(async () => {
       const result = await updateLanguagePreferencesAction({
         autoTranslateProducts: autoTranslate,
@@ -40,7 +41,6 @@ export function ProductLanguagePreferences({
       })
       if (result.ok) {
         setError('')
-        toast.success(dictionary.saved)
       } else setError(result.error)
     })
   }
@@ -76,7 +76,7 @@ export function ProductLanguagePreferences({
       </label>
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
       <div className="flex justify-end">
-        <Button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending || unchanged}>
           {pending ? dictionary.saving : dictionary.save}
         </Button>
       </div>
