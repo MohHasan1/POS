@@ -27,6 +27,7 @@ import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } f
 export type FinalizeInvoiceOptions = {
   bankPending?: boolean
   cashAccount?: CashAccount
+  requirePaymentAccount?: boolean
   deductHistoricalStock?: boolean
   unpaid?: boolean
   entrySource?: Invoice['entrySource']
@@ -148,7 +149,9 @@ export async function finalizeInvoice(
 ): Promise<Invoice> {
   const historical = options.entrySource === 'paperBackfill'
   const postsStock = !historical || options.deductHistoricalStock === true
-  if (req?.transactionID == null && postsStock && input.items.some((item) => item.productId)) {
+  const writesStock = postsStock && input.items.some((item) => item.productId)
+  const writesPastReceipt = historical && options.cashAccount && !options.unpaid
+  if (req?.transactionID == null && (writesStock || writesPastReceipt)) {
     return withStockTransaction((transaction) => finalizeInvoice(input, options, transaction))
   }
   const existing = await findByIdempotencyKey(input.idempotencyKey, req)
@@ -249,6 +252,9 @@ export async function finalizeInvoice(
     return { ...item, commission: { rateBps, basisMinor, amountMinor: Math.round((basisMinor * rateBps) / 10_000) } }
   })
   const totals = calculateInvoiceTotals(finalizedItems)
+  if (options.requirePaymentAccount && !options.unpaid && totals.totalMinor > 0 && !options.cashAccount) {
+    throw new Error('Select Cash or Bank to record this sale.')
+  }
   const seller = {
     nameArabic: settings.sellerNameArabic || undefined,
     nameBangla: settings.sellerNameBangla || undefined,

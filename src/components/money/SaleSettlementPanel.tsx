@@ -83,20 +83,7 @@ export function saleSettlementInput(
   }
 }
 
-export function SaleSettlementPanel({
-  cashAndBankOnly,
-  dictionary,
-  idPrefix,
-  market,
-  onChange,
-  onPersonSelected,
-  paidAmountLabel,
-  people,
-  showOptionalPerson,
-  today,
-  totals,
-  value,
-}: {
+export type SaleSettlementProps = {
   cashAndBankOnly?: boolean
   dictionary: Dictionary
   idPrefix: string
@@ -105,36 +92,51 @@ export function SaleSettlementPanel({
   onPersonSelected?: (person: MoneyPerson) => void
   paidAmountLabel?: string
   people: MoneyPerson[]
-  showOptionalPerson?: boolean
   today: string
   totals: InvoiceCollectionTotals
   value: SaleSettlementDraft
-}) {
+}
+
+export function SaleCustomerSelector({ dictionary, idPrefix, people, value, onChange, onPersonSelected }: SaleSettlementProps) {
+  return (
+    <MoneyPersonSelector
+      dictionary={dictionary}
+      idPrefix={idPrefix}
+      label={dictionary.stock.customer}
+      optional={!value.enabled}
+      people={people}
+      value={value.personId}
+      onClear={!value.enabled ? () => onChange({ ...value, personId: '' }) : undefined}
+      onValueChange={(person) => {
+        onChange({ ...value, personId: person.id })
+        onPersonSelected?.(person)
+      }}
+    />
+  )
+}
+
+export function SaleSettlementPanel({
+  cashAndBankOnly,
+  dictionary,
+  idPrefix,
+  market,
+  onChange,
+  paidAmountLabel,
+  today,
+  totals,
+  value,
+}: SaleSettlementProps) {
   const paidNowMinor = value.paidNow.trim() ? decimalToMinor(value.paidNow, market) : 0
   const collectMinor = invoiceCollectionAmount(totals, value.excludeInvoiceVat)
   const remainingMinor = Math.max(0, collectMinor - (paidNowMinor ?? 0))
 
   return (
-    <section className="space-y-3 rounded-lg bg-amber-50/80 p-3 dark:bg-amber-950/25">
+    <div className="space-y-3">
       <label className="flex cursor-pointer items-start gap-2">
         <Checkbox checked={value.enabled} onCheckedChange={(checked) => onChange({ ...value, enabled: checked === true })} />
         <span><span className="block text-sm font-medium">{dictionary.notFullyPaid}</span><span className="block text-xs text-muted-foreground">{dictionary.notFullyPaidDescription}</span></span>
       </label>
-      {(value.enabled || showOptionalPerson) && (
-          <MoneyPersonSelector
-            dictionary={dictionary}
-            idPrefix={idPrefix}
-            label={showOptionalPerson ? dictionary.stock.customer : undefined}
-            optional={!value.enabled}
-            people={people}
-            value={value.personId}
-            onClear={!value.enabled ? () => onChange({ ...value, personId: '' }) : undefined}
-            onValueChange={(person) => {
-              onChange({ ...value, personId: person.id })
-              onPersonSelected?.(person)
-            }}
-          />
-      )}
+      {value.enabled && !value.personId && <p className="text-sm text-muted-foreground">{dictionary.selectPersonRequired}</p>}
       {value.enabled && (
         <div className="grid gap-3 border-t pt-3 sm:grid-cols-2">
           {totals.vatMinor > 0 && (
@@ -154,6 +156,6 @@ export function SaleSettlementPanel({
           )}
         </div>
       )}
-    </section>
+    </div>
   )
 }

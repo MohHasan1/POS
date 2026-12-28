@@ -51,6 +51,7 @@ export function EmployeeSelector({
 
   function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
+    event.stopPropagation()
     const form = event.currentTarget
     const formData = new FormData(form)
     setError('')

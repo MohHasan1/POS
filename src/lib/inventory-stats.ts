@@ -64,7 +64,7 @@ export function summarizeInventory(rows: readonly InventoryRow[]) {
   let sellingValueUnknown = false
   const totals = {
     productCount: rows.length, stockedProducts: 0, pieces: 0, stockCostMinor: 0,
-    sellingValueMinor: 0, missingCost: 0, low: 0, zero: 0, negative: 0, inconsistent: 0,
+    sellingValueMinor: 0, missingCost: 0, low: 0, zero: 0, negative: 0, inconsistent: 0, needsReview: 0,
   }
   for (const row of rows) {
     if (row.pieces > 0) totals.stockedProducts++
@@ -74,6 +74,7 @@ export function summarizeInventory(rows: readonly InventoryRow[]) {
     if (row.sellingValueMinor === null) sellingValueUnknown = true
     if (row.missingCostPieces > 0) totals.missingCost++
     if (row.inconsistent) totals.inconsistent++
+    if (row.missingCostPieces || row.inconsistent) totals.needsReview++
     if (row.level === 'low' || row.level === 'zero' || row.level === 'negative') totals[row.level]++
   }
   const complete = !totals.missingCost && !totals.inconsistent && !sellingValueUnknown
@@ -149,6 +150,8 @@ export function inventoryByCategory(rows: readonly InventoryRow[]) {
     group.push(row)
     groups.set(row.category, group)
   }
-  return [...groups].map(([category, products]) => ({ category, ...summarizeInventory(products) }))
+  const summaries = [...groups].map(([category, products]) => ({ category, ...summarizeInventory(products) }))
+  const total = summaries.reduce((sum, group) => sum + group.stockCostMinor, 0)
+  return summaries.map((group) => ({ ...group, costShare: total ? group.stockCostMinor / total * 100 : 0 }))
     .sort((left, right) => right.stockCostMinor - left.stockCostMinor || left.category.localeCompare(right.category))
 }

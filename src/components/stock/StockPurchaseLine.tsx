@@ -1,7 +1,7 @@
-import { useState } from 'react'
 import { Trash2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -14,16 +14,18 @@ import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 
 import type { PurchaseChoice } from './StockPurchasePicker'
 
-type PurchaseFields = { quantity: string; price: string; vat: string }
+type PurchaseFields = { quantity: string; price: string; vat: string; manualCost: string; selected: boolean }
 export type PurchaseDraft = PurchaseChoice & PurchaseFields
 
-export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, stockOnly, countPrice, units, onChange, onRemove, onUnitChange }: {
+export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, stockOnly, countPrice, units, onChange, onRemove, onUnitChange, selectable, disabled }: {
   dictionary: Dictionary
   market: MarketProfile
   row: PurchaseDraft
   total?: number
   exactTotal?: boolean
   stockOnly?: boolean
+  selectable?: boolean
+  disabled?: boolean
   countPrice?: CountPrice
   units: PurchaseChoice[]
   onChange: (patch: Partial<PurchaseFields>) => void
@@ -31,20 +33,24 @@ export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, 
   onUnitChange: (choice: PurchaseChoice) => void
 }) {
   const copy = dictionary.stock
-  const [manual, setManual] = useState('')
-  const manualSubminor = manual.trim() ? parseStockCostRate(manual, market) : undefined
+  const manualSubminor = row.manualCost.trim() ? parseStockCostRate(row.manualCost, market) : undefined
   const price = manualSubminor === undefined ? countPrice : manualSubminor === null ? undefined :
     { unitKey: row.unit.key, unitName: row.unit.name, pieces: row.unit.pieces, ...stockRateSnapshot(manualSubminor), source: 'manual' as const }
   const pieces = Number(row.quantity) * row.unit.pieces
-  const preview = price && Number.isSafeInteger(pieces) && pieces > 0 ? countValue(price, pieces) : undefined
+  const preview = row.selected && price && Number.isSafeInteger(pieces) && pieces > 0 ? countValue(price, pieces) : undefined
   const unitId = 'restock-unit-' + row.key
   const unitLabel = (unit: PurchaseChoice['unit']) => stockUnitLabel(unit.name, unit.pieces, copy.pieces)
   return (
     <div className="space-y-3 rounded-lg bg-muted/30 p-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
+      <div className="flex items-center gap-2">
+        {selectable && (
+          <Checkbox checked={row.selected} disabled={disabled}
+            aria-label={copy.restockCartItem.replace('{product}', () => row.product.nameEnglish)}
+            onCheckedChange={(checked) => onChange({ selected: checked === true })} />
+        )}
+        <div className="min-w-0 flex-1 wrap-anywhere">
           <p className="font-medium">{row.product.nameEnglish}</p>
-          <p className="text-xs text-muted-foreground">{copy.pieces}: {Number(row.quantity) * row.unit.pieces}</p>
+          {row.selected && <p className="text-xs text-muted-foreground">{copy.pieces}: {pieces}</p>}
         </div>
         {onRemove && (
           <Button type="button" size="icon" variant="destructive-subtle" aria-label={dictionary.remove} onClick={onRemove}>
@@ -52,7 +58,7 @@ export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, 
           </Button>
         )}
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {row.selected && <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <div className="space-y-1.5">
           <Label htmlFor={unitId}>{copy.unit}</Label>
           <Select value={row.key} onValueChange={(selected) => {
@@ -72,7 +78,7 @@ export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, 
         {stockOnly ? (
           <Label key="inventory-cost" className="grid gap-1.5 leading-snug">
             {market.taxMode === 'saudiVat' ? copy.existingStockUnitCostExVat : copy.existingStockUnitCost}
-            <Input name="inventoryUnitCost" inputMode="decimal" value={manual} onChange={(event) => setManual(event.target.value)}
+            <Input inputMode="decimal" value={row.manualCost} onChange={(event) => onChange({ manualCost: event.target.value })}
               placeholder={countPrice?.unitKey === row.unit.key ? stockRateDecimal(countPrice.amountMinor, countPrice.amountSubminor, market) : ''} />
           </Label>
         ) : (
@@ -89,8 +95,8 @@ export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, 
           <p className="text-xs text-muted-foreground">{dictionary.total}</p>
           <p className="font-semibold tabular-nums">{total === undefined ? '—' : formatMoney(total, market, market.locale)}</p>
         </div>}
-      </div>
-      {stockOnly && <div className="flex flex-wrap justify-between gap-2 text-sm">
+      </div>}
+      {row.selected && stockOnly && <div className="flex flex-wrap justify-between gap-2 text-sm">
         <span className="text-muted-foreground">{countPrice
           ? `${copy.suggestedCost} · ${formatStockRate(countPrice.amountMinor, countPrice.amountSubminor, market, market.locale)} / ${countPrice.unitName}`
           : copy.noSuggestedCost}</span>

@@ -46,9 +46,6 @@ export default async function HistoricalSalesPage() {
         <p className="mt-1 text-sm text-muted-foreground">
           {dictionary.historicalSalesDescription}
         </p>
-        {market.profile.taxMode === 'saudiVat' && (
-          <p className="mt-1 text-sm text-muted-foreground">{dictionary.saudiPastSaleNotice}</p>
-        )}
       </header>
       <CheckoutClient
         autoTranslateProducts={market.autoTranslateProducts}

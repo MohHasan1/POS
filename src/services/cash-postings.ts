@@ -174,8 +174,14 @@ export function postDirectStockPayment(req: CashRequest, purchase: StockPurchase
 }
 
 export const postCashInvoice: CollectionAfterChangeHook<Invoice> = async ({ doc, operation, req, context }) => {
-  if (operation !== 'create' || (doc.entrySource ?? 'live') !== 'live' || doc.totalMinor === 0 ||
-      context.cashInvoiceUnpaid === true) return doc
+  if (operation !== 'create' || doc.totalMinor === 0 || context.cashInvoiceUnpaid === true) return doc
+  if (doc.entrySource === 'paperBackfill') {
+    if (doc.cashAccount) {
+      const effectiveAt = cashPaymentTime(doc.issuedAt, getDocumentMarket(doc), new Date(doc.createdAt))
+      await postInvoiceReceipt(req, doc, doc.cashAccount, effectiveAt)
+    }
+    return doc
+  }
   if (!doc.cashAccount) {
     if (await getCashOpening(req.payload, req)) throw new Error('Select Cash or Bank to record this sale.')
     return doc

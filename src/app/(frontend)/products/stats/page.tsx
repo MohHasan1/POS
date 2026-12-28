@@ -47,7 +47,7 @@ export default async function InventoryStatsPage({ searchParams }: {
         <Link href={inventoryHref({ ...filter, level: 'low', page: 1 })}><Badge variant="warning">{dictionary.stock.low} · {number(totals.low)}</Badge></Link>
         <Link href={inventoryHref({ ...filter, level: 'zero', page: 1 })}><Badge variant="outline">{dictionary.stock.zero} · {number(totals.zero)}</Badge></Link>
         <Link href={inventoryHref({ ...filter, level: 'negative', page: 1 })}><Badge variant="destructive">{dictionary.stock.negative} · {number(totals.negative)}</Badge></Link>
-        <Link href={inventoryHref({ ...filter, level: 'missingCost', page: 1 })}><Badge variant="outline">{copy.missingCost} · {number(matching.filter((row) => row.missingCostPieces || row.inconsistent).length)}</Badge></Link>
+        <Link href={inventoryHref({ ...filter, level: 'missingCost', page: 1 })}><Badge variant="outline">{copy.missingCost} · {number(totals.needsReview)}</Badge></Link>
       </div>
       <InventoryCategoryBreakdown rows={matching} categories={categories} filter={filter}
         dictionary={dictionary} market={profile} numberLocale={numberLocale} />
@@ -57,7 +57,7 @@ export default async function InventoryStatsPage({ searchParams }: {
           <p className="text-sm text-muted-foreground">{dictionary.productOverview.matching.replace('{count}', number(matching.length)).replace('{total}', number(totalProducts))}</p>
         </div>
         <InventoryProductTable rows={matching.slice((page - 1) * pageSize, page * pageSize)} offset={(page - 1) * pageSize}
-          categories={categories} dictionary={dictionary} market={profile} numberLocale={numberLocale} />
+          categories={categories} buyingEstimates={report.buyingEstimates} dictionary={dictionary} market={profile} numberLocale={numberLocale} />
         <StockPagination dictionary={dictionary} page={page} total={totalPages} href={(value) => inventoryHref({ ...filter, page: value })} />
       </section>
     </div>

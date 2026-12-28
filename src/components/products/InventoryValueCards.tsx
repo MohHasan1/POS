@@ -16,7 +16,7 @@ export function InventoryValueCards({ rows, dictionary, market, numberLocale, si
   const totals = summarizeInventory(rows)
   const money = (amount: number | null) => amount === null ? '—' : formatMoney(amount, market, numberLocale)
   const number = (value: number) => value.toLocaleString(numberLocale)
-  const incomplete = totals.missingCost || totals.inconsistent
+  const incomplete = totals.needsReview > 0
   const values = [
     ...(!singleProduct ? [
       { label: dictionary.productOverview.total, value: number(totals.productCount) },
@@ -44,7 +44,7 @@ export function InventoryValueCards({ rows, dictionary, market, numberLocale, si
           </Card>
         ))}
       </div>
-      {(!!incomplete || totals.sellingValueMinor === null) && (
+      {(incomplete || totals.sellingValueMinor === null) && (
         <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm text-muted-foreground" role="status">{copy.incomplete}</p>
       )}
     </div>

@@ -3,9 +3,10 @@ import { ChoiceGroup } from '@/components/ui/choice-group'
 import type { CashAccount } from '@/lib/cash'
 import type { Dictionary } from '@/lib/localization'
 
-export function CashAccountSelector({ dictionary, value, onChange, bankPending, onBankPending, disabled }: {
+export function CashAccountSelector({ dictionary, value, onChange, bankPending, onBankPending, disabled, required }: {
   dictionary: Dictionary
-  value: CashAccount
+  value: CashAccount | null
+  required?: boolean
   onChange: (account: CashAccount) => void
   bankPending?: boolean
   onBankPending?: (pending: boolean) => void
@@ -13,8 +14,10 @@ export function CashAccountSelector({ dictionary, value, onChange, bankPending, 
 }) {
   return (
     <fieldset disabled={disabled} className="space-y-1.5">
-      <legend className="mb-1 text-sm font-medium">{dictionary.paymentMethod}</legend>
-      <ChoiceGroup label={dictionary.paymentMethod} value={value} onChange={onChange} disabled={disabled}
+      <legend className="mb-1 text-sm font-medium">{dictionary.paymentMethod}
+        {required && <span className="text-destructive" aria-hidden="true"> *</span>}
+      </legend>
+      <ChoiceGroup label={dictionary.paymentMethod} value={value} onChange={onChange} disabled={disabled} required={required}
         options={[
           { value: 'cash', label: dictionary.payment_cash },
           { value: 'bank', label: dictionary.payrollBank },

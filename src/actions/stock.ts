@@ -8,7 +8,7 @@ import {
   stockUnits, type CountHistoryChangeInput, type ExistingStockInput, type StockCountInput,
   type StockPurchaseInput, type StockSettingsInput, type StockThresholdInput,
 } from '@/lib/stock'
-import { addExistingStock, adjustStockCount, changeCountHistory, getStockProduct, saveStockSettings, updateStockThreshold } from '@/services/stock'
+import { addExistingStockBatch, adjustStockCount, changeCountHistory, getRestockProducts, saveStockSettings, updateStockThreshold } from '@/services/stock'
 import { correctCountCosts } from '@/services/stock-count-cost'
 import { purgeCountHistory, type CountPurgeInput } from '@/services/stock-count-purge'
 import type { CountCostCorrectionInput } from '@/lib/stock-count-cost'
@@ -19,6 +19,7 @@ async function saveStock<T>(save: () => Promise<T>) {
   await requirePosAccess()
   try {
     const data = await save()
+    revalidatePath('/')
     revalidatePath('/stock', 'layout')
     revalidatePath('/checkout')
     revalidatePath('/historical-sales')
@@ -41,19 +42,24 @@ export async function postStockPurchaseAction(input: StockPurchaseInput) {
   return saveStock(() => postStockPurchase(input))
 }
 
-export async function addExistingStockAction(input: ExistingStockInput) {
-  return saveStock(() => addExistingStock(input))
+export async function addExistingStockAction(rows: ExistingStockInput[]) {
+  return saveStock(async () => {
+    const [first] = await addExistingStockBatch(rows)
+    return { id: first.id }
+  })
 }
 
-export async function getQuickRestockDetailsAction(productId: string, returnPath: '/checkout' | '/historical-sales') {
+export async function getQuickRestockDetailsAction(productIds: string[], returnPath: '/checkout' | '/historical-sales') {
   await requirePosAccess(returnPath === '/historical-sales' ? '/historical-sales' : '/checkout')
-  if (!z.uuid().safeParse(productId).success) return { ok: false as const }
-  const product = await getStockProduct(productId)
-  if (!product?.active || !product.trackStock || !stockUnits(product).some(({ buy }) => buy)) {
+  const ids = z.array(z.uuid()).min(1).max(100).safeParse(productIds)
+  if (!ids.success) return { ok: false as const }
+  const products = await getRestockProducts(ids.data)
+  if (products.length !== ids.data.length || products.some((product) =>
+    !product.active || !product.trackStock || !stockUnits(product).some(({ buy }) => buy))) {
     return { ok: false as const }
   }
-  const [prices, estimates] = await Promise.all([getRestockPrices([product]), getProductBuyingEstimates([product])])
-  return { ok: true as const, product, prices, estimates: estimates[product.id] ?? {} }
+  const [prices, estimates] = await Promise.all([getRestockPrices(products), getProductBuyingEstimates(products)])
+  return { ok: true as const, products, prices, estimates }
 }
 
 export async function saveStockSettingsAction(input: StockSettingsInput) {

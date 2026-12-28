@@ -10,6 +10,7 @@ import { InventoryReportDocument } from '@/components/products/InventoryReportDo
 import { dictionaryForLocale } from '@/lib/localization'
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { estimateCartCosts, estimateStockCost } from '@/lib/checkout-cost'
+import { cartStockSuggestions } from '@/lib/cart-stock'
 import { previewCheckoutPurchase } from '@/lib/checkout-purchase-preview'
 import { MARKET_PROFILES } from '@/lib/market'
 import { moneyRelationId } from '@/lib/money-accounts'
@@ -21,7 +22,7 @@ import { previewStockCount, stockCountDraft, type StockCountMode } from '@/lib/s
 import { findScan, stockLevel, stockSalePiecesByProduct, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getCheckoutStockCosts } from '@/services/checkout-costs'
-import { getInventorySnapshot } from '@/services/inventory-stats'
+import { getInventoryReport, getInventorySnapshot } from '@/services/inventory-stats'
 import { finalizeCheckoutSale } from '@/services/checkout-sale'
 import { dailyOpeningId } from '@/services/cash-opening'
 import { getCashReport, getExpenseCashLinks } from '@/services/cash-report'
@@ -33,7 +34,7 @@ import { getProductCategories, saveProductCategory, setProductCategoryArchived }
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { addServiceBoardColumn, createServiceBoardSale, getServiceBoardView, removeServiceBoardColumn } from '@/services/service-board'
 import { updateShopSettings } from '@/services/settings'
-import { addExistingStock, adjustStockCount, changeCountHistory, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, getVisibleStockCountTotal, saveStockSettings, updateStockThreshold } from '@/services/stock'
+import { addExistingStock, addExistingStockBatch, adjustStockCount, changeCountHistory, getStockHistory, getStockProduct, getStockPurchase, getStockPurchaseBalances, getStockPurchases, getVisibleStockCountTotal, saveStockSettings, updateStockThreshold } from '@/services/stock'
 import { correctCountCosts, getMissingCountCosts } from '@/services/stock-count-cost'
 import { getCountPurgeCandidates, purgeCountHistory } from '@/services/stock-count-purge'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
@@ -71,11 +72,12 @@ describe('retail stock and supplier purchases', () => {
     return created
   }
 
-  async function enable(productId: string, packOnly = false) {
+  async function enable(productId: string, packOnly = false, packKey = pack) {
     const definition = await getPackDefinition()
+    const useTestBarcodes = packKey === pack
     return saveStockSettings({ productId, trackStock: true, lowStockThreshold: 2, units: [
-      { key: 'piece', definitionId: 'piece', buy: true, sell: !packOnly, priceMinor: 12_000, fallbackCostMinor: 4_000, externalCode: '248001' },
-      { key: pack, definitionId: definition.id, buy: true, sell: true, priceMinor: 95_000, fallbackCostMinor: 40_000, externalCode: '248010' },
+      { key: 'piece', definitionId: 'piece', buy: true, sell: !packOnly, priceMinor: 12_000, fallbackCostMinor: 4_000, externalCode: useTestBarcodes ? '248001' : undefined },
+      { key: packKey, definitionId: definition.id, buy: true, sell: true, priceMinor: 95_000, fallbackCostMinor: 40_000, externalCode: useTestBarcodes ? '248010' : undefined },
     ] })
   }
 
@@ -249,8 +251,7 @@ describe('retail stock and supplier purchases', () => {
     const rows = Array.from({ length: 31 }, (_, i) => ({
       ...row, product: { ...row.product, id: randomUUID(), nameEnglish: 'Print test #' + (i + 1) },
     }))
-    const report = { rows, categories: [category], filter, market, businessName: 'Test shop',
-      generatedAt: product.createdAt, totalProducts: rows.length }
+    const report = { ...await getInventoryReport(filter), rows, totalProducts: rows.length }
     const html = renderToStaticMarkup(createElement(InventoryReportDocument, {
       report, dictionary: dictionaryForLocale('en'), locale: 'en',
     }))
@@ -260,6 +261,10 @@ describe('retail stock and supplier purchases', () => {
     assert.match(html, /Known stock buying value/)
     assert.match(html, /Highest stock quantity/)
     assert.match(html, /93/)
+    assert.match(html, /Buying price/)
+    assert.match(html, /Selling price/)
+    assert.equal(html.match(/SAR\s*10\.00/g)?.length, 31)
+    assert.match(html, /Missing buying costs · 31/)
   })
 
   it('values remaining FIFO stock by category using default selling units and excluding VAT', async () => {
@@ -296,6 +301,20 @@ describe('retail stock and supplier purchases', () => {
     assert.deepEqual([row.pieces, row.stockCostMinor, row.sellingValueMinor, row.grossProfitMinor, row.missingCostPieces],
       [22, 21200, 22000, 800, 0])
     assert.equal(row.product.active, false)
+    const report = await getInventoryReport(inventoryQuery({ category: category.id }))
+    const html = renderToStaticMarkup(createElement(InventoryReportDocument, {
+      report, dictionary: dictionaryForLocale('en'), locale: 'en',
+    }))
+    assert.match(html, /Pack of 10 \(10 pieces\)/)
+    assert.match(html, /Default sale unit/)
+    assert.match(html, /2 × Pack of 10 \(10 pieces\) \+ 2 pieces/)
+    assert.match(html, /SAR\s*100\.00.*Same unit/)
+    assert.match(html, /SAR\s*115\.00.*incl\. VAT/)
+    assert.match(html, /SAR\s*10\.00.*All purchases/)
+    assert.match(html, /SAR\s*12\.00.*incl\. VAT/)
+    assert.match(html, /SAR\s*212\.00/)
+    assert.match(html, /SAR\s*220\.00/)
+    assert.match(html, /100\.0%/)
 
     const unknown = await createProduct({
       nameEnglish: 'Unpriced inventory', category: category.id, priceMinor: 1000,
@@ -335,6 +354,12 @@ describe('retail stock and supplier purchases', () => {
     const row = (await getInventorySnapshot(market, product.id)).rows[0]
     assert.deepEqual([row.pieces, row.stockCostMinor, row.sellingValueMinor, row.grossProfitMinor, row.missingCostPieces],
       [3, 0, 3750, 3750, 0])
+    const report = await getInventoryReport(inventoryQuery({ q: 'Free inventory fixture' }))
+    const html = renderToStaticMarkup(createElement(InventoryReportDocument, {
+      report, dictionary: dictionaryForLocale('bn'), locale: 'bn',
+    }))
+    assert.match(html, /৳১২\.৫০/)
+    assert.doesNotMatch(html, /ভ্যাট|VAT/)
   })
 
   it('values all remaining lots across database pagination', async () => {
@@ -376,6 +401,54 @@ describe('retail stock and supplier purchases', () => {
     })
     assert.equal(renamed.nameEnglish, 'Renamed tracked product')
     assert.deepEqual([renamed.priceMinor, stockUnits(renamed)[0].fallbackCostMinor], [14_000, 7_000])
+  })
+
+  it('suggests only missing pieces for cart restock and full matching units for a staged purchase', async () => {
+    await configure('SA')
+    const first = await enable((await newProduct('Cart pieces')).id, false, randomUUID())
+    const second = await enable((await newProduct('Cart packs')).id)
+    const service = await newProduct('Cart service')
+    const items = [
+      { productId: first.id, stockUnitKey: 'piece', quantityMilliunits: 4000 },
+      { productId: first.id, stockUnitKey: 'piece', quantityMilliunits: 6000 },
+      { productId: second.id, stockUnitKey: pack, quantityMilliunits: 2000 },
+      { productId: second.id, stockUnitKey: 'piece', quantityMilliunits: 1000 },
+      { productId: service.id, quantityMilliunits: 1000 },
+      { quantityMilliunits: 1000 },
+    ]
+    const products = [{ ...first, stockOnHand: 6 }, { ...second, stockOnHand: 21 }, service]
+    assert.deepEqual(cartStockSuggestions(products, items, 'restock'), [
+      { productId: first.id, unitKey: 'piece', quantity: 4 },
+      { productId: second.id, unitKey: 'piece', quantity: 0 },
+    ])
+    assert.deepEqual(cartStockSuggestions(products, items, 'purchase'), [
+      { productId: first.id, unitKey: 'piece', quantity: 10 },
+      { productId: second.id, unitKey: pack, quantity: 2 },
+      { productId: second.id, unitKey: 'piece', quantity: 1 },
+    ])
+    const packsOnly = { ...second, stockUnits: second.stockUnits?.map((unit) => ({ ...unit, buy: unit.key === pack })) }
+    const single = [{ productId: second.id, stockUnitKey: 'piece', quantityMilliunits: 4000 }]
+    assert.deepEqual(cartStockSuggestions([packsOnly], single, 'purchase'), [
+      { productId: second.id, unitKey: pack, quantity: 1 },
+    ])
+  })
+
+  it('adds all selected cart stock in one transaction and rolls back a bad row', async () => {
+    await configure('BD')
+    const first = await enable((await newProduct('Restock pieces')).id, false, randomUUID())
+    const second = await enable((await newProduct('Restock packs')).id)
+    const rows = [
+      { id: randomUUID(), productId: first.id, unitKey: 'piece', quantity: 4, unitCostMinor: 100 },
+      { id: randomUUID(), productId: second.id, unitKey: pack, quantity: 2, unitCostMinor: 500 },
+    ]
+    await assert.rejects(addExistingStockBatch([rows[0], { ...rows[1], unitKey: randomUUID() }]), /available unit/)
+    assert.equal((await getStockProduct(first.id))?.stockOnHand, first.stockOnHand)
+    await assert.rejects(addExistingStockBatch([rows[0], { ...rows[0], id: randomUUID() }]), /only once/)
+    const movements = await addExistingStockBatch(rows)
+    assert.deepEqual(movements.map(({ quantityPieces, costMinor }) => [quantityPieces, costMinor]), [[4, 400], [20, 1000]])
+    assert.deepEqual((await addExistingStockBatch(rows)).map(({ id }) => id), rows.map(({ id }) => id))
+    assert.equal((await getStockProduct(first.id))?.stockOnHand, 4)
+    assert.equal((await getStockProduct(second.id))?.stockOnHand, 20)
   })
 
   it('posts stock independently and deducts the cart only when Checkout finalizes', async () => {

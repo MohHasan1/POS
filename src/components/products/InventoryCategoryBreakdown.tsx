@@ -17,7 +17,6 @@ export function InventoryCategoryBreakdown({ rows, categories, filter, dictionar
 }) {
   const copy = dictionary.inventoryStats
   const groups = inventoryByCategory(rows)
-  const total = groups.reduce((sum, group) => sum + group.stockCostMinor, 0)
   const money = (value: number | null) => value === null ? '—' : formatMoney(value, market, numberLocale)
   const number = (value: number) => value.toLocaleString(numberLocale)
   const names = new Map(categories.map(({ id, name }) => [id, name]))
@@ -37,7 +36,7 @@ export function InventoryCategoryBreakdown({ rows, categories, filter, dictionar
         </TableRow></TableHeader>
         <TableBody>
           {groups.map((group) => {
-            const share = total ? group.stockCostMinor / total * 100 : 0
+            const share = group.costShare
             return (
               <TableRow key={group.category}>
                 <TableCell><Link href={inventoryHref({ ...filter, category: group.category, page: 1 })}

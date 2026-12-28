@@ -11,7 +11,8 @@ import { dateInputToISOString } from '@/lib/calendar'
 import { MARKET_PROFILES, marketSupports } from '@/lib/market'
 import type { ProductSummary } from '@/lib/pos-types'
 import { finalizeInvoice, getInvoice } from '@/services/invoices'
-import { createMoneyPerson, getMoneyLedgerSummary } from '@/services/money'
+import { getCashReport } from '@/services/cash-report'
+import { createMoneyPerson, getInvoicePaymentSummaries, getMoneyLedgerSummary } from '@/services/money'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { buildSalesDashboard } from '@/services/sales-reporting'
 import { buildServiceBoardView } from '@/services/service-board'
@@ -44,6 +45,51 @@ describe('historical paper sales', () => {
       vatNumber: '310000000000003',
     })
   })
+
+  for (const country of ['SA', 'BD'] as const) {
+    it(`records a fully paid ${country} past sale once on the original day, with VAT excluded from cash activity`, async () => {
+      const market = MARKET_PROFILES[country]
+      if (country === 'BD') {
+        await updateShopSettings({
+          businessAddress: 'Dhaka, Bangladesh', countryCode: 'BD', sellerNameEnglish: 'Test Shop', secondaryLanguage: 'bn',
+        })
+      }
+      const date = '2026-01-07'
+      const issuedAt = new Date(dateInputToISOString(date, market))
+      const input = {
+        idempotencyKey: randomUUID(), invoiceType: 'sales' as const,
+        items: [{ descriptionEnglish: 'Paper sale', descriptionArabic: 'خدمة', quantityMilliunits: 1000,
+          unitPriceMinor: 1000, priceIncludesVat: false, vatCategory: 'standard' as const }],
+      }
+      const options = { entrySource: 'paperBackfill' as const, issuedAt, issuedAtPrecision: 'dateOnly' as const,
+        deductHistoricalStock: false, requirePaymentAccount: true }
+      const activity = async (day: string) => (await getCashReport({ period: 'custom', startDate: day, endDate: day },
+        market, 1, new Date('2026-01-09T12:00:00Z'))).activity.breakdown.salesReceived
+      const before = await activity(date)
+      const nextDay = await activity('2026-01-08')
+      await assert.rejects(finalizeInvoiceWithSettlement(input, options), /Cash or Bank/)
+      const cashAccount = country === 'SA' ? 'bank' : 'cash'
+      const { invoice } = await finalizeInvoiceWithSettlement(input, { ...options, cashAccount })
+      invoiceIds.push(invoice.id)
+      assert.equal(invoice.cashAccount, cashAccount)
+      assert.equal(invoice.totalMinor, country === 'SA' ? 1150 : 1000)
+      const retry = await finalizeInvoiceWithSettlement(input, { ...options, cashAccount })
+      assert.equal(retry.invoice.id, invoice.id)
+      const payload = await getPayload({ config })
+      const { docs } = await payload.find({ collection: 'cash-ledger', where: { source: { equals: `sale:${invoice.id}` } } })
+      assert.equal(docs.length, 1)
+      assert.equal(docs[0].effectiveAt, issuedAt.toISOString())
+      assert.equal(docs[0].cashMinor + docs[0].bankMinor, invoice.totalMinor)
+      const payment = (await getInvoicePaymentSummaries([invoice], { includeMethods: true })).get(invoice.id)
+      assert.equal(payment?.status, 'paid')
+      assert.deepEqual(payment?.methods, [cashAccount === 'bank' ? 'bank_transfer' : 'cash'])
+      assert.deepEqual(await activity(date), {
+        bankMinor: before.bankMinor + (cashAccount === 'bank' ? 1000 : 0),
+        cashMinor: before.cashMinor + (cashAccount === 'cash' ? 1000 : 0),
+      })
+      assert.deepEqual(await activity('2026-01-08'), nextDay)
+    })
+  }
 
   it('uses the original date and contributes to reports and Service Board totals', async () => {
     const market = MARKET_PROFILES.BD

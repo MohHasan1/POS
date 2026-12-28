@@ -7,6 +7,7 @@ import { z } from 'zod'
 
 import type { ActionResult } from './products'
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
+import { cashAccountSchema } from '@/lib/cash'
 import { marketSupports } from '@/lib/market'
 import { saleSettlementSchema } from '@/lib/sale-settlement-validation'
 import { stockUnitKeySchema } from '@/lib/stock'
@@ -18,7 +19,8 @@ const optionalText = z.string().trim().max(500).optional()
 const historicalSaleSchema = z.object({
   adjustedTotalMinor: z.number().int().min(0).max(maxAdjustedSubtotalMinor).optional(),
   customerPersonId: z.uuid().optional(),
-  deductHistoricalStock: z.boolean().optional(),
+  cashAccount: cashAccountSchema.optional(),
+  deductHistoricalStock: z.boolean({ error: 'Choose whether to deduct stock.' }),
   employeeId: z.uuid().nullable().optional(),
   externalReference: z
     .string()
@@ -53,7 +55,7 @@ const historicalSaleSchema = z.object({
     )
     .min(1, 'Add at least one item.'),
   settlement: saleSettlementSchema.optional(),
-})
+}).refine(({ settlement, cashAccount }) => !(settlement && cashAccount), 'Choose a payment method only for the amount received.')
 
 export type HistoricalSaleInput = z.input<typeof historicalSaleSchema>
 
@@ -84,6 +86,8 @@ export async function recordHistoricalSaleAction(
       },
       {
         entrySource: 'paperBackfill',
+        cashAccount: parsed.data.cashAccount,
+        requirePaymentAccount: true,
         deductHistoricalStock: parsed.data.deductHistoricalStock,
         externalReference: parsed.data.externalReference,
         issuedAt,
@@ -102,6 +106,11 @@ export async function recordHistoricalSaleAction(
     revalidatePath('/reports/print')
     revalidatePath('/service-board')
     revalidatePath('/stock', 'layout')
+    revalidatePath('/checkout')
+    revalidatePath('/products')
+    revalidatePath('/products/stats')
+    revalidatePath('/products/[id]', 'page')
+    revalidatePath('/payroll')
     return { ok: true, data: { id: invoice.id } }
   } catch (error) {
     return {

@@ -88,6 +88,10 @@ export const existingStockSchema = stockUnitQuantity.extend({
   unitCostSubminor: stockCostRateSchema.optional(),
 })
 
+export const existingStockBatchSchema = z.array(existingStockSchema).min(1).max(100)
+  .refine((rows) => new Set(rows.map(({ productId }) => productId)).size === rows.length &&
+    new Set(rows.map(({ id }) => id)).size === rows.length, 'Include each product only once.')
+
 export const countHistoryChangeSchema = z.object({
   productId: z.uuid(),
   movementId: z.uuid().optional(),

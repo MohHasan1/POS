@@ -7,16 +7,21 @@ import { Check } from 'lucide-react'
 import { buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-export function ChoiceGroup<Value extends string>({ label, value, options, onChange, disabled, className }: {
+export function ChoiceGroup<Value extends string>({ label, value, options, onChange, disabled, required, className }: {
   label: string
-  value: Value
+  value: Value | null
   options: readonly { value: Value; label: string }[]
   onChange: (value: Value) => void
   disabled?: boolean
+  required?: boolean
   className?: string
 }) {
   return (
-    <RadioGroup aria-label={label} value={value} onValueChange={onChange} disabled={disabled}
+    <RadioGroup aria-label={label} value={value ?? ''} disabled={disabled} required={required}
+      onValueChange={(selected) => {
+        const option = options.find(({ value }) => value === selected)
+        if (option) onChange(option.value)
+      }}
       className={cn('flex flex-wrap gap-2', className)}>
       {options.map((option) => (
         <Radio.Root key={option.value} value={option.value}

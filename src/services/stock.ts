@@ -2,14 +2,14 @@ import config from '@payload-config'
 import { getPayload, type Payload, type Where } from 'payload'
 
 import {
-  baseStockUnit, checkedStockAmount, countHistoryChangeSchema, existingStockSchema, generatedCodePrefix, stockCountFallback,
+  baseStockUnit, checkedStockAmount, countHistoryChangeSchema, existingStockBatchSchema, generatedCodePrefix, stockCountFallback,
   stockCountSchema, stockSettingsSchema, stockThresholdSchema, stockUnitDefinitionId,
   type StockThresholdInput,
   type CountHistoryChangeInput, type ExistingStockInput, type ProductStockUnit, type StockCountInput, type StockSettingsInput,
 } from '@/lib/stock'
 import type { Product, StockPurchase } from '@/payload-types'
 import { stockUnitDefinitionIdentity } from '@/lib/stock-unit-definitions'
-import { getTrackedProduct, prepareStockMovement, resolveStockUnit, saveStockMovement, withStockTransaction } from './stock-ledger'
+import { getTrackedProduct, prepareStockMovement, resolveStockUnit, saveStockMovement, withStockTransaction, type StockRequest } from './stock-ledger'
 import { stockRateSnapshot } from '@/lib/stock-cost-rate'
 import { countValue, resolveCountPrice, countPriceUnits } from '@/lib/stock-count-cost'
 import { getProductBuyingEstimates } from './product-pricing'
@@ -157,26 +157,53 @@ export async function adjustStockCount(input: StockCountInput) {
 }
 
 export async function addExistingStock(input: ExistingStockInput) {
-  const { id, productId, unitKey, quantity, unitCostMinor, unitCostSubminor } = existingStockSchema.parse(input)
-  return withStockTransaction(async (req) => {
-    const existing = await req.payload.findByID({ collection: 'stock-movements', id, req, depth: 0, disableErrors: true })
-    if (existing) return existing
-    await assertCountRequestAvailable(req, id)
-    const purchase = await req.payload.findByID({ collection: 'stock-purchases', id, req, depth: 0, disableErrors: true })
-    if (purchase) throw new Error('This restock is already recorded as a purchase.')
+  const [movement] = await addExistingStockBatch([input])
+  return movement
+}
 
-    const product = await getTrackedProduct(productId, req)
-    const unit = resolveStockUnit(product, unitKey, 'buy')
-    const pieces = quantity * unit.pieces
-    const estimates = await getProductBuyingEstimates([product], req)
-    const price = resolveCountPrice(product, estimates[product.id] ?? {}, unit.key, unitCostMinor, unitCostSubminor)
-    const movement = await prepareStockMovement(req, product, pieces, new Date().toISOString(),
-      { kind: 'count', note: 'Existing stock added from Quick Restock' }, checkedStockAmount(countValue(price, pieces)))
-    movement.countCostUnitKey = unit.key
-    movement.countCostSource = price?.source ?? 'unpriced'
-    movement.estimatedPieces = price ? 0 : pieces
-    return saveStockMovement(req, movement, id)
+export async function addExistingStockBatch(inputs: ExistingStockInput[]) {
+  const rows = existingStockBatchSchema.parse(inputs)
+  return withStockTransaction(async (req) => {
+    const movements = []
+    const postedAt = new Date().toISOString()
+    for (const row of rows) movements.push(await addExistingStockRow(req, row, postedAt))
+    return movements
   })
+}
+
+async function addExistingStockRow(req: StockRequest, input: ExistingStockInput, postedAt: string) {
+  const { id, productId, unitKey, quantity, unitCostMinor, unitCostSubminor } = input
+  const existing = await req.payload.findByID({ collection: 'stock-movements', id, req, depth: 0, disableErrors: true })
+  if (existing) {
+    const existingProduct = typeof existing.product === 'string' ? existing.product : existing.product.id
+    if (existing.kind !== 'count' || existingProduct !== productId || existing.countCostUnitKey !== unitKey) {
+      throw new Error('This restock was already saved with different details.')
+    }
+    return existing
+  }
+  await assertCountRequestAvailable(req, id)
+  const purchase = await req.payload.findByID({ collection: 'stock-purchases', id, req, depth: 0, disableErrors: true })
+  if (purchase) throw new Error('This restock is already recorded as a purchase.')
+
+  const product = await getTrackedProduct(productId, req)
+  const unit = resolveStockUnit(product, unitKey, 'buy')
+  const pieces = quantity * unit.pieces
+  const estimates = await getProductBuyingEstimates([product], req)
+  const price = resolveCountPrice(product, estimates[product.id] ?? {}, unit.key, unitCostMinor, unitCostSubminor)
+  const movement = await prepareStockMovement(req, product, pieces, postedAt,
+    { kind: 'count', note: 'Existing stock added from Quick Restock' }, checkedStockAmount(countValue(price, pieces)))
+  movement.countCostUnitKey = unit.key
+  movement.countCostSource = price?.source ?? 'unpriced'
+  movement.estimatedPieces = price ? 0 : pieces
+  return saveStockMovement(req, movement, id)
+}
+
+export async function getRestockProducts(ids: string[]) {
+  const payload = await getPayload({ config })
+  const { docs } = await payload.find({
+    collection: 'products', pagination: false, depth: 0, where: { id: { in: ids } },
+  })
+  return docs
 }
 
 export async function getStockProduct(id: string) {

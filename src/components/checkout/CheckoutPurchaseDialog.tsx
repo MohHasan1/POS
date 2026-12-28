@@ -6,14 +6,13 @@ import { useState } from 'react'
 import { StockPurchaseForm } from '@/components/stock/StockPurchaseForm'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
+import type { CartStockSuggestion } from '@/lib/cart-stock'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import type { ProductSummary } from '@/lib/pos-types'
-import { stockUnits, type CheckoutPurchaseInput } from '@/lib/stock'
+import type { CheckoutPurchaseInput } from '@/lib/stock'
 import type { MoneyPerson } from '@/payload-types'
-
-import type { CartItem } from './checkout-cart'
 
 export function CheckoutPurchaseSummary({ purchase, dictionary, market, locale }: {
   purchase: CheckoutPurchaseInput
@@ -26,9 +25,9 @@ export function CheckoutPurchaseSummary({ purchase, dictionary, market, locale }
     {' · '}<strong>{formatMoney(total, market, locale)}</strong></p>
 }
 
-export function CheckoutPurchaseDialog({ cart, products, requestedPieces, dictionary, market, locale,
+export function CheckoutPurchaseDialog({ suggestions, products, requestedPieces, dictionary, market, locale,
   people, today, purchase, disabled, onChange }: {
-  cart: CartItem[]
+  suggestions: CartStockSuggestion[]
   products: ProductSummary[]
   requestedPieces: ReadonlyMap<string, number>
   dictionary: Dictionary
@@ -42,14 +41,9 @@ export function CheckoutPurchaseDialog({ cart, products, requestedPieces, dictio
 }) {
   const [open, setOpen] = useState(false)
   const copy = dictionary.stock
-  const eligible = products.filter((product) => requestedPieces.has(product.id) && product.active && product.trackStock &&
-    stockUnits(product).some(({ buy }) => buy))
+  const ids = new Set(suggestions.map(({ productId }) => productId))
+  const eligible = products.filter(({ id }) => ids.has(id))
   if (!eligible.length && !purchase) return null
-
-  const preferredUnits = new Map<string, string>()
-  for (const item of cart) {
-    if (item.productId && item.stockUnitKey && !preferredUnits.has(item.productId)) preferredUnits.set(item.productId, item.stockUnitKey)
-  }
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -64,8 +58,8 @@ export function CheckoutPurchaseDialog({ cart, products, requestedPieces, dictio
             <DialogDescription>{copy.buyForSaleDescription}</DialogDescription>
           </DialogHeader>
           {open && <StockPurchaseForm dictionary={dictionary} market={market} people={people} products={eligible}
-            prices={{}} initialProductId={eligible.length === 1 ? eligible[0].id : undefined} today={today}
-            checkout={{ saved: purchase, requestedPieces, preferredUnits, onCancel: () => setOpen(false),
+            prices={{}} today={today}
+            checkout={{ saved: purchase, requestedPieces, suggestions, onCancel: () => setOpen(false),
               onSave: (draft) => { onChange(draft); setOpen(false) } }} />}
         </DialogContent>
       </Dialog>

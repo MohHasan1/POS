@@ -11,12 +11,12 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react'
 
 import { finalizeInvoiceAction } from '@/actions/checkout'
 import { recordHistoricalSaleAction } from '@/actions/historical-sales'
 import { EmployeeSelector } from '@/components/employees/EmployeeSelector'
-import { createSaleSettlementDraft, SaleSettlementPanel, saleSettlementInput } from '@/components/money/SaleSettlementPanel'
+import { createSaleSettlementDraft, saleSettlementInput } from '@/components/money/SaleSettlementPanel'
 import { CashAccountSelector } from '@/components/cash/CashAccountSelector'
 import { StockSaleWarning } from '@/components/stock/StockSaleWarning'
 import type { CashAccount } from '@/lib/cash'
@@ -38,10 +38,11 @@ import { Label } from '@/components/ui/label'
 import { Separator } from '@/components/ui/separator'
 import { Textarea } from '@/components/ui/textarea'
 import { dateInputToISOString, formatMarketDate, todayDateInput } from '@/lib/calendar'
+import { cartStockSuggestions } from '@/lib/cart-stock'
 import { estimateCartCosts, type CheckoutStockCosts } from '@/lib/checkout-cost'
 import { previewCheckoutPurchase } from '@/lib/checkout-purchase-preview'
 import type { Dictionary, Locale } from '@/lib/localization'
-import { localizedName, marketLocale, normalizedTranslations, type MarketProfile, type SecondaryLanguage } from '@/lib/market'
+import { marketLocale, normalizedTranslations, type MarketProfile, type SecondaryLanguage } from '@/lib/market'
 import { decimalToMinor, formatMoney, minorToDecimal } from '@/lib/money'
 import {
   DEFAULT_INVOICE_ADDRESS,
@@ -61,20 +62,12 @@ import type { ProductCategorySummary } from '@/lib/product-categories'
 import { CheckoutLineTotals } from './CheckoutLineTotals'
 import { CheckoutCatalog } from './CheckoutCatalog'
 import { CheckoutProductNames } from './CheckoutProductNames'
+import { HistoricalSaleHeader, HistoricalStockChoiceField, type HistoricalStockChoice } from './HistoricalSaleControls'
+import { SaleDialogSections, SaleTotal } from './SaleDialogSections'
 import { CheckoutPurchaseDialog, CheckoutPurchaseSummary } from './CheckoutPurchaseDialog'
 import { CheckoutQuickRestock } from './CheckoutQuickRestock'
 import { CheckoutTotalAdjustment } from './CheckoutTotalAdjustment'
 import { CheckoutBuyingPrice, CheckoutCostValue, sellingPriceLabel } from './CheckoutUnitPrices'
-
-function itemSecondaryName(item: CartItem, language: SecondaryLanguage) {
-  return localizedName(
-    normalizedTranslations(item.translations, {
-      ar: item.descriptionArabic,
-      bn: item.descriptionBangla,
-    }),
-    language,
-  )
-}
 
 export function CheckoutClient({
   autoTranslateProducts,
@@ -116,9 +109,11 @@ export function CheckoutClient({
   categories: ProductCategorySummary[]
 }) {
   const router = useRouter()
-  const [deductHistoricalStock, setDeductHistoricalStock] = useState(false)
+  const [historicalStock, setHistoricalStock] = useState<HistoricalStockChoice | null>(null)
+  const [historicalAccount, setHistoricalAccount] = useState<CashAccount | null>(null)
   const [cart, setCart] = useState<CartItem[]>(replacement?.cart ?? [])
   const [purchaseDraft, setPurchaseDraft] = useState<CheckoutPurchaseInput | null>(null)
+  const [restockedIds, setRestockedIds] = useState<string[]>([])
   const [invoiceType, setInvoiceType] = useState<'sales' | 'simplified' | 'standard'>(
     replacement?.invoiceType ?? (market.taxMode === 'none' ? 'sales' : 'simplified'),
   )
@@ -165,9 +160,14 @@ export function CheckoutClient({
   const adjustedSubtotalMinor = parsedSubtotal !== null && parsedSubtotal <= maxAdjustedSubtotalMinor ? parsedSubtotal : null
   const invalidAdjustedTotal = canAdjustTotal && adjustedSubtotal !== null && adjustedSubtotalMinor === null
   const calculated = applyInvoiceSubtotal(unadjustedLines, adjustedSubtotalMinor ?? undefined)
-  const deductFromStock = !historical || deductHistoricalStock
+  const deductFromStock = !historical || historicalStock === 'deduct'
   const requestedStock = stockSalePiecesByProduct(cart)
   const stockPreview = previewCheckoutPurchase(products, stockCosts, requestedStock, purchase)
+  const cartPurchases = useMemo(() => replacement ? [] : cartStockSuggestions(products, cart, 'purchase'),
+    [replacement, products, cart])
+  const restockIds = [...new Set(cartPurchases.map(({ productId }) => productId))]
+    .filter((id) => !stockPreview.added.has(id))
+  const purchaseSuggestions = cartPurchases.filter(({ productId }) => !restockedIds.includes(productId))
   const cartCosts = stockPreview.costs ? estimateCartCosts(stockPreview.costs, cart, deductFromStock) : []
   const invalidPurchase = purchase?.items.some(({ productId, unitKey }) => !requestedStock.has(productId) ||
     !products.some((product) => product.id === productId && product.active && product.trackStock &&
@@ -181,6 +181,8 @@ export function CheckoutClient({
   const showPaymentAccount = !historical && (replacement
     ? (remainder > 0 && !settlement.enabled) || (excess > 0 && refundNow)
     : !settlement.enabled && totals.totalMinor > 0)
+  const needsHistoricalPayment = historical && !settlement.enabled && totals.totalMinor > 0
+  const missingHistoricalChoice = historical && (!historicalStock || (needsHistoricalPayment && !historicalAccount))
   const cartQuantityMilliunits = cart.reduce((total, item) => total + item.quantityMilliunits * (item.piecesPerUnit ?? 1), 0)
   const cartQuantity = new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en-US', {
     maximumFractionDigits: 3,
@@ -270,6 +272,9 @@ export function CheckoutClient({
 
   function addProduct(product: ProductSummary, unit: ReturnType<typeof stockUnits>[number], quantityMilliunits = 1000) {
     const key = `product:${product.id}:${unit.key}`
+    if (restockedIds.includes(product.id) && !cart.some((item) => item.productId === product.id)) {
+      setRestockedIds((current) => current.filter((id) => id !== product.id))
+    }
     setQuantityInputs((current) => {
       const next = { ...current }
       delete next[key]
@@ -347,6 +352,11 @@ export function CheckoutClient({
     })
   }
 
+  function onRestocked(ids: string[]) {
+    setRestockedIds((current) => [...new Set([...current, ...ids])])
+    setError('')
+  }
+
   function updateHistoricalSaleDate(date: string) {
     setSaleDate(date)
     setSettlement((current) => ({
@@ -360,12 +370,14 @@ export function CheckoutClient({
   }
 
   function closeSaleConfirmation() {
+    setHistoricalStock(null)
+    setHistoricalAccount(null)
     setSaleConfirmationOpen(false)
     setAdjustedSubtotal(null)
   }
 
   function finalize() {
-    if (invalidAdjustedTotal || invalidPurchase) return
+    if (invalidAdjustedTotal || invalidPurchase || missingHistoricalChoice) return
     const parsedSettlement = saleSettlementInput(replacement && !remainder ? { ...settlement, enabled: false } : settlement, settlementTotals, market, dictionary)
     if (parsedSettlement.error) {
       setError(parsedSettlement.error)
@@ -390,7 +402,8 @@ export function CheckoutClient({
         ? await recordHistoricalSaleAction({
             adjustedTotalMinor: adjustedSubtotalMinor ?? undefined,
             customerPersonId: settlement.personId || undefined,
-            deductHistoricalStock,
+            cashAccount: needsHistoricalPayment ? historicalAccount ?? undefined : undefined,
+            deductHistoricalStock: historicalStock === 'deduct',
             employeeId,
             externalReference,
             idempotencyKey,
@@ -422,12 +435,12 @@ export function CheckoutClient({
       }
       if (historical) {
         setCart([])
+        setRestockedIds([])
         setPriceInputs({})
         setQuantityInputs({})
         setExternalReference('')
         setIdempotencyKey(crypto.randomUUID())
         setSettlement(createSaleSettlementDraft(saleDate))
-        setDeductHistoricalStock(false)
         closeSaleConfirmation()
         toast.success(dictionary.historicalSaleRecorded)
         return
@@ -481,9 +494,8 @@ export function CheckoutClient({
           </Badge>
         </div>
         {historical ? (
-          <div className="border-b bg-card p-3 text-sm font-medium">
-            {dictionary.historicalPaperSale}
-          </div>
+          <HistoricalSaleHeader dictionary={dictionary} date={saleDate} today={saleToday}
+            saudi={market.taxMode === 'saudiVat'} onDateChange={updateHistoricalSaleDate} />
         ) : market.taxMode === 'saudiVat' ? <div className="border-b bg-card p-2">
           <ChoiceGroup label={dictionary.invoiceType} value={invoiceType} onChange={setInvoiceType}
             options={[
@@ -491,6 +503,27 @@ export function CheckoutClient({
               { value: 'standard', label: dictionary.standardInvoice },
             ]} />
         </div> : <div className="border-b bg-card p-3 text-sm font-medium">{dictionary.salesInvoice}</div>}
+        {(cartPurchases.length > 0 || purchase) && (
+          <div className="space-y-2 border-b p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {restockIds.length > 0 && (
+                <CheckoutQuickRestock dictionary={dictionary} market={market} people={people} today={saleToday}
+                  request={{ cart, productIds: restockIds }} onRestocked={onRestocked}
+                  returnPath={historical ? '/historical-sales' : '/checkout'} disabled={!settingsReady || pending} />
+              )}
+              {!historical && !replacement && (
+                <CheckoutPurchaseDialog suggestions={purchaseSuggestions} products={products} requestedPieces={requestedStock}
+                  dictionary={dictionary} market={market} locale={moneyLocale} people={people} today={saleToday}
+                  purchase={purchase} disabled={!settingsReady || pending} onChange={(draft) => { setPurchaseDraft(draft); setError('') }} />
+              )}
+            </div>
+            {purchase && <p className="text-xs text-muted-foreground">{dictionary.stock.restockConflict}</p>}
+            {!historical && purchaseSuggestions.length < cartPurchases.length && (
+              <p className="text-xs text-muted-foreground">{dictionary.stock.alreadyRestocked}</p>
+            )}
+            {invalidPurchase && <p role="alert" className="text-sm text-destructive">{dictionary.stock.purchaseNoLongerMatches}</p>}
+          </div>
+        )}
         {cartScrollState.hasOverflow && (
           <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
             <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
@@ -560,8 +593,7 @@ export function CheckoutClient({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
-                    <CheckoutProductNames english={item.descriptionEnglish} secondary={itemSecondaryName(item, secondaryLanguage)}
-                      language={secondaryLanguage} className="text-sm" />
+                    <CheckoutProductNames english={item.descriptionEnglish} language="none" className="text-sm" />
                     {item.stockUnitName && <p className="text-xs text-muted-foreground">
                       {stockUnitLabel(item.stockUnitName, item.piecesPerUnit ?? 1, dictionary.stock.pieces)}
                     </p>}
@@ -569,11 +601,12 @@ export function CheckoutClient({
                   <div className="flex shrink-0 items-center gap-1.5">
                     <ProductInternalInfoButton dictionary={dictionary} name={item.descriptionEnglish}
                       info={product ? product.internalInfo : item.internalInfo} />
-                    {restockProduct?.trackStock && stockUnits(restockProduct).some(({ buy }) => buy) && (
+                    {restockProduct?.trackStock && !stockPreview.added.has(restockProduct.id) && stockUnits(restockProduct).some(({ buy }) => buy) && (
                       <CheckoutQuickRestock dictionary={dictionary} market={market} people={people} today={saleToday}
-                        productId={restockProduct.id} preferredUnitKey={item.stockUnitKey}
+                        request={{ productId: restockProduct.id, preferredUnitKey: item.stockUnitKey,
+                          requestedPieces: requestedStock.get(restockProduct.id) ?? 0 }} onRestocked={onRestocked}
                         returnPath={historical ? '/historical-sales' : '/checkout'}
-                        requestedPieces={requestedStock.get(restockProduct.id) ?? 0} disabled={!settingsReady || pending} />
+                        disabled={!settingsReady || pending} />
                     )}
                     <Button
                       aria-label={dictionary.remove}
@@ -706,78 +739,13 @@ export function CheckoutClient({
             </div>
           </div>
 
-          {!historical && invoiceType === 'standard' && (
-            <div className="grid gap-2 rounded-md bg-violet-100/60 p-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 dark:bg-violet-950/30">
-              <Input
-                className="bg-card"
-                placeholder={dictionary.buyerName}
-                value={buyer.name || ''}
-                onChange={(event) => setBuyer({ ...buyer, name: event.target.value })}
-              />
-              <Input
-                className="bg-card"
-                placeholder={dictionary.buyerVat}
-                inputMode="numeric"
-                value={buyer.vatNumber || ''}
-                onChange={(event) => setBuyer({ ...buyer, vatNumber: event.target.value })}
-              />
-              <Textarea
-                className="bg-card sm:col-span-2 lg:col-span-1 xl:col-span-2"
-                placeholder={dictionary.buyerAddress}
-                rows={2}
-                value={buyer.address || ''}
-                onChange={(event) => setBuyer({ ...buyer, address: event.target.value })}
-              />
-              <Input
-                className="bg-card sm:col-span-2 lg:col-span-1 xl:col-span-2"
-                placeholder={dictionary.buyerIdentification}
-                value={buyer.identification || ''}
-                onChange={(event) => setBuyer({ ...buyer, identification: event.target.value })}
-              />
-            </div>
-          )}
-
           {historical && (
-            <div className="grid gap-3 rounded-md bg-muted/60 p-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="historical-sale-date">
-                  {dictionary.originalSaleDate} <span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="historical-sale-date"
-                  type="date"
-                  max={defaultSaleDate}
-                  required
-                  value={saleDate}
-                  onChange={(event) => updateHistoricalSaleDate(event.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="historical-paper-reference">
-                  {dictionary.paperReference}
-                </Label>
-                <Input
-                  id="historical-paper-reference"
-                  maxLength={80}
-                  placeholder={dictionary.paperReferencePlaceholder}
-                  value={externalReference}
-                  onChange={(event) => setExternalReference(event.target.value)}
-                />
-              </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="historical-paper-reference">{dictionary.paperReference}</Label>
+              <Input id="historical-paper-reference" maxLength={80} placeholder={dictionary.paperReferencePlaceholder}
+                value={externalReference} onChange={(event) => setExternalReference(event.target.value)} />
             </div>
           )}
-
-          <EmployeeSelector
-            dictionary={dictionary}
-            employees={employees}
-            onValueChange={setEmployeeId}
-            value={employeeId}
-          />
-
-          {!historical && !replacement && <CheckoutPurchaseDialog cart={cart} products={products} requestedPieces={requestedStock}
-            dictionary={dictionary} market={market} locale={moneyLocale} people={people} today={saleToday}
-            purchase={purchase} disabled={!settingsReady || pending} onChange={(draft) => { setPurchaseDraft(draft); setError('') }} />}
-          {invalidPurchase && <p role="alert" className="text-sm text-destructive">{dictionary.stock.purchaseNoLongerMatches}</p>}
 
           {!settingsReady && (
             <p className="rounded-lg bg-warning-muted p-3 text-sm text-warning-text">
@@ -802,7 +770,7 @@ export function CheckoutClient({
               cart.length === 0 ||
               pending ||
               invalidPurchase ||
-              (historical && !saleDate)
+              (historical && (!saleDate || saleDate > saleToday))
             }
             onClick={() => {
               setError('')
@@ -834,53 +802,76 @@ export function CheckoutClient({
                 : historical ? dictionary.confirmHistoricalSaleTitle : dictionary.confirmCheckoutSaleTitle}
             </DialogTitle>
             <DialogDescription>
-              {(replacement ? dictionary.invoiceCredit.carryHelp : historical
-                ? dictionary.confirmHistoricalSaleDescription.replace(
-                    '{date}',
-                    historicalDateLabel,
-                  )
-                : dictionary.confirmCheckoutSaleDescription
-              ).replace('{amount}', formatMoney(totals.totalMinor, market, moneyLocale))}
+              {replacement ? dictionary.invoiceCredit.carryHelp : historical
+                ? dictionary.confirmHistoricalSaleDescription.replace('{date}', historicalDateLabel)
+                : dictionary.confirmCheckoutSaleDescription}
             </DialogDescription>
           </DialogHeader>
-          {purchase && <CheckoutPurchaseSummary purchase={purchase} dictionary={dictionary} market={market} locale={moneyLocale} />}
-          {canAdjustTotal && <CheckoutTotalAdjustment dictionary={dictionary} market={market} locale={moneyLocale}
-            originalMinor={originalSubtotalMinor} adjustedMinor={adjustedSubtotalMinor} totals={totals} value={adjustedSubtotal}
-            disabled={pending} onChange={setAdjustedSubtotal} />}
-          {replacement && <div className="space-y-2 rounded-lg bg-muted/60 p-3 text-sm">
-            <p>{dictionary.invoiceCredit.carried} · <strong>{formatMoney(carried, market, moneyLocale)}</strong></p>
-            <p>{dictionary.invoiceCredit.additional} · <strong>{formatMoney(remainder, market, moneyLocale)}</strong></p>
-            {excess > 0 && <Label className="flex items-center gap-2">
-              <Checkbox checked={refundNow} onCheckedChange={(checked) => setRefundNow(checked === true)} />
-              {dictionary.invoiceCredit.now} · {formatMoney(excess, market, moneyLocale)}
-            </Label>}
-            <Label htmlFor="replacement-reason">{dictionary.invoiceCredit.reason}</Label>
-            <Textarea id="replacement-reason" dir="rtl" maxLength={500} value={replacementReason} onChange={(event) => setReplacementReason(event.target.value)} />
-          </div>}
-          {showPaymentAccount && (
-            <CashAccountSelector dictionary={dictionary} value={cashAccount} onChange={setCashAccount}
-              bankPending={bankPending} onBankPending={replacement && !remainder ? undefined : setBankPending} />
-          )}
-          {historical && cart.some(({ stockUnitKey }) => stockUnitKey) && (
-            <Label className="flex items-start gap-2">
-              <Checkbox checked={deductHistoricalStock} onCheckedChange={(checked) => setDeductHistoricalStock(checked === true)} />
-              <span>{dictionary.stock.deductHistorical}<span className="block text-xs text-muted-foreground">{dictionary.stock.deductHint}</span></span>
-            </Label>
-          )}
-          <StockSaleWarning dictionary={dictionary} products={shortages} />
-          {(!replacement || remainder > 0) && <SaleSettlementPanel
-            cashAndBankOnly={!historical}
+          <SaleDialogSections
             dictionary={dictionary}
-            idPrefix="checkout-settlement"
-            market={market}
-            paidAmountLabel={historical ? dictionary.paidOnSaleDateOptional : undefined}
-            people={people}
-            showOptionalPerson
-            today={saleToday}
-            totals={settlementTotals}
-            value={settlement}
-            onChange={setSettlement}
-          />}
+            details={<>
+              <SaleTotal label={dictionary.total} amount={formatMoney(totals.totalMinor, market, moneyLocale)} />
+              {purchase && <CheckoutPurchaseSummary purchase={purchase} dictionary={dictionary} market={market} locale={moneyLocale} />}
+              {canAdjustTotal && <CheckoutTotalAdjustment dictionary={dictionary} market={market} locale={moneyLocale}
+                originalMinor={originalSubtotalMinor} adjustedMinor={adjustedSubtotalMinor} totals={totals} value={adjustedSubtotal}
+                disabled={pending} onChange={setAdjustedSubtotal} />}
+              {replacement && <div className="space-y-2">
+                <Label htmlFor="replacement-reason">{dictionary.invoiceCredit.reason}</Label>
+                <Textarea id="replacement-reason" dir="rtl" maxLength={500} value={replacementReason} onChange={(event) => setReplacementReason(event.target.value)} />
+              </div>}
+              {historical && (
+                <HistoricalStockChoiceField dictionary={dictionary} value={historicalStock} onChange={setHistoricalStock}
+                  hasStock={cart.some(({ stockUnitKey }) => Boolean(stockUnitKey))} disabled={pending} />
+              )}
+              <StockSaleWarning dictionary={dictionary} products={shortages} />
+            </>}
+            staff={<EmployeeSelector dictionary={dictionary} employees={employees}
+              onValueChange={setEmployeeId} value={employeeId} />}
+            customer={!historical && invoiceType === 'standard' && (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input className="bg-card" aria-label={dictionary.buyerName} placeholder={dictionary.buyerName}
+                  value={buyer.name || ''} onChange={(event) => setBuyer({ ...buyer, name: event.target.value })} />
+                <Input className="bg-card" aria-label={dictionary.buyerVat} placeholder={dictionary.buyerVat} inputMode="numeric"
+                  value={buyer.vatNumber || ''} onChange={(event) => setBuyer({ ...buyer, vatNumber: event.target.value })} />
+                <Textarea className="bg-card sm:col-span-2" aria-label={dictionary.buyerAddress} placeholder={dictionary.buyerAddress}
+                  rows={2} value={buyer.address || ''} onChange={(event) => setBuyer({ ...buyer, address: event.target.value })} />
+                <Input className="bg-card sm:col-span-2" aria-label={dictionary.buyerIdentification} placeholder={dictionary.buyerIdentification}
+                  value={buyer.identification || ''} onChange={(event) => setBuyer({ ...buyer, identification: event.target.value })} />
+              </div>
+            )}
+            payment={<>
+              {replacement && <div className="space-y-2">
+                <p>{dictionary.invoiceCredit.carried} · <strong>{formatMoney(carried, market, moneyLocale)}</strong></p>
+                <p>{dictionary.invoiceCredit.additional} · <strong>{formatMoney(remainder, market, moneyLocale)}</strong></p>
+                {excess > 0 && <Label className="flex items-center gap-2">
+                  <Checkbox checked={refundNow} onCheckedChange={(checked) => setRefundNow(checked === true)} />
+                  {dictionary.invoiceCredit.now} · {formatMoney(excess, market, moneyLocale)}
+                </Label>}
+              </div>}
+              {needsHistoricalPayment && (
+                <>
+                  <CashAccountSelector dictionary={dictionary} value={historicalAccount} onChange={setHistoricalAccount}
+                    required disabled={pending} />
+                  <p className="text-sm text-muted-foreground">{dictionary.pastSalePaymentHelp}</p>
+                </>
+              )}
+              {showPaymentAccount && (
+                <CashAccountSelector dictionary={dictionary} value={cashAccount} onChange={setCashAccount}
+                  bankPending={bankPending} onBankPending={replacement && !remainder ? undefined : setBankPending} />
+              )}
+            </>}
+            settlement={replacement && !remainder ? undefined : {
+              cashAndBankOnly: !historical,
+              idPrefix: 'checkout-settlement',
+              market,
+              paidAmountLabel: historical ? dictionary.paidOnSaleDateOptional : undefined,
+              people,
+              today: saleToday,
+              totals: settlementTotals,
+              value: settlement,
+              onChange: setSettlement,
+            }}
+          />
           {error && (
             <p className="text-sm text-destructive" role="alert">
               {error}
@@ -895,7 +886,7 @@ export function CheckoutClient({
             >
               {dictionary.cancel}
             </Button>
-            <Button type="button" variant="success" size="xl" disabled={pending || invalidAdjustedTotal}
+            <Button type="button" variant="success" size="xl" disabled={pending || invalidAdjustedTotal || missingHistoricalChoice}
               aria-busy={pending} onClick={finalize}>
               {pending
                 ? historical

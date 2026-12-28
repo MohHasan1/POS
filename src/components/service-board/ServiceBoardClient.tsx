@@ -22,7 +22,8 @@ import {
 } from '@/actions/service-board'
 import { EmployeeSelector } from '@/components/employees/EmployeeSelector'
 import { useCanRefreshPos } from '@/components/access/PosAccessBoundary'
-import { createSaleSettlementDraft, SaleSettlementPanel, saleSettlementInput } from '@/components/money/SaleSettlementPanel'
+import { createSaleSettlementDraft, saleSettlementInput } from '@/components/money/SaleSettlementPanel'
+import { SaleDialogSections, SaleTotal } from '@/components/checkout/SaleDialogSections'
 import { CashAccountSelector } from '@/components/cash/CashAccountSelector'
 import type { CashAccount } from '@/lib/cash'
 import { ProductForm } from '@/components/products/ProductForm'
@@ -814,152 +815,136 @@ export function ServiceBoardClient({
             <DialogDescription>{dictionary.serviceBoardDescription}</DialogDescription>
           </DialogHeader>
           <form onSubmit={submitSale} aria-busy={pending} className="space-y-4">
-            <section className="space-y-2">
-              <h3 className="text-sm font-semibold">{dictionary.services}</h3>
-              {saleRows.map((row) => {
-                const product = visibleProducts.find((candidate) => candidate.id === row.productId)!
-                const units = product.trackStock ? stockUnits(product).filter(({ key, sell }) =>
-                  sell && !saleRows.some((other) => other.id !== row.id && other.productId === row.productId && other.unitKey === key)) : []
-                const selectedUnit = units.find(({ key }) => key === row.unitKey)
-                const unitItems = units.map((unit) => ({
-                  value: unit.key,
-                  label: `${stockUnitLabel(unit.name, unit.pieces, dictionary.stock.pieces)} · ${formatMoney(unit.priceMinor, view.market, dateLocale)}`,
-                }))
-                return (
-                  <div
-                    key={row.id}
-                    className="grid items-end gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-[1fr_140px_110px_auto]"
-                  >
-                    <div className="min-w-0">
-                      <p className="font-medium">{localizedProductName(product)}</p>
-                      <p className="text-xs text-muted-foreground" dir="rtl">
-                        {secondaryProductName(product, view.secondaryLanguage)}
-                      </p>
-                      {!!units.length && (
-                        <Select items={unitItems} value={row.unitKey} onValueChange={(key) => {
-                          const unit = units.find((candidate) => candidate.key === key)
-                          if (unit) updateSaleRow(row.id, { unitKey: unit.key, price: minorToDecimal(unit.priceMinor, view.market) })
-                        }}>
-                          <SelectTrigger aria-label={dictionary.stock.unit} className="mt-1 w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>{unitItems.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-                        </Select>
-                      )}
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor={`sale-price-${row.id}`}>
-                        {selectedUnit ? stockPricePerUnit(dictionary.price, selectedUnit.name, dictionary) : dictionary.price}
-                      </Label>
-                      <Input
-                        id={`sale-price-${row.id}`}
-                        inputMode="decimal"
-                        value={row.price}
-                        onChange={(event) =>
-                          updateSaleRow(row.id, { price: event.target.value })
-                        }
-                        required
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor={`sale-quantity-${row.id}`}>{dictionary.quantity}</Label>
-                      <Input
-                        id={`sale-quantity-${row.id}`}
-                        inputMode={product.trackStock ? 'numeric' : 'decimal'}
-                        value={row.quantity}
-                        onChange={(event) => {
-                          if ((product.trackStock ? /^\d*$/ : /^\d*(?:\.\d{0,3})?$/).test(event.target.value)) {
-                            updateSaleRow(row.id, { quantity: event.target.value })
-                          }
-                        }}
-                        required
-                      />
-                    </div>
-                    <Button
-                      type="button"
-                      size="icon"
-                      variant="destructive-subtle"
-                      disabled={saleRows.length === 1}
-                      aria-label={dictionary.removeService}
-                      title={dictionary.removeService}
-                      onClick={() =>
-                        setSaleRows((rows) =>
-                          rows.filter((candidate) => candidate.id !== row.id),
-                        )
-                      }
+            <SaleDialogSections
+              dictionary={dictionary}
+              details={<>
+                {saleRows.map((row) => {
+                  const product = visibleProducts.find((candidate) => candidate.id === row.productId)!
+                  const units = product.trackStock ? stockUnits(product).filter(({ key, sell }) =>
+                    sell && !saleRows.some((other) => other.id !== row.id && other.productId === row.productId && other.unitKey === key)) : []
+                  const selectedUnit = units.find(({ key }) => key === row.unitKey)
+                  const unitItems = units.map((unit) => ({
+                    value: unit.key,
+                    label: `${stockUnitLabel(unit.name, unit.pieces, dictionary.stock.pieces)} · ${formatMoney(unit.priceMinor, view.market, dateLocale)}`,
+                  }))
+                  return (
+                    <div
+                      key={row.id}
+                      className="grid items-end gap-2 rounded-lg bg-muted/40 p-3 sm:grid-cols-[1fr_140px_110px_auto]"
                     >
-                      <Trash2 />
-                    </Button>
-                  </div>
-                )
-              })}
+                      <div className="min-w-0">
+                        <p className="font-medium">{localizedProductName(product)}</p>
+                        <p className="text-xs text-muted-foreground" dir="rtl">
+                          {secondaryProductName(product, view.secondaryLanguage)}
+                        </p>
+                        {!!units.length && (
+                          <Select items={unitItems} value={row.unitKey} onValueChange={(key) => {
+                            const unit = units.find((candidate) => candidate.key === key)
+                            if (unit) updateSaleRow(row.id, { unitKey: unit.key, price: minorToDecimal(unit.priceMinor, view.market) })
+                          }}>
+                            <SelectTrigger aria-label={dictionary.stock.unit} className="mt-1 w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>{unitItems.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                          </Select>
+                        )}
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor={`sale-price-${row.id}`}>
+                          {selectedUnit ? stockPricePerUnit(dictionary.price, selectedUnit.name, dictionary) : dictionary.price}
+                        </Label>
+                        <Input
+                          id={`sale-price-${row.id}`}
+                          inputMode="decimal"
+                          value={row.price}
+                          onChange={(event) =>
+                            updateSaleRow(row.id, { price: event.target.value })
+                          }
+                          required
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor={`sale-quantity-${row.id}`}>{dictionary.quantity}</Label>
+                        <Input
+                          id={`sale-quantity-${row.id}`}
+                          inputMode={product.trackStock ? 'numeric' : 'decimal'}
+                          value={row.quantity}
+                          onChange={(event) => {
+                            if ((product.trackStock ? /^\d*$/ : /^\d*(?:\.\d{0,3})?$/).test(event.target.value)) {
+                              updateSaleRow(row.id, { quantity: event.target.value })
+                            }
+                          }}
+                          required
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="destructive-subtle"
+                        disabled={saleRows.length === 1}
+                        aria-label={dictionary.removeService}
+                        title={dictionary.removeService}
+                        onClick={() =>
+                          setSaleRows((rows) =>
+                            rows.filter((candidate) => candidate.id !== row.id),
+                          )
+                        }
+                      >
+                        <Trash2 />
+                      </Button>
+                    </div>
+                  )
+                })}
 
-              {remainingSaleProducts.length > 0 && (
-                <Select value={null} onValueChange={addSaleRow}>
-                  <SelectTrigger aria-label={dictionary.selectService} className="w-full bg-background">
-                    <SelectValue>{dictionary.selectService}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent align="start">
-                    {remainingSaleProducts.map((product) => (
-                      <SelectItem key={product.id} value={product.id}>
-                        {localizedProductName(product)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                {remainingSaleProducts.length > 0 && (
+                  <Select value={null} onValueChange={addSaleRow}>
+                    <SelectTrigger aria-label={dictionary.selectService} className="w-full bg-background">
+                      <SelectValue>{dictionary.selectService}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      {remainingSaleProducts.map((product) => (
+                        <SelectItem key={product.id} value={product.id}>
+                          {localizedProductName(product)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+
+                <SaleTotal label={dictionary.total} amount={formatMoney(saleTotalMinor, view.market, dateLocale)} />
+                <StockSaleWarning dictionary={dictionary} products={shortages} />
+              </>}
+              staff={<EmployeeSelector dictionary={dictionary} employees={employees}
+                onValueChange={setEmployeeId} value={employeeId} />}
+              customer={
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input name="customerName" maxLength={160} aria-label={dictionary.customerName} placeholder={dictionary.customerName}
+                    value={customerName} onChange={(event) => setCustomerName(event.target.value)} />
+                  <Input name="customerPhone" maxLength={40} aria-label={dictionary.customerPhone} placeholder={dictionary.customerPhone}
+                    value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} />
+                  <Textarea className="sm:col-span-2" name="note" maxLength={500} rows={2}
+                    aria-label={dictionary.serviceNote} placeholder={dictionary.serviceNote} />
+                </div>
+              }
+              payment={!settlement.enabled && saleTotalMinor > 0 && (
+                <CashAccountSelector dictionary={dictionary} value={cashAccount} onChange={setCashAccount}
+                  bankPending={bankPending} onBankPending={setBankPending} />
               )}
-
-              <div className="flex items-center justify-between rounded-lg bg-primary/10 px-4 py-3">
-                <span className="font-medium">{dictionary.total}</span>
-                <strong className="text-lg tabular-nums">
-                  {formatMoney(saleTotalMinor, view.market, dateLocale)}
-                </strong>
-              </div>
-            </section>
-
-            <EmployeeSelector
-              dictionary={dictionary}
-              employees={employees}
-              onValueChange={setEmployeeId}
-              value={employeeId}
-            />
-            <StockSaleWarning dictionary={dictionary} products={shortages} />
-
-            {!settlement.enabled && saleTotalMinor > 0 && (
-              <CashAccountSelector dictionary={dictionary} value={cashAccount} onChange={setCashAccount}
-                bankPending={bankPending} onBankPending={setBankPending} />
-            )}
-            <SaleSettlementPanel
-              cashAndBankOnly
-              dictionary={dictionary}
-              idPrefix="service-board-settlement"
-              market={view.market}
-              people={people}
-              showOptionalPerson
-              today={todayDate}
-              totals={saleTotals}
-              value={settlement}
-              onChange={setSettlement}
-              onPersonSelected={(person) => {
-                setCustomerName(person.name)
-                setCustomerPhone(person.phone || '')
+              settlement={{
+                cashAndBankOnly: true,
+                idPrefix: 'service-board-settlement',
+                market: view.market,
+                people,
+                today: todayDate,
+                totals: saleTotals,
+                value: settlement,
+                onChange: setSettlement,
+                onPersonSelected: (person) => {
+                  setCustomerName(person.name)
+                  setCustomerPhone(person.phone || '')
+                },
               }}
             />
-
-            <section className="space-y-2">
-              <h3 className="text-sm font-semibold">{dictionary.customerInformation}</h3>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Input name="customerName" maxLength={160} placeholder={dictionary.customerName} value={customerName} onChange={(event) => setCustomerName(event.target.value)} />
-                <Input name="customerPhone" maxLength={40} placeholder={dictionary.customerPhone} value={customerPhone} onChange={(event) => setCustomerPhone(event.target.value)} />
-                <Textarea
-                  className="sm:col-span-2"
-                  name="note"
-                  maxLength={500}
-                  rows={2}
-                  placeholder={dictionary.serviceNote}
-                />
-              </div>
-            </section>
 
             {error && (
               <p className="text-sm text-destructive" role="alert">
