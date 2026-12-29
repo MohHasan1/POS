@@ -1,11 +1,12 @@
-import { Search } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 
-import { Button, buttonVariants } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
+import { InvoiceHistoryFilters } from '@/components/invoices/InvoiceHistoryFilters'
 import { InvoicePaymentBadge } from '@/components/invoices/InvoicePaymentBadge'
 import { PageHeader } from '@/components/layout/PageHeader'
-import { Input } from '@/components/ui/input'
+import { Pagination } from '@/components/ui/pagination'
 import {
   Table,
   TableEmpty,
@@ -16,13 +17,14 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { invoicePaymentMethodLabel } from '@/lib/invoice-payment-methods'
+import { invoiceDateBounds, invoiceHistoryHref, invoiceHistoryQuery, type InvoiceHistoryParams } from '@/lib/invoice-history'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
-import { formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
+import { formatMarketDate, formatMarketDateTime, todayDateInput } from '@/lib/calendar'
 import { getDocumentMarket, marketLocale } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import { cn } from '@/lib/utils'
-import { getInvoices } from '@/services/invoices'
+import { getInvoiceHistory } from '@/services/invoices'
 import { getInvoicePaymentSummaries } from '@/services/money'
 import { getMarketContext } from '@/services/settings'
 
@@ -31,16 +33,18 @@ export const metadata: Metadata = { title: 'Invoices' }
 export default async function InvoicesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string | string[] }>
+  searchParams: Promise<InvoiceHistoryParams>
 }) {
   const query = await searchParams
   await requirePosAccess('/invoices', query)
-  const q = (Array.isArray(query.q) ? query.q[0] : query.q)?.trim() ?? ''
-  const [{ dictionary, locale }, invoices, { profile }] = await Promise.all([
-    getDictionary(),
-    getInvoices(q),
-    getMarketContext(),
-  ])
+  const filter = invoiceHistoryQuery(query)
+  const [{ dictionary, locale }, { profile }] = await Promise.all([getDictionary(), getMarketContext()])
+  const history = await getInvoiceHistory(filter.search, filter.page, invoiceDateBounds(filter, profile))
+  const { docs: invoices, totalPages } = history
+  const currentPage = history.page ?? 1
+  if (query.page !== undefined && query.page !== String(currentPage)) {
+    redirect(invoiceHistoryHref({ ...filter, page: currentPage }))
+  }
   const paymentSummaries = await getInvoicePaymentSummaries(invoices, { includeMethods: true })
   const showNet = profile.taxMode === 'saudiVat'
 
@@ -49,14 +53,7 @@ export default async function InvoicesPage({
       <PageHeader title={dictionary.invoices} description={dictionary.invoiceHistoryDescription}
         navigation={showNet && <Link href="/credit-notes" className={buttonVariants({ variant: 'outline' })}>{dictionary.invoiceCredit.titlePlural}</Link>} />
       <section className="rounded-lg border bg-background">
-        <form className="flex gap-2 border-b p-3" role="search">
-          <div className="relative w-full max-w-sm">
-            <Search className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground" aria-hidden="true" />
-            <Input className="pl-8" defaultValue={q} name="q" aria-label={dictionary.search}
-              placeholder={`${dictionary.invoiceNumber} / ${dictionary.paperReference}`} />
-          </div>
-          <Button variant="outline" type="submit">{dictionary.search}</Button>
-        </form>
+        <InvoiceHistoryFilters key={invoiceHistoryHref(filter)} filter={filter} dictionary={dictionary} today={todayDateInput(profile)} />
         <Table>
           <TableHeader>
             <TableRow>
@@ -110,7 +107,7 @@ export default async function InvoicesPage({
                   )}
                 </TableCell>
                 <TableCell className="text-right">
-                  <Link href={{ pathname: `/invoices/${encodeURIComponent(invoice.id)}`, query: q ? { q } : undefined }}
+                  <Link href={invoiceHistoryHref(filter, invoice.id)}
                     className={cn(buttonVariants({ size: 'sm', variant: 'outline' }))}>{dictionary.open}</Link>
                 </TableCell>
               </TableRow>
@@ -121,6 +118,8 @@ export default async function InvoicesPage({
           </TableBody>
         </Table>
       </section>
+      <Pagination dictionary={dictionary} locale={locale} page={currentPage} total={totalPages}
+        href={(nextPage) => invoiceHistoryHref({ ...filter, page: nextPage })} />
     </div>
   )
 }

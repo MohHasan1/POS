@@ -70,6 +70,18 @@ export function cashTenderResult(amount: string, totalMinor: number, profile: Pi
     : { status: 'ready' as const, amountMinor: difference }
 }
 
+export function invoiceCashChange(received: string, totalMinor: number, vatMinor: number, market: MarketProfile) {
+  const total = cashTenderResult(received, totalMinor, market)
+  if (market.taxMode !== 'saudiVat' || vatMinor <= 0) {
+    return [{ label: 'total' as const, amount: totalMinor, result: total }]
+  }
+  const netMinor = totalMinor - vatMinor
+  return [
+    { label: 'totalIncludingVat' as const, amount: totalMinor, result: total },
+    { label: 'totalExcludingVat' as const, amount: netMinor, result: cashTenderResult(received, netMinor, market) },
+  ]
+}
+
 export function formatQuantity(quantityMilliunits: number, locale = 'en-SA'): string {
   return (quantityMilliunits / 1000).toLocaleString(locale, {
     maximumFractionDigits: 3,

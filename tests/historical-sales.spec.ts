@@ -10,9 +10,11 @@ import { InvoiceBody } from '@/components/invoices/InvoiceBody'
 import { dateInputToISOString } from '@/lib/calendar'
 import { MARKET_PROFILES, marketSupports } from '@/lib/market'
 import type { ProductSummary } from '@/lib/pos-types'
-import { finalizeInvoice, getInvoice } from '@/services/invoices'
+import { finalizeInvoice, getInvoice, getInvoiceHistory } from '@/services/invoices'
+import { correctHistoricalSaleNumber } from '@/services/historical-sale-corrections'
 import { getCashReport } from '@/services/cash-report'
-import { createMoneyPerson, getInvoicePaymentSummaries, getMoneyLedgerSummary } from '@/services/money'
+import { correctHistoricalSaleDate } from '@/services/historical-sale-date'
+import { createMoneyPayment, createMoneyPerson, getInvoiceMoneyAccount, getInvoicePaymentSummaries, getMoneyLedgerSummary } from '@/services/money'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
 import { buildSalesDashboard } from '@/services/sales-reporting'
 import { buildServiceBoardView } from '@/services/service-board'
@@ -27,7 +29,10 @@ let productId = ''
 describe('historical paper sales', () => {
   afterEach(async () => {
     const payload = await getPayload({ config })
-    for (const id of paymentIds.splice(0)) await payload.delete({ collection: 'money-payments', id })
+    for (const id of paymentIds.splice(0)) {
+      await payload.delete({ collection: 'cash-ledger', where: { source: { equals: `payment:${id}` } } })
+      await payload.delete({ collection: 'money-payments', id })
+    }
     for (const id of accountIds.splice(0)) await payload.delete({ collection: 'money-accounts', id })
     for (const id of invoiceIds.splice(0)) {
       await payload.delete({ collection: 'cash-ledger', where: { source: { equals: `sale:${id}` } } })
@@ -88,8 +93,115 @@ describe('historical paper sales', () => {
         cashMinor: before.cashMinor + (cashAccount === 'cash' ? 1000 : 0),
       })
       assert.deepEqual(await activity('2026-01-08'), nextDay)
+
+      const change = { invoiceId: invoice.id, originalDate: date, saleDate: '2026-01-08', paymentIds: [] }
+      const original = await getInvoice(invoice.id)
+      assert.ok(original)
+      assert.equal(await correctHistoricalSaleDate(change), undefined)
+      assert.equal(await correctHistoricalSaleDate(change), 'changed')
+      const updated = await getInvoice(invoice.id)
+      assert.ok(updated)
+      assert.deepEqual(updated, {
+        ...original, updatedAt: updated.updatedAt, issuedAt: dateInputToISOString(change.saleDate, market),
+      })
+      assert.deepEqual(await activity(date), before)
+      assert.deepEqual(await activity(change.saleDate), {
+        bankMinor: nextDay.bankMinor + (cashAccount === 'bank' ? 1000 : 0),
+        cashMinor: nextDay.cashMinor + (cashAccount === 'cash' ? 1000 : 0),
+      })
+      const newDay = buildSalesDashboard([updated], new Date('2026-01-08T12:00:00Z'), market, market.defaultSecondaryLanguage)
+      assert.equal(newDay.today.totalMinor, invoice.totalMinor)
+      const newPayment = (await getInvoicePaymentSummaries([updated], { includeMethods: true })).get(invoice.id)
+      assert.deepEqual(newPayment, payment)
     })
   }
+
+  it('renames a historical record, keeps earlier numbers searchable and reserves them for future allocations', async () => {
+    const market = MARKET_PROFILES.SA
+    const issuedAt = new Date(dateInputToISOString('2025-09-01', market))
+    const create = async () => {
+      const invoice = await finalizeInvoice({
+        idempotencyKey: randomUUID(), invoiceType: 'sales',
+        items: [{ descriptionEnglish: 'Paper sale', descriptionArabic: 'خدمة', quantityMilliunits: 1000,
+          unitPriceMinor: 8500, priceIncludesVat: false, vatCategory: 'standard' }],
+      }, { issuedAt, issuedAtPrecision: 'dateOnly', entrySource: 'paperBackfill', cashAccount: 'cash' })
+      invoiceIds.push(invoice.id)
+      return invoice
+    }
+    const invoice = await create()
+    const originalNumber = invoice.invoiceNumber
+    const change = { invoiceId: invoice.id, originalNumber, invoiceNumber: 'Paper/2025-08' }
+    assert.equal(await correctHistoricalSaleNumber({ ...change, invoiceNumber: '   ' }), 'invalidNumber')
+    assert.equal(await correctHistoricalSaleNumber({ ...change, invoiceNumber: 'INV-20250901-0010' }), 'reserved')
+    assert.equal(await correctHistoricalSaleNumber(change), undefined)
+    assert.equal(await correctHistoricalSaleNumber(change), 'changed')
+    const updated = await getInvoice(invoice.id)
+    assert.ok(updated)
+    assert.deepEqual(updated, { ...invoice, invoiceNumber: change.invoiceNumber, previousNumbers: updated.previousNumbers,
+      updatedAt: updated.updatedAt })
+    assert.deepEqual(updated.previousNumbers?.map(({ number }) => number), [originalNumber])
+    const next = await create()
+    assert.equal(next.invoiceNumber, 'PAST-20250901-0002')
+    const second = { invoiceId: next.id, originalNumber: next.invoiceNumber, invoiceNumber: originalNumber }
+    assert.equal(await correctHistoricalSaleNumber(second), 'duplicate')
+    assert.equal(await correctHistoricalSaleNumber({ ...second, invoiceNumber: change.invoiceNumber }), 'duplicate')
+    for (const number of [change.invoiceNumber, originalNumber]) {
+      assert.deepEqual((await getInvoiceHistory(number, 1)).docs.map(({ id }) => id), [invoice.id])
+    }
+    const payload = await getPayload({ config })
+    const { docs: receipts } = await payload.find({ collection: 'cash-ledger', where: { source: { equals: `sale:${invoice.id}` } } })
+    assert.equal(receipts.length, 1)
+    assert.equal(receipts[0].note, change.invoiceNumber)
+    assert.equal(receipts[0].cashMinor, invoice.totalMinor)
+    assert.equal(await correctHistoricalSaleNumber({ ...change, originalNumber: change.invoiceNumber, invoiceNumber: originalNumber }), undefined)
+    assert.equal((await getInvoice(invoice.id))?.invoiceNumber, originalNumber)
+  })
+
+  it('moves a selected partial receipt and the balance date while preserving later collections', async () => {
+    const market = MARKET_PROFILES.SA
+    const originalDate = '2025-04-03'
+    const customer = await createMoneyPerson({ name: 'Past sale customer' })
+    personIds.push(customer.id)
+    const { invoice, account, initialPayment } = await finalizeInvoiceWithSettlement({
+      idempotencyKey: randomUUID(), invoiceType: 'sales',
+      items: [{ descriptionEnglish: 'Paper sale', descriptionArabic: 'خدمة', quantityMilliunits: 1000,
+        unitPriceMinor: 1000, priceIncludesVat: false, vatCategory: 'standard' }],
+    }, {
+      entrySource: 'paperBackfill', issuedAt: new Date(dateInputToISOString(originalDate, market)),
+      issuedAtPrecision: 'dateOnly',
+    }, {
+      personId: customer.id, accountIdempotencyKey: randomUUID(),
+      initialPayment: { idempotencyKey: randomUUID(), paymentMethod: 'cash', amountMinor: 230 },
+    })
+    invoiceIds.push(invoice.id)
+    assert.ok(account && initialPayment)
+    accountIds.push(account.id)
+    paymentIds.push(initialPayment.id)
+    const later = await createMoneyPayment({
+      accountId: account.id, idempotencyKey: randomUUID(), paymentDate: '2025-04-05',
+      paymentMethod: 'cash', amountMinor: 115,
+    })
+    paymentIds.push(later.id)
+    const change = { invoiceId: invoice.id, originalDate, saleDate: '2025-04-04', paymentIds: [initialPayment.id] }
+    assert.equal(await correctHistoricalSaleDate({ ...change, saleDate: '2025-04-06' }), 'entryConflict')
+    assert.equal(await correctHistoricalSaleDate({ ...change, paymentIds: [later.id] }), 'changed')
+    assert.equal(await correctHistoricalSaleDate({ ...change, paymentIds: [] }), 'entryConflict')
+    assert.equal((await getInvoice(invoice.id))?.issuedAt, invoice.issuedAt)
+    assert.equal(await correctHistoricalSaleDate(change), undefined)
+    const updated = await getInvoiceMoneyAccount(invoice.id)
+    assert.ok(updated)
+    const newISO = dateInputToISOString(change.saleDate, market)
+    assert.equal(updated.account.recordDate, newISO)
+    assert.equal(updated.paidMinor, 345)
+    assert.equal(updated.remainingMinor, 805)
+    assert.equal(updated.payments.find(({ id }) => id === initialPayment.id)?.paymentDate, newISO)
+    assert.equal(updated.payments.find(({ id }) => id === later.id)?.paymentDate, later.paymentDate)
+    const received = async (date: string) => (await getCashReport({ period: 'custom', startDate: date, endDate: date },
+      market, 1, new Date('2025-04-07T12:00:00Z'))).activity.breakdown.salesReceived.cashMinor
+    assert.equal(await received(originalDate), 0)
+    assert.equal(await received(change.saleDate), 200)
+    assert.equal(await received('2025-04-05'), 100)
+  })
 
   it('uses the original date and contributes to reports and Service Board totals', async () => {
     const market = MARKET_PROFILES.BD
@@ -241,6 +353,13 @@ describe('historical paper sales', () => {
     assert(next.qrPayload)
     assert.equal(record.qrPayload, null)
     assert.equal(record.invoiceType, 'sales')
+    const change = { originalDate: date, saleDate: '2026-02-10', paymentIds: [] }
+    assert.equal(await correctHistoricalSaleDate({ ...change, invoiceId: original.id }), 'notHistorical')
+    assert.equal(await correctHistoricalSaleNumber({ invoiceId: original.id, originalNumber: original.invoiceNumber,
+      invoiceNumber: 'Wrong number' }), 'notHistorical')
+    assert.equal(await correctHistoricalSaleDate({ ...change, invoiceId: record.id, saleDate: '9999-12-31' }), 'futureDate')
+    assert.equal(await correctHistoricalSaleDate({ ...change, invoiceId: record.id, saleDate: '2026-02-30' }), 'invalidDate')
+    assert.equal(await correctHistoricalSaleDate({ ...change, invoiceId: record.id, saleDate: date }), 'sameDate')
     assert.equal(record.issuedAt, issuedAt.toISOString())
     assert.deepEqual([record.subtotalMinor, record.vatMinor, record.totalMinor], [1_000, 150, 1_150])
     const month = buildSalesDashboard([record], new Date('2026-02-10T10:00:00Z'), market, market.defaultSecondaryLanguage).month

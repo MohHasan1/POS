@@ -24,6 +24,21 @@ export function DashboardSalesTotals({ dashboard, dictionary, locale }: {
 
   return (
     <>
+      {usesVat && (
+        <section aria-labelledby="sales-excluding-vat" className="space-y-2">
+          <h3 id="sales-excluding-vat" className="text-sm font-medium">{dictionary.salesExcludingVat}</h3>
+          <div className={totalsGrid}>
+            {periods.map(({ label, metric }) => (
+              <Card key={label} className="p-4">
+                <p className="text-xs font-medium text-muted-foreground">{label}</p>
+                <p className="mt-2 text-2xl font-semibold tabular-nums">
+                  <SalesOverviewValue>{money(metric.netMinor)}</SalesOverviewValue>
+                </p>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
       <div className="space-y-2">
         {usesVat && <h3 className="text-sm font-medium">
           {dashboard.allTime.creditsMinor ? dictionary.invoiceCredit.afterCredits : dictionary.salesIncludingVat}
@@ -52,21 +67,6 @@ export function DashboardSalesTotals({ dashboard, dictionary, locale }: {
           ))}
         </div>
       </div>
-      {usesVat && (
-        <section aria-labelledby="sales-excluding-vat" className="space-y-2">
-          <h3 id="sales-excluding-vat" className="text-sm font-medium">{dictionary.salesExcludingVat}</h3>
-          <div className={totalsGrid}>
-            {periods.map(({ label, metric }) => (
-              <Card key={label} className="p-4">
-                <p className="text-xs font-medium text-muted-foreground">{label}</p>
-                <p className="mt-2 text-2xl font-semibold tabular-nums">
-                  <SalesOverviewValue>{money(metric.netMinor)}</SalesOverviewValue>
-                </p>
-              </Card>
-            ))}
-          </div>
-        </section>
-      )}
     </>
   )
 }

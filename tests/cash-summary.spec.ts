@@ -28,6 +28,7 @@ import { cashPaymentTime } from '@/services/cash-postings'
 import { classifyCashSales, confirmBankReceipt, correctSalePaymentMethod, getCashSaleReview, getInvoiceSaleReceipt } from '@/services/cash-sale-review'
 import { createEmployee } from '@/services/employees'
 import { createExpenseCategory, createVariableExpense, updateExpense, voidExpense } from '@/services/expenses'
+import { correctHistoricalSaleDate } from '@/services/historical-sale-date'
 import { createMoneyAccount, createMoneyPayment, createMoneyPerson, getInvoicePaymentSummaries, updateMoneyAccount, voidMoneyAccount, voidMoneyPayment } from '@/services/money'
 import { updateMoneyEntry } from '@/services/money-entry-edits'
 import { createPayrollPayout, updatePayrollEntry } from '@/services/payroll'
@@ -638,6 +639,40 @@ describe('cash tracking with real source records', () => {
       date: todayDateInput(profile, nextDay),
       balances: { cashMinor: 20_139, bankMinor: 38_900 },
     })
+  })
+
+  it('updates both closed days when a historical sale moves, preserving counted balances', async () => {
+    const originalDate = '2025-05-01'
+    const saleDate = '2025-05-02'
+    const now = new Date('2025-05-03T12:00:00Z')
+    const { invoice } = await finalizeInvoiceWithSettlement({
+      idempotencyKey: randomUUID(), invoiceType: 'sales',
+      items: [{ descriptionEnglish: 'Past sale', descriptionArabic: 'خدمة', quantityMilliunits: 1000,
+        unitPriceMinor: 1000, priceIncludesVat: false, vatCategory: 'standard' }],
+    }, {
+      entrySource: 'paperBackfill', issuedAt: new Date(dateInputToISOString(originalDate, market)),
+      issuedAtPrecision: 'dateOnly', cashAccount: 'bank',
+    })
+    keep('invoices', invoice)
+    const closing = async (date: string) => {
+      const result = await getCashClosingForReport({ period: 'custom', startDate: date, endDate: date }, market, now)
+      assert.ok(result?.closing)
+      return result.closing
+    }
+    for (const businessDate of [originalDate, saleDate]) {
+      const bank = businessDate === originalDate ? 1000 : 0
+      await saveDailyCashOpening({ date: businessDate, cashMinor: 0, bankMinor: 0 })
+      assert.deepEqual(await closeCashDay({
+        businessDate, requestId: randomUUID(), expectedCashMinor: 0, actualCashMinor: 0, ownerPickupMinor: 0,
+        expectedBankMinor: bank, actualBankMinor: bank, bankPickupMinor: 0, note: '',
+      }, now), { status: 'saved' })
+      keep('cash-closings', await closing(businessDate))
+    }
+    assert.equal(await correctHistoricalSaleDate({ invoiceId: invoice.id, originalDate, saleDate, paymentIds: [] }), undefined)
+    const before = await closing(originalDate)
+    const after = await closing(saleDate)
+    assert.deepEqual([before.expectedBankMinor, before.actualBankMinor], [0, 1000])
+    assert.deepEqual([after.expectedBankMinor, after.actualBankMinor], [1000, 0])
   })
 
   it('reviews late payments without changing the prior count, withdrawals, or Morning handover', async () => {

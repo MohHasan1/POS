@@ -418,6 +418,12 @@ export interface EmployeeCommissionRate {
 export interface Invoice {
   id: string;
   invoiceNumber: string;
+  previousNumbers?:
+    | {
+        number: string;
+        id?: string | null;
+      }[]
+    | null;
   idempotencyKey: string;
   invoiceType: 'sales' | 'simplified' | 'standard';
   countryCode?: string | null;
@@ -1503,6 +1509,12 @@ export interface EmployeeCommissionRatesSelect<T extends boolean = true> {
 export interface InvoicesSelect<T extends boolean = true> {
   id?: T;
   invoiceNumber?: T;
+  previousNumbers?:
+    | T
+    | {
+        number?: T;
+        id?: T;
+      };
   idempotencyKey?: T;
   invoiceType?: T;
   countryCode?: T;

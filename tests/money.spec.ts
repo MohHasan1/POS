@@ -19,7 +19,7 @@ import { loadGoalSources } from '@/services/savings-goal-sources'
 import { MARKET_PROFILES } from '@/lib/market'
 import { dictionaryForLocale } from '@/lib/localization'
 import { buildMoneyStatement } from '@/lib/money-statement'
-import { cashTenderResult } from '@/lib/money'
+import { cashTenderResult, invoiceCashChange } from '@/lib/money'
 import { filterMoneyRecords, getMoneyPersonBalances, moneyRelationId, summarizeMoneyAccounts } from '@/lib/money-accounts'
 import {
   createMoneyAccount,
@@ -77,6 +77,21 @@ for (const market of [MARKET_PROFILES.SA, MARKET_PROFILES.BD]) {
     }
   })
 }
+
+it('shows change and shortfalls against both Saudi totals and a single tax-free total', () => {
+  const { SA, BD } = MARKET_PROFILES
+  const compare = (cash: string) => invoiceCashChange(cash, 11500, 1500, SA).map(({ result }) => result)
+  assert.deepEqual(compare('150'), [{ status: 'ready', amountMinor: 3500 }, { status: 'ready', amountMinor: 5000 }])
+  assert.deepEqual(compare('110.25'), [{ status: 'short', amountMinor: 475 }, { status: 'ready', amountMinor: 1025 }])
+  assert.deepEqual(compare('90'), [{ status: 'short', amountMinor: 2500 }, { status: 'short', amountMinor: 1000 }])
+  assert.deepEqual(compare(''), [{ status: 'blank' }, { status: 'blank' }])
+  assert.deepEqual(compare('1.234'), [{ status: 'invalid' }, { status: 'invalid' }])
+  for (const market of [SA, BD]) {
+    assert.deepEqual(invoiceCashChange('150', 10000, 0, market), [
+      { label: 'total', amount: 10000, result: { status: 'ready', amountMinor: 5000 } },
+    ])
+  }
+})
 
 describe('money owed management', () => {
   after(async () => {

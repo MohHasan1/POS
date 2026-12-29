@@ -20,6 +20,12 @@ export const Invoices: CollectionConfig = {
   fields: [
     { name: 'id', type: 'text', required: true, defaultValue: () => randomUUID() },
     { name: 'invoiceNumber', type: 'text', required: true, unique: true, index: true },
+    {
+      name: 'previousNumbers',
+      type: 'array',
+      admin: { readOnly: true },
+      fields: [{ name: 'number', type: 'text', required: true, unique: true, index: true }],
+    },
     { name: 'idempotencyKey', type: 'text', required: true, unique: true, index: true },
     {
       name: 'invoiceType',

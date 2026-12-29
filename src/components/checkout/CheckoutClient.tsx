@@ -73,7 +73,6 @@ import { CheckoutBuyingPrice, CheckoutCostValue, sellingPriceLabel } from './Che
 export function CheckoutClient({
   autoTranslateProducts,
   buyingEstimates,
-  defaultSaleDate,
   defaultEmployeeId,
   defaultPriceIncludesVat,
   dictionary,
@@ -92,7 +91,6 @@ export function CheckoutClient({
 }: {
   autoTranslateProducts: boolean
   buyingEstimates?: ProductBuyingEstimates
-  defaultSaleDate?: string
   defaultEmployeeId?: string
   defaultPriceIncludesVat: boolean
   dictionary: Dictionary
@@ -110,6 +108,7 @@ export function CheckoutClient({
   categories: ProductCategorySummary[]
 }) {
   const router = useRouter()
+  const historical = saleMode === 'historical'
   const [historicalStock, setHistoricalStock] = useState<HistoricalStockChoice | null>(null)
   const [historicalAccount, setHistoricalAccount] = useState<CashAccount | null>(null)
   const [cart, setCart] = useState<CartItem[]>(replacement?.cart ?? [])
@@ -121,7 +120,7 @@ export function CheckoutClient({
   const [buyer, setBuyer] = useState<BuyerInput>(replacement?.buyer ?? { address: DEFAULT_INVOICE_ADDRESS })
   const [employeeId, setEmployeeId] = useState<string | null>(replacement ? employees.find(({ id }) => id === replacement.employeeId)?.id ?? null : defaultEmployeeId || null)
   const [externalReference, setExternalReference] = useState('')
-  const [saleDate, setSaleDate] = useState(defaultSaleDate || '')
+  const [saleDate, setSaleDate] = useState('')
   const [priceInputs, setPriceInputs] = useState<Record<string, string>>({})
   const [quantityInputs, setQuantityInputs] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
@@ -145,14 +144,13 @@ export function CheckoutClient({
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID())
   const saleToday = todayDateInput(market)
   const [settlement, setSettlement] = useState(() => ({
-    ...createSaleSettlementDraft(defaultSaleDate || saleToday),
+    ...createSaleSettlementDraft(historical ? '' : saleToday),
     personId: people.find(({ id }) => id === replacement?.personId)?.id ?? '',
   }))
   const [replacementReason, setReplacementReason] = useState(dictionary.invoiceCredit.replaceReason)
   const [refundNow, setRefundNow] = useState(false)
   const [pending, startTransition] = useTransition()
 
-  const historical = saleMode === 'historical'
   const purchase = historical || replacement ? null : purchaseDraft
   const unadjustedLines = cart.map((item) => calculateLine(item, item.lineSubtotalMinor))
   const originalSubtotalMinor = unadjustedLines.reduce((sum, item) => sum + item.netMinor, 0)
@@ -183,7 +181,8 @@ export function CheckoutClient({
     ? (remainder > 0 && !settlement.enabled) || (excess > 0 && refundNow)
     : !settlement.enabled && totals.totalMinor > 0)
   const needsHistoricalPayment = historical && !settlement.enabled && totals.totalMinor > 0
-  const missingHistoricalChoice = historical && (!historicalStock || (needsHistoricalPayment && !historicalAccount))
+  const invalidSaleDate = historical && (!saleDate || saleDate > saleToday)
+  const missingHistoricalChoice = historical && (invalidSaleDate || !historicalStock || (needsHistoricalPayment && !historicalAccount))
   const cartQuantityMilliunits = cart.reduce((total, item) => total + item.quantityMilliunits * (item.piecesPerUnit ?? 1), 0)
   const cartQuantity = new Intl.NumberFormat(locale === 'bn' ? 'bn-BD' : 'en-US', {
     maximumFractionDigits: 3,
@@ -195,7 +194,7 @@ export function CheckoutClient({
   const shortages = deductFromStock ? stockShortages(availableStock, cart) : []
   const moneyLocale = marketLocale(market, locale)
   const historicalDateLabel =
-    historical && saleDate
+    historical && !invalidSaleDate
       ? formatMarketDate(dateInputToISOString(saleDate, market), market, moneyLocale)
       : ''
 
@@ -441,7 +440,8 @@ export function CheckoutClient({
         setQuantityInputs({})
         setExternalReference('')
         setIdempotencyKey(crypto.randomUUID())
-        setSettlement(createSaleSettlementDraft(saleDate))
+        setSaleDate('')
+        setSettlement(createSaleSettlementDraft(''))
         closeSaleConfirmation()
         notifySuccess(dictionary, 'pastSaleRecorded')
         return
@@ -750,6 +750,11 @@ export function CheckoutClient({
               {error}
             </p>
           )}
+          {invalidSaleDate && cart.length > 0 && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {saleDate ? dictionary.saleDateCorrection.futureDate : dictionary.selectOriginalSaleDate}
+            </p>
+          )}
           <Button
             variant="success"
             size="xl"
@@ -759,7 +764,7 @@ export function CheckoutClient({
               cart.length === 0 ||
               pending ||
               invalidPurchase ||
-              (historical && (!saleDate || saleDate > saleToday))
+              invalidSaleDate
             }
             onClick={() => {
               setError('')

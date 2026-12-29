@@ -5,26 +5,28 @@ import QRCode from 'qrcode'
 import { cache } from 'react'
 
 import { InvoiceBody } from '@/components/invoices/InvoiceBody'
+import { HistoricalSaleDateDialog } from '@/components/invoices/HistoricalSaleDateDialog'
+import { HistoricalSaleNumberDialog } from '@/components/invoices/HistoricalSaleNumberDialog'
 import { InvoiceCreditPanel } from '@/components/invoices/InvoiceCreditPanel'
 import { InvoiceCashCalculator } from '@/components/invoices/InvoiceCashCalculator'
 import { InvoiceNavigation } from '@/components/invoices/InvoiceNavigation'
-import { InvoicePaymentMethod } from '@/components/invoices/InvoicePaymentMethod'
+import { InvoiceSummary } from '@/components/invoices/InvoiceSummary'
 import { PrintButton } from '@/components/invoices/PrintButton'
 import { SimplifiedInvoiceTemplate } from '@/components/invoices/SimplifiedInvoiceTemplate'
 import { StandardInvoiceTemplate } from '@/components/invoices/StandardInvoiceTemplate'
 import { SalesInvoiceTemplate } from '@/components/invoices/SalesInvoiceTemplate'
 import { DocumentPreview } from '@/components/layout/DocumentPreview'
-import { Badge } from '@/components/ui/badge'
-import { InvoicePaymentBadge } from '@/components/invoices/InvoicePaymentBadge'
 import { buttonVariants } from '@/components/ui/button'
 import { ActionGroups } from '@/components/ui/action-groups'
-import { invoicePaymentMethodLabel, invoicePaymentMethods } from '@/lib/invoice-payment-methods'
+import { formatMarketDate, todayDateInput, toMarketDateInput } from '@/lib/calendar'
+import { canMoveSalePayment } from '@/lib/historical-sale-date'
+import { invoiceDateBounds, invoiceHistoryQuery, type InvoiceHistoryParams } from '@/lib/invoice-history'
+import { invoicePaymentMethodLabel } from '@/lib/invoice-payment-methods'
 import { creditEligible } from '@/lib/invoice-credit'
 import { getDictionary } from '@/lib/localization'
 import { readPosAccess, requirePosAccess } from '@/lib/require-pos-access'
 import { getDocumentMarket, marketLocale } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
-import { moneyRecordHref, summarizeInvoicePayment } from '@/lib/money-accounts'
 import { cn } from '@/lib/utils'
 import { getInvoiceReceiptSummary } from '@/services/cash-sale-review'
 import { getAdjacentInvoiceIds, getInvoice } from '@/services/invoices'
@@ -34,7 +36,7 @@ import { getCheckoutStockPurchase } from '@/services/stock'
 
 const getPageInvoice = cache(getInvoice)
 
-type InvoicePageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ q?: string | string[] }> }
+type InvoicePageProps = { params: Promise<{ id: string }>; searchParams: Promise<InvoiceHistoryParams> }
 
 export async function generateMetadata({ params }: InvoicePageProps): Promise<Metadata> {
   if (!(await readPosAccess()).unlocked) return { title: 'Invoice' }
@@ -46,21 +48,23 @@ export async function generateMetadata({ params }: InvoicePageProps): Promise<Me
 export default async function InvoicePage({ params, searchParams }: InvoicePageProps) {
   const { id } = await params
   const query = await searchParams
-  const search = (Array.isArray(query.q) ? query.q[0] : query.q)?.trim()
+  const filter = invoiceHistoryQuery(query)
   await requirePosAccess(`/invoices/${encodeURIComponent(id)}`, query)
   const invoice = await getPageInvoice(id)
   if (!invoice) notFound()
+  const invoiceMarket = getDocumentMarket(invoice)
 
   const [{ dictionary, locale }, moneyAccount, receipts, adjacent, stockPurchase, credit] = await Promise.all([
     getDictionary(),
     getInvoiceMoneyAccount(id),
     getInvoiceReceiptSummary(id),
-    getAdjacentInvoiceIds(invoice, search),
+    getAdjacentInvoiceIds(invoice, filter.search, invoiceDateBounds(filter, invoiceMarket)),
     getCheckoutStockPurchase(id),
     creditEligible(invoice) ? getInvoiceCreditContext(invoice) : null,
   ])
 
-  const invoiceMarket = getDocumentMarket(invoice)
+  const originalDate = toMarketDateInput(invoice.issuedAt, invoiceMarket)
+  const displayLocale = marketLocale(invoiceMarket, locale)
   const saudiPastSale = invoice.entrySource === 'paperBackfill' && invoiceMarket.taxMode === 'saudiVat'
   const qrDataURL = !saudiPastSale && invoice.qrPayload
     ? await QRCode.toDataURL(invoice.qrPayload, {
@@ -79,26 +83,11 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
     ) : (
       <StandardInvoiceTemplate invoice={invoice} qrDataURL={qrDataURL} />
     )
-  const saleReceipt = receipts.editable
-  const receiptMinor = receipts.totals.cashMinor + receipts.totals.bankMinor
-  const hasCredits = Boolean(credit && (credit.notes.length || credit.replaces))
-  const payment = summarizeInvoicePayment(invoice, moneyAccount?.account, moneyAccount?.paidMinor, receiptMinor || undefined)
-  const paidMinor = hasCredits && credit ? credit.tender.paidMinor : payment.paidMinor
-  const remainingMinor = hasCredits && credit ? credit.tender.remainingMinor : payment.remainingMinor
-  const paymentStatus = hasCredits ? remainingMinor === 0 ? 'paid' : paidMinor > 0 ? 'partial' : 'unpaid' : payment.status
-  const bankPaymentPending = Boolean(invoice.bankPending && remainingMinor > 0 && moneyAccount?.account.status !== 'confirmed')
-  const fullCredit = Boolean(credit?.notes.length && credit.available.every(({ remaining }) => remaining.net <= 0 && remaining.vat <= 0))
-  const methods = invoicePaymentMethods(
-    receipts.totals,
-    moneyAccount?.account.status === 'confirmed' ? moneyAccount.payments.flatMap((payment) =>
-      payment.status === 'confirmed' ? [payment.paymentMethod] : [],
-    ) : [],
-    credit?.replaces,
-  )
+  const relatedCredit = credit && (credit.notes.length || credit.replaces) ? credit : null
   return (
     <div className="space-y-4">
       <div className="no-print flex flex-wrap justify-between gap-2">
-        <InvoiceNavigation {...adjacent} search={search} dictionary={dictionary} />
+        <InvoiceNavigation {...adjacent} filter={filter} dictionary={dictionary} />
         <ActionGroups className="ml-auto justify-end" navigation={<>
           {stockPurchase && <Link href={`/stock/purchases/${encodeURIComponent(stockPurchase.id)}`} className={buttonVariants({ variant: 'outline' })}>
             {dictionary.stock.linkedPurchase} · {stockPurchase.number}
@@ -112,85 +101,36 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
         </>} actions={<PrintButton documentTitle={invoice.invoiceNumber} label={dictionary.print} />} />
       </div>
       {invoice.entrySource === 'paperBackfill' && (
-        <section className="no-print rounded-lg bg-amber-100 px-4 py-3 text-amber-950 dark:bg-amber-950 dark:text-amber-200">
-          <p className="font-semibold">{dictionary.historicalPaperSale}</p>
-          <p className="mt-0.5 text-sm">{dictionary.historicalRecordNotice}</p>
-        </section>
-      )}
-      {invoice.employeeSnapshot?.name && (
-        <section className="no-print rounded-lg border bg-card px-4 py-3 shadow-sm">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {dictionary.employeeInvoiceAssignment}
-          </p>
-          <p className="mt-1 font-semibold">{invoice.employeeSnapshot.name}</p>
-        </section>
-      )}
-      {invoice.customerSnapshotName && !moneyAccount && (
-        <section className="no-print rounded-lg bg-muted/50 px-4 py-3">
-          <p className="text-xs text-muted-foreground">{dictionary.stock.customer}</p>
-          <p className="mt-1 font-semibold">{invoice.customerSnapshotName}</p>
-        </section>
-      )}
-      <section className="no-print rounded-lg bg-muted/50 px-4 py-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{dictionary.paymentStatus}</p>
-          <InvoicePaymentBadge dictionary={dictionary} status={paymentStatus}
-            creditLabel={fullCredit ? dictionary.invoiceCredit.corrected : undefined} />
-        </div>
-        {moneyAccount ? (
-          <div className="mt-3 flex flex-wrap items-end justify-between gap-3">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm">
-              <span className="text-muted-foreground">{dictionary.person}</span>
-              <span className="font-medium">{moneyAccount.account.personSnapshot.name}</span>
-              <span className="text-muted-foreground">{dictionary.amountPaid}</span>
-              <span className="font-medium tabular-nums">{formatMoney(paidMinor, invoiceMarket, marketLocale(invoiceMarket, locale))}</span>
-              <span className="text-muted-foreground">{dictionary.amountRemaining}</span>
-              <span className="font-semibold tabular-nums">{formatMoney(remainingMinor, invoiceMarket, marketLocale(invoiceMarket, locale))}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Link
-                href={moneyRecordHref(moneyAccount.account.id)}
-                className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}
-              >
-                {dictionary.viewMoneyRecord}
-              </Link>
-              {!hasCredits && moneyAccount.derivedStatus === 'voided' && (
-                <>
-                  <Badge variant="outline">{dictionary.voided}</Badge>
-                  <Link href={`/money/owed-to-us?invoice=${invoice.id}`} className={cn(buttonVariants({ variant: 'outline', size: 'sm' }))}>
-                    {dictionary.restoreInvoiceBalance}
-                  </Link>
-                </>
-              )}
-            </div>
+        <section className="no-print flex flex-wrap items-center justify-between gap-3 rounded-lg bg-amber-100 px-4 py-3 text-amber-950 dark:bg-amber-950 dark:text-amber-200">
+          <div>
+            <p className="font-semibold">
+              {dictionary.historicalPaperSale} · {formatMarketDate(invoice.issuedAt, invoiceMarket, displayLocale)}
+            </p>
+            <p className="mt-0.5 text-sm">{dictionary.historicalRecordNotice}</p>
           </div>
-        ) : (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-sm text-muted-foreground">{dictionary.invoiceOwedBalance}: {formatMoney(remainingMinor, invoiceMarket, marketLocale(invoiceMarket, locale))}</p>
-            <div className="flex flex-wrap gap-2">
-              {bankPaymentPending && (
-                <Link href="/reports/cash" className={buttonVariants({ variant: 'outline', size: 'sm' })}>{dictionary.cashSummary.pendingReceipts}</Link>
-              )}
-              {!hasCredits && !(invoice.bankPending && receiptMinor > 0) && (
-                <Link href={`/money/owed-to-us?invoice=${invoice.id}`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>{dictionary.trackAsOwed}</Link>
-              )}
-            </div>
+          <div className="flex flex-wrap gap-2">
+            <HistoricalSaleDateDialog
+              invoiceId={invoice.id}
+              originalDate={originalDate}
+              today={todayDateInput(invoiceMarket)}
+              dictionary={dictionary}
+              payments={moneyAccount?.account.status === 'confirmed' ? moneyAccount.payments
+                .filter((payment) => canMoveSalePayment(payment, originalDate, invoiceMarket))
+                .map((payment) => ({
+                  id: payment.id,
+                  label: `${formatMoney(payment.amountMinor, invoiceMarket, displayLocale)} · ${invoicePaymentMethodLabel(dictionary, [payment.paymentMethod])}`,
+                })) : []}
+            />
+            <HistoricalSaleNumberDialog invoiceId={invoice.id} originalNumber={invoice.invoiceNumber} dictionary={dictionary} />
           </div>
-        )}
-        {!hasCredits && saleReceipt ? (
-          <InvoicePaymentMethod key={saleReceipt.id} invoiceId={invoice.id} receipt={saleReceipt}
-            dictionary={dictionary} market={invoiceMarket} locale={marketLocale(invoiceMarket, locale)}
-            bankPaymentPending={bankPaymentPending} />
-        ) : (
-          <p className="mt-3 text-sm">
-            <span className="text-muted-foreground">{dictionary.paymentMethod}</span>
-            <span className="ml-2 font-medium">{invoicePaymentMethodLabel(dictionary, methods, bankPaymentPending)}</span>
-          </p>
-        )}
-      </section>
-      {credit && <InvoiceCreditPanel invoice={invoice} credit={credit} dictionary={dictionary} locale={marketLocale(invoiceMarket, locale)} />}
-      {invoice.totalMinor > 0 && !hasCredits && (
-        <InvoiceCashCalculator key={invoice.id} totalMinor={invoice.totalMinor} market={invoiceMarket} dictionary={dictionary} locale={locale} />
+        </section>
+      )}
+      <InvoiceSummary invoice={invoice} moneyAccount={moneyAccount} receipts={receipts}
+        credit={relatedCredit} dictionary={dictionary} market={invoiceMarket} locale={displayLocale} />
+      {credit && <InvoiceCreditPanel invoice={invoice} credit={credit} dictionary={dictionary} locale={displayLocale} />}
+      {invoice.totalMinor > 0 && !relatedCredit && (
+        <InvoiceCashCalculator key={invoice.id} totalMinor={invoice.totalMinor} vatMinor={invoice.vatMinor ?? 0}
+          market={invoiceMarket} dictionary={dictionary} locale={locale} />
       )}
       <DocumentPreview label={invoice.invoiceNumber}>{customerInvoice}</DocumentPreview>
     </div>

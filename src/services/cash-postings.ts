@@ -166,6 +166,17 @@ export function moveInvoiceReceipt(req: CashRequest, posting: CashLedger, accoun
   }, posting.activeSource)
 }
 
+export async function rescheduleInvoiceReceipt(req: CashRequest, invoice: Invoice, effectiveAt: string) {
+  const source = invoiceReceiptSource(invoice.id)
+  const receipt = await getActiveCashPosting(req, source)
+  if (!receipt) return
+  const { cashMinor, bankMinor, cashVatMinor, bankVatMinor } = receipt
+  await replaceCashPosting(req, source, receipt, {
+    kind: 'sale', ...cashInvoicePostingDetails(invoice, effectiveAt),
+    cashMinor, bankMinor, cashVatMinor, bankVatMinor,
+  })
+}
+
 export function postDirectStockPayment(req: CashRequest, purchase: StockPurchase, account: CashAccount) {
   return syncCashPosting(req, 'stockPurchase', purchase.id, {
     account, amount: -purchase.totalMinor, date: purchase.postedAt, exactTime: true,
@@ -206,9 +217,15 @@ export const syncCashInvoiceTracking: CollectionAfterChangeHook<MoneyAccount> = 
       where: { source: { equals: source }, kind: { equals: 'sale' } },
     })
     if (sale) {
+      const invoice = await req.payload.findByID({ collection: 'invoices', id: invoiceId, depth: 0, req })
+      const market = getDocumentMarket(invoice)
+      const effectiveAt = invoice.entrySource === 'paperBackfill'
+        ? cashPaymentTime(invoice.issuedAt, market, new Date(), sale.effectiveAt)
+        : sale.effectiveAt
       await replaceCashPosting(req, source, undefined, {
         kind: 'sale',
-        effectiveAt: sale.effectiveAt, cashMinor: sale.cashMinor, bankMinor: sale.bankMinor,
+        effectiveAt, cashMinor: sale.cashMinor, bankMinor: sale.bankMinor,
+        cashVatMinor: sale.cashVatMinor, bankVatMinor: sale.bankVatMinor,
         countryCode: sale.countryCode, currencyCode: sale.currencyCode, note: sale.note,
       })
     }

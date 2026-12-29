@@ -72,8 +72,8 @@ async function balancesBeforeClosing(req: CashRequest, market: MarketProfile, cl
   return balances
 }
 
-export async function reconcileClosingAfterReceiptChange(
-  req: CashRequest, market: MarketProfile, effectiveAt: string, changeReceipt: () => Promise<void>,
+export async function reconcileClosingAfterReceiptChange<T>(
+  req: CashRequest, market: MarketProfile, effectiveAt: string, changeReceipt: () => Promise<T>,
 ) {
   const dayId = closingId(market, toMarketDateInput(effectiveAt, market))
   const closing = await readCashClosing(req.payload, dayId, req)
@@ -81,9 +81,9 @@ export async function reconcileClosingAfterReceiptChange(
 
   const previous = await closingForDisplay(closing, market, req)
   const before = await balancesBeforeClosing(req, market, closing)
-  await changeReceipt()
+  const result = await changeReceipt()
   const after = await balancesBeforeClosing(req, market, closing)
-  if (before.cashMinor === after.cashMinor && before.bankMinor === after.bankMinor) return
+  if (before.cashMinor === after.cashMinor && before.bankMinor === after.bankMinor) return result
 
   const expectedCashMinor = previous.expectedCashMinor + after.cashMinor - before.cashMinor
   const expectedBankMinor = (previous.expectedBankMinor ?? before.bankMinor) + after.bankMinor - before.bankMinor
@@ -97,6 +97,7 @@ export async function reconcileClosingAfterReceiptChange(
       bankMinor: actualBankMinor == null ? 0 : actualBankMinor - expectedBankMinor, note: note ?? undefined },
     { kind: 'ownerPickup', cashMinor: -ownerPickupMinor, bankMinor: -(bankPickupMinor ?? 0) },
   ], true)
+  return result
 }
 
 export async function getCashClosingForReport(

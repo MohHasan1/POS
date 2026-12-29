@@ -8,11 +8,16 @@ import { z } from 'zod'
 import type { ActionResult } from './products'
 import { dateInputToISOString, todayDateInput } from '@/lib/calendar'
 import { cashAccountSchema } from '@/lib/cash'
+import type { SaleDateChange } from '@/lib/historical-sale-date'
+import { maxInvoiceNumberLength, type SaleNumberChange } from '@/lib/invoice-number'
+import { getDictionary } from '@/lib/localization'
 import { marketSupports } from '@/lib/market'
 import { saleSettlementSchema } from '@/lib/sale-settlement-validation'
 import { stockUnitKeySchema } from '@/lib/stock'
 import { maxAdjustedSubtotalMinor } from '@/lib/vat'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
+import { correctHistoricalSaleDate } from '@/services/historical-sale-date'
+import { correctHistoricalSaleNumber } from '@/services/historical-sale-corrections'
 import { getMarketContext } from '@/services/settings'
 
 const optionalText = z.string().trim().max(500).optional()
@@ -59,6 +64,62 @@ const historicalSaleSchema = z.object({
 
 export type HistoricalSaleInput = z.input<typeof historicalSaleSchema>
 
+function revalidateHistoricalSales() {
+  revalidatePath('/')
+  revalidatePath('/historical-sales')
+  revalidatePath('/invoices', 'layout')
+  revalidatePath('/money', 'layout')
+  revalidatePath('/reports', 'layout')
+  revalidatePath('/service-board')
+  revalidatePath('/stock', 'layout')
+  revalidatePath('/checkout')
+  revalidatePath('/products', 'layout')
+  revalidatePath('/payroll')
+}
+
+const saleDateChangeSchema = z.object({
+  invoiceId: z.uuid(),
+  originalDate: z.iso.date(),
+  saleDate: z.iso.date(),
+  paymentIds: z.array(z.uuid()),
+})
+
+export async function correctHistoricalSaleDateAction(input: SaleDateChange): Promise<ActionResult> {
+  await requirePosAccess('/invoices')
+  const { dictionary: { saleDateCorrection: copy } } = await getDictionary()
+  const parsed = saleDateChangeSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: copy.invalidDate }
+  try {
+    const error = await correctHistoricalSaleDate(parsed.data)
+    if (error) return { ok: false, error: copy[error] }
+  } catch {
+    return { ok: false, error: copy.saveFailed }
+  }
+  revalidateHistoricalSales()
+  return { ok: true }
+}
+
+const saleNumberChangeSchema = z.object({
+  invoiceId: z.uuid(),
+  originalNumber: z.string().min(1),
+  invoiceNumber: z.string().trim().min(1).max(maxInvoiceNumberLength).regex(/^[^\r\n\t]+$/),
+})
+
+export async function correctHistoricalSaleNumberAction(input: SaleNumberChange): Promise<ActionResult> {
+  await requirePosAccess('/invoices')
+  const { dictionary: { saleNumberCorrection: copy } } = await getDictionary()
+  const parsed = saleNumberChangeSchema.safeParse(input)
+  if (!parsed.success) return { ok: false, error: copy.invalidNumber }
+  try {
+    const error = await correctHistoricalSaleNumber(parsed.data)
+    if (error) return { ok: false, error: copy[error] }
+  } catch {
+    return { ok: false, error: copy.saveFailed }
+  }
+  revalidateHistoricalSales()
+  return { ok: true }
+}
+
 export async function recordHistoricalSaleAction(
   input: HistoricalSaleInput,
 ): Promise<ActionResult<{ id: string }>> {
@@ -97,20 +158,7 @@ export async function recordHistoricalSaleAction(
       parsed.data.settlement,
     )
 
-    revalidatePath('/')
-    revalidatePath('/historical-sales')
-    revalidatePath('/invoices')
-    revalidatePath('/money/owed-to-us')
-    revalidatePath('/reports')
-    revalidatePath('/reports/cash')
-    revalidatePath('/reports/print')
-    revalidatePath('/service-board')
-    revalidatePath('/stock', 'layout')
-    revalidatePath('/checkout')
-    revalidatePath('/products')
-    revalidatePath('/products/stats')
-    revalidatePath('/products/[id]', 'page')
-    revalidatePath('/payroll')
+    revalidateHistoricalSales()
     return { ok: true, data: { id: invoice.id } }
   } catch (error) {
     return {
