@@ -116,7 +116,7 @@ describe('historical paper sales', () => {
     })
   }
 
-  it('renames a historical record, keeps earlier numbers searchable and reserves them for future allocations', async () => {
+  it('releases historical numbers for reuse while keeping current numbers unique', async () => {
     const market = MARKET_PROFILES.SA
     const issuedAt = new Date(dateInputToISOString('2025-09-01', market))
     const create = async () => {
@@ -137,24 +137,55 @@ describe('historical paper sales', () => {
     assert.equal(await correctHistoricalSaleNumber(change), 'changed')
     const updated = await getInvoice(invoice.id)
     assert.ok(updated)
-    assert.deepEqual(updated, { ...invoice, invoiceNumber: change.invoiceNumber, previousNumbers: updated.previousNumbers,
-      updatedAt: updated.updatedAt })
-    assert.deepEqual(updated.previousNumbers?.map(({ number }) => number), [originalNumber])
+    assert.deepEqual(updated, { ...invoice, invoiceNumber: change.invoiceNumber, updatedAt: updated.updatedAt })
+    assert.equal((await getInvoiceHistory(originalNumber, 1)).totalDocs, 0)
     const next = await create()
-    assert.equal(next.invoiceNumber, 'PAST-20250901-0002')
-    const second = { invoiceId: next.id, originalNumber: next.invoiceNumber, invoiceNumber: originalNumber }
+    assert.equal(next.invoiceNumber, originalNumber)
+    const second = { invoiceId: next.id, originalNumber: next.invoiceNumber, invoiceNumber: change.invoiceNumber }
     assert.equal(await correctHistoricalSaleNumber(second), 'duplicate')
-    assert.equal(await correctHistoricalSaleNumber({ ...second, invoiceNumber: change.invoiceNumber }), 'duplicate')
-    for (const number of [change.invoiceNumber, originalNumber]) {
-      assert.deepEqual((await getInvoiceHistory(number, 1)).docs.map(({ id }) => id), [invoice.id])
-    }
+    assert.deepEqual((await getInvoiceHistory(originalNumber, 1)).docs.map(({ id }) => id), [next.id])
+    assert.deepEqual((await getInvoiceHistory(change.invoiceNumber, 1)).docs.map(({ id }) => id), [invoice.id])
     const payload = await getPayload({ config })
     const { docs: receipts } = await payload.find({ collection: 'cash-ledger', where: { source: { equals: `sale:${invoice.id}` } } })
     assert.equal(receipts.length, 1)
     assert.equal(receipts[0].note, change.invoiceNumber)
     assert.equal(receipts[0].cashMinor, invoice.totalMinor)
-    assert.equal(await correctHistoricalSaleNumber({ ...change, originalNumber: change.invoiceNumber, invoiceNumber: originalNumber }), undefined)
-    assert.equal((await getInvoice(invoice.id))?.invoiceNumber, originalNumber)
+
+    // Simulate a number retained by an older installation before the correction policy changed.
+    const oldNumber = 'PAST-20250901-0014'
+    await payload.update({ collection: 'invoices', id: invoice.id, data: { previousNumbers: [{ number: oldNumber }] } })
+    assert.equal((await getInvoiceHistory(oldNumber, 1)).totalDocs, 0)
+    const third = await create()
+    assert.equal(third.invoiceNumber, 'PAST-20250901-0002')
+    assert.equal(await correctHistoricalSaleNumber({ ...second, invoiceNumber: oldNumber }), undefined)
+    assert.deepEqual((await getInvoiceHistory(oldNumber, 1)).docs.map(({ id }) => id), [next.id])
+    assert.equal(await correctHistoricalSaleNumber({ ...second, originalNumber: oldNumber, invoiceNumber: 'Paper/2025-09' }), undefined)
+    assert.equal(await correctHistoricalSaleNumber({
+      invoiceId: third.id, originalNumber: third.invoiceNumber, invoiceNumber: oldNumber,
+    }), undefined)
+    assert.deepEqual((await getInvoiceHistory(oldNumber, 1)).docs.map(({ id }) => id), [third.id])
+  })
+
+  it('keeps the shared Bangladesh invoice sequence intact when a historical sale is renamed', async () => {
+    await updateShopSettings({
+      businessAddress: 'Dhaka, Bangladesh', countryCode: 'BD', sellerNameEnglish: 'Test Shop', secondaryLanguage: 'bn',
+    })
+    const issuedAt = new Date(dateInputToISOString('2025-09-01', MARKET_PROFILES.BD))
+    const sale = () => ({
+      idempotencyKey: randomUUID(), invoiceType: 'sales' as const,
+      items: [{ descriptionEnglish: 'Sale', quantityMilliunits: 1000, unitPriceMinor: 1000 }],
+    })
+    const past = await finalizeInvoice(sale(), { issuedAt, issuedAtPrecision: 'dateOnly', entrySource: 'paperBackfill' })
+    invoiceIds.push(past.id)
+    assert.equal(await correctHistoricalSaleNumber({
+      invoiceId: past.id, originalNumber: past.invoiceNumber, invoiceNumber: 'Paper/BD-1',
+    }), undefined)
+    const live = await finalizeInvoice(sale(), { issuedAt })
+    invoiceIds.push(live.id)
+    assert.equal(live.invoiceNumber, 'INV-20250901-0002')
+    assert.equal(await correctHistoricalSaleNumber({
+      invoiceId: past.id, originalNumber: 'Paper/BD-1', invoiceNumber: past.invoiceNumber,
+    }), undefined)
   })
 
   it('moves a selected partial receipt and the balance date while preserving later collections', async () => {

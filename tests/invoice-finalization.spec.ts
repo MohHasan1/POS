@@ -127,7 +127,7 @@ describe('invoice finalization', () => {
     assert(!JSON.stringify(decodeZatcaQr(invoice.qrPayload!)).includes(info))
   })
 
-  it('finds adjacent invoices in list order, including matching issue times and filtered results', async () => {
+  it('finds adjacent invoices in date order, including matching issue times and filtered results', async () => {
     const search = `navigation-${randomUUID()}`
     async function createInvoice(time: string, externalReference: string) {
       const invoice = await finalizeInvoice({
@@ -148,13 +148,13 @@ describe('invoice finalization', () => {
     const oldest = await createInvoice('09:00:00', `${search}-oldest`)
 
     assert.deepEqual((await getInvoices(search)).map(({ id }) => id), [newest.id, middle.id, oldest.id])
-    assert.deepEqual(await getAdjacentInvoiceIds(middle), { older: unrelated.id, newer: newest.id })
-    assert.deepEqual(await getAdjacentInvoiceIds(middle, search), { older: oldest.id, newer: newest.id })
-    assert.deepEqual(await getAdjacentInvoiceIds(newest, search), { older: middle.id, newer: null })
-    assert.deepEqual(await getAdjacentInvoiceIds(oldest, search), { older: null, newer: middle.id })
+    assert.deepEqual(await getAdjacentInvoiceIds(middle, undefined, undefined, 'date'), { older: unrelated.id, newer: newest.id })
+    assert.deepEqual(await getAdjacentInvoiceIds(middle, search, undefined, 'date'), { older: oldest.id, newer: newest.id })
+    assert.deepEqual(await getAdjacentInvoiceIds(newest, search, undefined, 'date'), { older: middle.id, newer: null })
+    assert.deepEqual(await getAdjacentInvoiceIds(oldest, search, undefined, 'date'), { older: null, newer: middle.id })
   })
 
-  it('orders corrected past sales by sale date and entry time even when their numbers suggest a different order', async () => {
+  it('defaults to descending invoice numbers and supports sale-date order for corrected past sales', async () => {
     const search = randomUUID()
     async function pastSale(date: string) {
       const invoice = await finalizeInvoice({
@@ -175,12 +175,19 @@ describe('invoice finalization', () => {
     assert.equal(await correctHistoricalSaleDate({
       invoiceId: corrected.id, originalDate: '2025-12-29', saleDate: '2025-12-01', paymentIds: [],
     }), undefined)
-    const expected = [nextDay.id, sameDay.id, corrected.id]
-    const { docs } = await getInvoiceHistory(search, 1)
-    assert.deepEqual(docs.map(({ id }) => id), expected)
-    assert.deepEqual((await getInvoices(search, 4)).map(({ id }) => id), expected)
-    assert.equal(docs[2].invoiceNumber, corrected.invoiceNumber)
-    assert.deepEqual(await getAdjacentInvoiceIds(docs[1], search), { older: corrected.id, newer: nextDay.id })
+    const byNumber = await getInvoiceHistory(search, 1)
+    assert.deepEqual(byNumber.docs.map(({ id }) => id), [corrected.id, nextDay.id, sameDay.id])
+    assert.equal(byNumber.docs[0].invoiceNumber, corrected.invoiceNumber)
+    assert.deepEqual(await getAdjacentInvoiceIds(byNumber.docs[1], search), { older: sameDay.id, newer: corrected.id })
+    const day = invoiceDateBounds(invoiceHistoryQuery({ from: '2025-12-01' }), MARKET_PROFILES.SA)
+    assert.deepEqual((await getInvoiceHistory(search, 1, day)).docs.map(({ id }) => id), [corrected.id, sameDay.id])
+    assert.deepEqual(await getAdjacentInvoiceIds(byNumber.docs[0], search, day), { older: sameDay.id, newer: null })
+
+    const byDate = await getInvoiceHistory(search, 1, undefined, 'date')
+    const expectedByDate = [nextDay.id, sameDay.id, corrected.id]
+    assert.deepEqual(byDate.docs.map(({ id }) => id), expectedByDate)
+    assert.deepEqual((await getInvoices(search, 4)).map(({ id }) => id), expectedByDate)
+    assert.deepEqual(await getAdjacentInvoiceIds(byDate.docs[1], search, undefined, 'date'), { older: corrected.id, newer: nextDay.id })
   })
 
   it('paginates more than 100 matching invoices in the same order as Older and Newer', async () => {
@@ -199,6 +206,7 @@ describe('invoice finalization', () => {
       ids.unshift(invoice.id)
     }
     const filter = invoiceHistoryQuery({ q: search, from: '2025-08-12', to: '2025-08-13', page: '2' })
+    assert.equal(filter.sort, 'number')
     const dates = invoiceDateBounds(filter, MARKET_PROFILES.SA)
     const pages = await Promise.all([1, 2, 3, 4].map((page) => getInvoiceHistory(search, page, dates)))
     assert.deepEqual(pages.map(({ docs }) => docs.length), [30, 30, 30, 13])
@@ -213,6 +221,9 @@ describe('invoice finalization', () => {
     const link = new URL(invoiceHistoryHref(filter, first.id), 'http://localhost')
     assert.deepEqual(invoiceHistoryQuery(Object.fromEntries(link.searchParams)), filter)
     assert.equal(invoiceHistoryHref(filter), '/invoices' + link.search)
+    const dateFilter = { ...filter, sort: 'date' as const }
+    const byDateLink = new URL(invoiceHistoryHref(dateFilter, first.id), 'http://localhost')
+    assert.deepEqual(invoiceHistoryQuery(Object.fromEntries(byDateLink.searchParams)), dateFilter)
     assert.deepEqual(invoiceDateBounds(invoiceHistoryQuery({ from: '2025-08-12' }), MARKET_PROFILES.BD), {
       start: '2025-08-11T18:00:00.000Z', end: '2025-08-12T18:00:00.000Z',
     })

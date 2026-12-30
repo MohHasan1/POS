@@ -4,8 +4,9 @@ import { dateInputToISOString, shiftCalendarDate } from './calendar'
 import type { MarketProfile } from './market'
 
 type QueryValue = string | string[]
-export type InvoiceHistoryParams = { q?: QueryValue; page?: QueryValue; from?: QueryValue; to?: QueryValue }
-export type InvoiceHistoryFilter = { search: string; page: number; from?: string; to?: string }
+export type InvoiceHistorySort = 'number' | 'date'
+export type InvoiceHistoryParams = { q?: QueryValue; page?: QueryValue; from?: QueryValue; to?: QueryValue; sort?: QueryValue }
+export type InvoiceHistoryFilter = { search: string; page: number; from?: string; to?: string; sort: InvoiceHistorySort }
 export type InvoiceDateBounds = { start: string; end: string }
 
 function first(value?: QueryValue) {
@@ -21,11 +22,12 @@ export function invoiceHistoryQuery(params: InvoiceHistoryParams): InvoiceHistor
   const search = first(params.q)?.trim() ?? ''
   const requested = Number(first(params.page))
   const page = Number.isSafeInteger(requested) && requested > 0 && requested <= 100_000 ? requested : 1
+  const sort = first(params.sort) === 'date' ? 'date' : 'number'
   const start = calendarDate(params.from)
   const end = calendarDate(params.to)
   const from = start ?? end
-  if (!from) return { search, page }
-  return { search, page, from, to: end && end >= from ? end : from }
+  if (!from) return { search, page, sort }
+  return { search, page, sort, from, to: end && end >= from ? end : from }
 }
 
 export function invoiceDateBounds({ from, to }: InvoiceHistoryFilter, market: MarketProfile): InvoiceDateBounds | undefined {
@@ -36,12 +38,13 @@ export function invoiceDateBounds({ from, to }: InvoiceHistoryFilter, market: Ma
   }
 }
 
-export function invoiceHistoryHref({ search, page, from, to }: InvoiceHistoryFilter, invoiceId?: string) {
+export function invoiceHistoryHref({ search, page, from, to, sort }: InvoiceHistoryFilter, invoiceId?: string) {
   const path = invoiceId ? `/invoices/${encodeURIComponent(invoiceId)}` : '/invoices'
   const query = new URLSearchParams()
   if (search) query.set('q', search)
   if (from) query.set('from', from)
   if (to && to !== from) query.set('to', to)
+  if (sort === 'date') query.set('sort', sort)
   if (page > 1) query.set('page', String(page))
   return query.size ? `${path}?${query}` : path
 }

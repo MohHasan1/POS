@@ -28,7 +28,7 @@ export function InvoiceHistoryFilters({ filter, dictionary, today }: {
 
   function apply(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    router.push(invoiceHistoryHref({ search: search.trim(), from, to, page: 1 }))
+    router.push(invoiceHistoryHref({ search: search.trim(), from, to, page: 1, sort: filter.sort }))
   }
 
   function reset() {

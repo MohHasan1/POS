@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { buttonVariants } from '@/components/ui/button'
 import { InvoiceHistoryFilters } from '@/components/invoices/InvoiceHistoryFilters'
 import { InvoicePaymentBadge } from '@/components/invoices/InvoicePaymentBadge'
+import { InvoiceSortHeader } from '@/components/invoices/InvoiceSortHeader'
 import { PageHeader } from '@/components/layout/PageHeader'
 import { Pagination } from '@/components/ui/pagination'
 import {
@@ -39,7 +40,7 @@ export default async function InvoicesPage({
   await requirePosAccess('/invoices', query)
   const filter = invoiceHistoryQuery(query)
   const [{ dictionary, locale }, { profile }] = await Promise.all([getDictionary(), getMarketContext()])
-  const history = await getInvoiceHistory(filter.search, filter.page, invoiceDateBounds(filter, profile))
+  const history = await getInvoiceHistory(filter.search, filter.page, invoiceDateBounds(filter, profile), filter.sort)
   const { docs: invoices, totalPages } = history
   const currentPage = history.page ?? 1
   if (query.page !== undefined && query.page !== String(currentPage)) {
@@ -57,8 +58,8 @@ export default async function InvoicesPage({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>{dictionary.invoiceNumber}</TableHead>
-              <TableHead>{dictionary.date}</TableHead>
+              <InvoiceSortHeader filter={filter} sort="number" label={dictionary.invoiceNumber} />
+              <InvoiceSortHeader filter={filter} sort="date" label={dictionary.date} />
               <TableHead>{dictionary.type}</TableHead>
               <TableHead>{dictionary.employee}</TableHead>
               {showNet && <TableHead className="text-right">{dictionary.totalExcludingVat}</TableHead>}

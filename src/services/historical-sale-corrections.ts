@@ -21,23 +21,25 @@ export function correctHistoricalSaleNumber(input: SaleNumberChange) {
     const number = input.invoiceNumber.trim()
     if (!number || number.length > maxInvoiceNumberLength || /[\r\n\t]/.test(number)) return 'invalidNumber' as const
     if (number === invoice.invoiceNumber) return 'sameNumber' as const
-    const previous = invoice.previousNumbers ?? []
-    const restoring = previous.some((entry) => entry.number === number)
     const { totalDocs } = await payload.count({
       collection: 'invoices', req,
-      where: {
-        id: { not_equals: invoice.id },
-        or: [{ invoiceNumber: { equals: number } }, { 'previousNumbers.number': { equals: number } }],
-      },
+      where: { invoiceNumber: { equals: number } },
     })
     if (totalDocs) return 'duplicate' as const
+
+    // Bangladesh past sales can share the issued INV series. Only that series needs a reservation.
+    const previous = invoice.previousNumbers ?? []
+    const restoring = number.startsWith('INV-') && previous.some((entry) => entry.number === number)
     if (!restoring && /^(INV|CN)-/i.test(number)) return 'reserved' as const
+    const issuedNumber = invoice.invoiceNumber.startsWith('INV-')
+    const previousNumbers = previous.filter((entry) => entry.number !== number)
+    if (issuedNumber) previousNumbers.push({ number: invoice.invoiceNumber })
 
     await payload.update({
       collection: 'invoices', id: invoice.id, req, depth: 0, overrideAccess: true,
       data: {
         invoiceNumber: number,
-        previousNumbers: [...previous.filter((entry) => entry.number !== number), { number: invoice.invoiceNumber }],
+        ...(issuedNumber || restoring ? { previousNumbers } : {}),
       },
     })
     // Direct receipts store the invoice number as their display label.

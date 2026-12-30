@@ -58,7 +58,7 @@ export default async function InvoicePage({ params, searchParams }: InvoicePageP
     getDictionary(),
     getInvoiceMoneyAccount(id),
     getInvoiceReceiptSummary(id),
-    getAdjacentInvoiceIds(invoice, filter.search, invoiceDateBounds(filter, invoiceMarket)),
+    getAdjacentInvoiceIds(invoice, filter.search, invoiceDateBounds(filter, invoiceMarket), filter.sort),
     getCheckoutStockPurchase(id),
     creditEligible(invoice) ? getInvoiceCreditContext(invoice) : null,
   ])

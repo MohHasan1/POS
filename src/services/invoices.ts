@@ -3,7 +3,7 @@ import config from '@payload-config'
 import { getPayload, type PayloadRequest, type Where } from 'payload'
 
 import { invoiceNumberPrefix, invoiceSequence, nextInvoiceNumber, type InvoiceSeries } from '@/lib/invoice-number'
-import type { InvoiceDateBounds } from '@/lib/invoice-history'
+import type { InvoiceDateBounds, InvoiceHistorySort } from '@/lib/invoice-history'
 import type { CashAccount } from '@/lib/cash'
 import {
   localizedName,
@@ -80,17 +80,16 @@ async function allocateInvoiceNumber(
 ): Promise<string> {
   const payload = await getPayload({ config })
   const prefix = invoiceNumberPrefix(issuedAt, profile, series)
-  const [current, previous] = await Promise.all([
-    payload.find({
-      collection: 'invoices', depth: 0, limit: 1, req, select: { invoiceNumber: true },
-      sort: '-invoiceNumber', where: { invoiceNumber: { like: prefix } },
-    }),
-    payload.find({
-      collection: 'invoices', depth: 0, limit: 1, req, select: { previousNumbers: true },
-      sort: '-previousNumbers.number', where: { 'previousNumbers.number': { like: prefix } },
-    }),
-  ])
-  // A corrected record still reserves every number that was printed for it.
+  const current = await payload.find({
+    collection: 'invoices', depth: 0, limit: 1, req, select: { invoiceNumber: true },
+    sort: '-invoiceNumber', where: { invoiceNumber: { like: prefix } },
+  })
+  if (series === 'PAST') return nextInvoiceNumber(issuedAt, current.docs[0]?.invoiceNumber, profile, series)
+
+  const previous = await payload.find({
+    collection: 'invoices', depth: 0, limit: 1, req, select: { previousNumbers: true },
+    sort: '-previousNumbers.number', where: { 'previousNumbers.number': { like: prefix } },
+  })
   const numbers = [current.docs[0]?.invoiceNumber, ...(previous.docs[0]?.previousNumbers ?? []).map(({ number }) => number)]
   const last = numbers.reduce((max, number) => Math.max(max, invoiceSequence(prefix, number)), 0)
   return nextInvoiceNumber(issuedAt, `${prefix}${last}`, profile, series)
@@ -338,9 +337,15 @@ export async function finalizeInvoice(
   throw new Error('Unable to allocate a unique invoice number.')
 }
 
-type InvoiceOrder = Pick<Invoice, 'issuedAt' | 'createdAt' | 'id'>
-const oldestInvoiceFirst: (keyof InvoiceOrder)[] = ['issuedAt', 'createdAt', 'id']
-const newestInvoiceFirst = oldestInvoiceFirst.map((field) => `-${field}`)
+type InvoiceOrder = Pick<Invoice, 'invoiceNumber' | 'issuedAt' | 'createdAt' | 'id'>
+const invoiceOrder: Record<InvoiceHistorySort, (keyof InvoiceOrder)[]> = {
+  number: ['invoiceNumber'],
+  date: ['issuedAt', 'createdAt', 'id'],
+}
+
+function descendingInvoiceOrder(sort: InvoiceHistorySort) {
+  return invoiceOrder[sort].map((field) => `-${field}`)
+}
 
 function invoiceSearchFilter(search?: string, dates?: InvoiceDateBounds): Where | undefined {
   const query = search?.trim()
@@ -349,7 +354,6 @@ function invoiceSearchFilter(search?: string, dates?: InvoiceDateBounds): Where 
     ...(query && { or: [
       { invoiceNumber: { contains: query } },
       { externalReference: { contains: query } },
-      { 'previousNumbers.number': { contains: query } },
     ] }),
     ...(dates && { issuedAt: { greater_than_equal: dates.start, less_than: dates.end } }),
   }
@@ -360,13 +364,13 @@ export async function getInvoices(search?: string, limit = 100): Promise<Invoice
   const result = await payload.find({
     collection: 'invoices',
     limit,
-    sort: newestInvoiceFirst,
+    sort: descendingInvoiceOrder('date'),
     where: invoiceSearchFilter(search),
   })
   return result.docs
 }
 
-export async function getInvoiceHistory(search: string, page: number, dates?: InvoiceDateBounds) {
+export async function getInvoiceHistory(search: string, page: number, dates?: InvoiceDateBounds, sort: InvoiceHistorySort = 'number') {
   const payload = await getPayload({ config })
   const where = invoiceSearchFilter(search, dates)
   const limit = 30
@@ -375,7 +379,7 @@ export async function getInvoiceHistory(search: string, page: number, dates?: In
     depth: 0,
     page: requestedPage,
     limit,
-    sort: newestInvoiceFirst,
+    sort: descendingInvoiceOrder(sort),
     where,
     select: {
       invoiceNumber: true, externalReference: true, issuedAt: true, issuedAtPrecision: true, createdAt: true,
@@ -386,18 +390,20 @@ export async function getInvoiceHistory(search: string, page: number, dates?: In
   })
   const result = await findPage(page)
   if (page === 1 || result.docs.length) return result
-  // A joined search can return zero total pages when its offset is past the last match.
+  // An out-of-range page can return zero total pages even when earlier pages have results.
   const { totalDocs } = await payload.count({ collection: 'invoices', where })
   return findPage(Math.max(1, Math.ceil(totalDocs / limit)))
 }
 
-export async function getAdjacentInvoiceIds(invoice: InvoiceOrder, search?: string, dates?: InvoiceDateBounds) {
+export async function getAdjacentInvoiceIds(
+  invoice: InvoiceOrder, search?: string, dates?: InvoiceDateBounds, sort: InvoiceHistorySort = 'number',
+) {
   const payload = await getPayload({ config })
   const searchFilter = invoiceSearchFilter(search, dates)
   const { issuedAt, createdAt, id } = invoice
 
-  async function findAdjacent(operator: 'less_than' | 'greater_than', sort: string[]) {
-    const adjacent: Where = {
+  async function findAdjacent(operator: 'less_than' | 'greater_than', order: string[]) {
+    const adjacent: Where = sort === 'number' ? { invoiceNumber: { [operator]: invoice.invoiceNumber } } : {
       or: [
         { issuedAt: { [operator]: issuedAt } },
         { and: [{ issuedAt: { equals: issuedAt } }, { createdAt: { [operator]: createdAt } }] },
@@ -410,15 +416,15 @@ export async function getAdjacentInvoiceIds(invoice: InvoiceOrder, search?: stri
       limit: 1,
       pagination: false,
       select: { id: true },
-      sort,
+      sort: order,
       where: searchFilter ? { and: [adjacent, searchFilter] } : adjacent,
     })
     return result.docs[0]?.id ?? null
   }
 
   const [older, newer] = await Promise.all([
-    findAdjacent('less_than', newestInvoiceFirst),
-    findAdjacent('greater_than', oldestInvoiceFirst),
+    findAdjacent('less_than', descendingInvoiceOrder(sort)),
+    findAdjacent('greater_than', invoiceOrder[sort]),
   ])
   return { older, newer }
 }
