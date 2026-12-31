@@ -70,12 +70,12 @@ export default async function PurchasePage({ params, searchParams }: {
             <p className="text-sm text-muted-foreground">{settings.displayName || settings.sellerNameEnglish}</p>
             <h1 className="text-2xl font-semibold tracking-tight">{copy.purchase}</h1>
           </div>
-          <div><p className="font-semibold">{record.number}</p><p className="text-sm">{date(record.postedAt)} · {market.currencyCode}</p></div>
+            <div><p className="font-semibold">{record.number}</p><p className="text-sm">{date(record.supplierDate ?? record.postedAt)} · {market.currencyCode}</p></div>
         </header>
         <dl className="grid gap-3 text-sm sm:grid-cols-3">
           {record.supplierName && <div><dt className="text-muted-foreground">{copy.supplier}</dt><dd>{record.supplierName}</dd></div>}
           {record.reference && <div><dt className="text-muted-foreground">{copy.supplierReference}</dt><dd>{record.reference}</dd></div>}
-          {record.supplierDate && <div><dt className="text-muted-foreground">{copy.supplierDate}</dt><dd>{date(record.supplierDate)}</dd></div>}
+          <div><dt className="text-muted-foreground">{copy.recordedOn}</dt><dd>{date(record.postedAt)}</dd></div>
         </dl>
         <Table>
           <TableHeader><TableRow>

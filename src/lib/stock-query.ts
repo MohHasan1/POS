@@ -3,8 +3,9 @@ import { z } from 'zod'
 import { stockLevels } from './stock'
 import { allCategories, uncategorized } from './product-categories'
 
-export function stockQuery(params: { level?: string; page?: string; person?: string; q?: string; category?: string }) {
+export function stockQuery(params: { level?: string; page?: string; person?: string; q?: string; category?: string; inactive?: string }) {
   return {
+    showInactive: params.inactive === '1',
     page: z.coerce.number().int().min(1).max(100_000).catch(1).parse(params.page),
     person: z.uuid().safeParse(params.person).data,
     search: z.string().trim().max(120).catch('').parse(params.q),
@@ -13,8 +14,9 @@ export function stockQuery(params: { level?: string; page?: string; person?: str
   }
 }
 
-export function stockHref(path: string, filters: { date?: string; page?: number; person?: string; search?: string; level?: string; history?: 'deleted' | 'cost-corrections'; category?: string }) {
+export function stockHref(path: string, filters: { date?: string; page?: number; person?: string; search?: string; level?: string; history?: 'deleted' | 'cost-corrections'; category?: string; showInactive?: boolean }) {
   const params = new URLSearchParams()
+  if (filters.showInactive) params.set('inactive', '1')
   if (filters.date) params.set('date', filters.date)
   if (filters.page && filters.page > 1) params.set('page', String(filters.page))
   if (filters.person) params.set('person', filters.person)

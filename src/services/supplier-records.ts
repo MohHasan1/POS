@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { dateInputToISOString, toMarketDateInput } from '@/lib/calendar'
 import { getDocumentMarket } from '@/lib/market'
 import { moneyRelationId } from '@/lib/money-accounts'
-import { addedAmount, maxMoneyMinor } from '@/lib/money-ledger'
+import { addedAmount, maxMoneyMinor, purchaseEntryDescription } from '@/lib/money-ledger'
 import type { StockPurchase } from '@/payload-types'
 
 import { createMoneyAccount, getMoneyOverview } from './money'
@@ -24,7 +24,7 @@ export async function linkSupplierPurchase(req: StockRequest, purchase: StockPur
   const personId = moneyRelationId(purchase.supplier)
   if (!personId) throw new Error('Select a supplier before choosing a record.')
   const market = getDocumentMarket(purchase)
-  const recordDate = toMarketDateInput(purchase.postedAt, market)
+  const recordDate = toMarketDateInput(purchase.supplierDate ?? purchase.postedAt, market)
   if (!recordId) {
     return createMoneyAccount({
       direction: 'weOwe', kind: 'supplierCredit', stockPurchaseId: purchase.id, personId, recordDate, dueDate,
@@ -47,7 +47,7 @@ export async function linkSupplierPurchase(req: StockRequest, purchase: StockPur
     data: {
       idempotencyKey: 'stock-addition:' + purchase.id + ':' + randomUUID(), account: account.id,
       stockPurchase: purchase.id, entryDate, amountMinor: purchase.totalMinor, status: 'confirmed',
-      description: [purchase.number, purchase.note].filter(Boolean).join(' · ').slice(0, 500),
+      description: purchaseEntryDescription(purchase.number, purchase.note),
     },
   })
   return account

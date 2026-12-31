@@ -43,6 +43,7 @@ import { up as addCategoryDetails } from '@/migrations/20261222_092017_category_
 import { up as addEmployeePayroll } from '@/lib/payroll-migration'
 import { up as addBusinessReports } from '@/lib/business-reports-migration'
 import { up as addProductCharges } from '@/migrations/20261231_074927_product_charges'
+import { up as addUnitPriceRanges } from '@/migrations/20261231_110452_unit_price_ranges'
 import { up as addPurchaseCorrections } from '@/migrations/20261230_220640_purchase_corrections'
 import { up as addMoneyOwed } from '@/lib/money-migration'
 
@@ -111,6 +112,10 @@ describe('SQLite migration reconciliation', () => {
     await addPurchaseCorrections(args)
     await addProductCharges(args)
     await addProductCharges(args)
+    await addUnitPriceRanges(args)
+    await addUnitPriceRanges(args)
+    assert((await db.run(sql`PRAGMA table_info(products_stock_units);`)).rows.some(({ name }) => name === 'use_fallback_cost'))
+    assert((await db.run(sql`PRAGMA table_info(invoices_items);`)).rows.some(({ name }) => name === 'cost_stock_cost_minor'))
     assert((await db.run(sql`PRAGMA table_info('expenses');`)).rows.some(({ name }) => name === 'charge_product_id'))
     assert((await db.run(sql`PRAGMA table_info('money_additions');`)).rows.some(({ name }) => name === 'stock_purchase_id'))
     assert((await db.run(sql`PRAGMA table_info('money_payments');`)).rows.some(({ name }) => name === 'exclude_from_cash'))
@@ -162,6 +167,46 @@ describe('SQLite migration reconciliation', () => {
     const personColumnNames = new Set(personColumns.rows.map((row) => String(row.name)))
     assert.equal(personColumnNames.has('email'), true)
     assert.equal(personColumnNames.has('address'), true)
+  })
+
+  it('converts enabled custom rates once and keeps the old fallback, barcode and precision', async () => {
+    const directory = mkdtempSync(path.join(tmpdir(), 'quickpos-unit-price-ranges-'))
+    const client = createClient({ url: `file:${path.join(directory, 'legacy.db')}` })
+    const db = drizzle(client) as unknown as MigrateUpArgs['db']
+    const args = { db } as MigrateUpArgs
+    try {
+      await db.run(sql`CREATE TABLE products (id text PRIMARY KEY);`)
+      await db.run(sql`CREATE TABLE invoices_items (id text PRIMARY KEY, cost_total_cost_minor integer);`)
+      await db.run(sql`INSERT INTO invoices_items VALUES ('old-invoice', 800);`)
+      await db.run(sql`CREATE TABLE stock_movements (id text, kind text, purchase_id text, product_id text, purchase_item_id text, quantity_pieces integer);`)
+      await db.run(sql`CREATE TABLE stock_purchases_items (id text, _parent_id text, product_id text, unit_key text, pieces_per_unit integer, quantity integer);`)
+      await db.run(sql`INSERT INTO stock_purchases_items VALUES ('line', 'order', 'product', 'box', 12, 2);`)
+      await db.run(sql`INSERT INTO stock_movements VALUES ('lot', 'purchase', 'order', 'product', 'line', 24);`)
+      await db.run(sql`CREATE TABLE products_stock_units (id text, external_code text, fallback_cost_minor integer,
+        fallback_cost_subminor integer, custom_buying_price_minor integer, custom_buying_price_subminor integer, use_custom_buying_price integer);`)
+      await db.run(sql`INSERT INTO products_stock_units VALUES
+        ('a', '1234', 700, 7000123, 900, 9000456, 1),
+        ('b', '2345', 500, NULL, 0, NULL, 1),
+        ('c', '3456', 600, NULL, 800, NULL, 0);`)
+      await addUnitPriceRanges(args)
+      const rates = sql`SELECT external_code, fallback_cost_minor, fallback_cost_subminor,
+        previous_fallback_cost_minor, previous_fallback_cost_subminor, use_fallback_cost FROM products_stock_units ORDER BY id;`
+      const converted = (await db.run(rates)).rows
+      assert.deepEqual(converted.map((row) => Object.values(row)), [
+        ['1234', 900, 9000456, 700, 7000123, 1], ['2345', 0, null, 500, null, 1], ['3456', 600, null, null, null, 0],
+      ])
+      await db.run(sql`UPDATE products_stock_units SET use_fallback_cost = 0 WHERE id = 'a';`)
+      const edited = (await db.run(rates)).rows
+      await addUnitPriceRanges(args)
+      assert.deepEqual((await db.run(rates)).rows, edited)
+      assert.deepEqual((await db.run(sql`SELECT purchase_unit_key, purchase_pieces_per_unit FROM stock_movements;`)).rows,
+        [{ purchase_unit_key: 'box', purchase_pieces_per_unit: 12 }])
+      assert.deepEqual((await db.run(sql`SELECT cost_total_cost_minor, cost_source FROM invoices_items;`)).rows,
+        [{ cost_total_cost_minor: 800, cost_source: null }])
+    } finally {
+      client.close()
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 
   it('links legacy stock units by name and size while preserving their barcodes, prices, and keys', async () => {

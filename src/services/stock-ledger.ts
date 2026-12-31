@@ -3,15 +3,20 @@ import config from '@payload-config'
 import { getPayload, type PayloadRequest } from 'payload'
 
 import { stockRateTotal } from '@/lib/stock-cost-rate'
+import { isUnpricedCount } from '@/lib/stock-count-cost'
 import { allocatedPurchaseCost, checkedStockAmount, maxStockPieces, proportionalStockCost, stockFallback, stockUnits } from '@/lib/stock'
-import type { MoneyPerson, Product, StockMovement } from '@/payload-types'
+import { moneyRelationId } from '@/lib/money-accounts'
+import type { Invoice, MoneyPerson, Product, StockMovement } from '@/payload-types'
 
 export type StockRequest = Pick<PayloadRequest, 'payload' | 'transactionID'>
 type PostedMovement = Omit<StockMovement, 'id' | 'createdAt' | 'updatedAt'>
 type PreferredPurchase = { id: string; usedPiecesByLot: Map<string, number> }
-type MovementContext = Pick<PostedMovement, 'kind' | 'note' | 'person' | 'personName' | 'purchase' | 'purchaseItemId'> & {
+export type SaleConsumption = { pieces: number; costMinor: number; unpriced: boolean }
+type MovementContext = Pick<PostedMovement, 'kind' | 'note' | 'person' | 'personName' | 'purchase' | 'purchaseItemId' |
+  'purchaseUnitKey' | 'purchasePiecesPerUnit'> & {
   fallback?: ReturnType<typeof stockFallback>
   preferredPurchase?: PreferredPurchase
+  saleConsumption?: SaleConsumption
   retainedPurchasePieces?: number
 }
 
@@ -35,6 +40,15 @@ export function withStockTransaction<T>(operation: (req: StockRequest) => Promis
   return result
 }
 
+export function saleLine(invoice: Invoice, movement: StockMovement, movements: StockMovement[]) {
+  const product = moneyRelationId(movement.product)
+  const sold = movements.filter((row) => row.kind === 'sale' && moneyRelationId(row.invoice) === invoice.id)
+  const items = invoice.items.filter((row) => row.stock?.posted && moneyRelationId(row.product) === product)
+  const item = items[sold.indexOf(movement)]
+  if (!item?.id || item.stock?.pieces !== -movement.quantityPieces || sold.length !== items.length) throw new Error('The sale cannot be matched to a single invoice line. Review the stock history.')
+  return item
+}
+
 export function stockPerson(person: MoneyPerson | undefined) {
   return person ? { person: person.id, personName: person.name } : {}
 }
@@ -53,7 +67,7 @@ export function resolveStockUnit(product: Product, key: string | undefined, purp
 }
 
 async function consumeLots(req: StockRequest, product: Product, pieces: number,
-  fallback: ReturnType<typeof stockFallback>, preferredPurchase?: PreferredPurchase) {
+  fallback: ReturnType<typeof stockFallback>, preferredPurchase?: PreferredPurchase, sale?: SaleConsumption) {
   const allocations: NonNullable<StockMovement['allocations']> = []
   let missingPieces = pieces
   async function takeAvailableLots(preferred?: PreferredPurchase) {
@@ -71,6 +85,11 @@ async function consumeLots(req: StockRequest, product: Product, pieces: number,
           ? allocatedPurchaseCost(lot.costMinor, lot.quantityPieces, alreadyUsed, used)
           : proportionalStockCost(lot.remainingCostMinor, used, lot.remainingPieces)
         preferred?.usedPiecesByLot.set(lot.id, alreadyUsed + used)
+        if (sale && preferred) {
+          sale.pieces += used
+          sale.costMinor += cost
+        }
+        if (sale && isUnpricedCount(lot)) sale.unpriced = true
         allocations.push({ lotId: lot.id, pieces: used, costMinor: cost })
         await req.payload.update({
           collection: 'stock-movements', id: lot.id, req, depth: 0,
@@ -89,6 +108,7 @@ async function consumeLots(req: StockRequest, product: Product, pieces: number,
       collection: 'stock-movements', req, depth: 0, limit: 1, sort: '-sequence',
       where: { product: { equals: product.id }, kind: { equals: 'purchase' } },
     })
+    if (sale && !latest && !fallback) sale.unpriced = true
     estimatedCost = latest
       ? proportionalStockCost(latest.costMinor, missingPieces, latest.quantityPieces)
       : fallback ? stockRateTotal(fallback.costMinor, fallback.costSubminor, missingPieces, fallback.pieces) : 0
@@ -99,7 +119,7 @@ async function consumeLots(req: StockRequest, product: Product, pieces: number,
 
 export async function prepareStockMovement(
   req: StockRequest, product: Product, quantityPieces: number, postedAt: string,
-  { fallback = null, preferredPurchase, retainedPurchasePieces, ...context }: MovementContext,
+  { fallback = null, preferredPurchase, retainedPurchasePieces, saleConsumption, ...context }: MovementContext,
   incomingCostMinor = 0,
 ): Promise<PostedMovement> {
   if (req.transactionID == null) throw new Error('Stock changes require a database transaction.')
@@ -111,7 +131,7 @@ export async function prepareStockMovement(
   const sequence = (product.stockRevision ?? 0) + 1
   const remainingPieces = quantityPieces > 0 ? retainedPurchasePieces ?? Math.min(quantityPieces, Math.max(0, balancePieces)) : 0
   const consumption = quantityPieces < 0
-    ? await consumeLots(req, product, -quantityPieces, fallback, preferredPurchase)
+    ? await consumeLots(req, product, -quantityPieces, fallback, preferredPurchase, saleConsumption)
     : { costMinor: checkedStockAmount(incomingCostMinor) }
 
   await req.payload.update({

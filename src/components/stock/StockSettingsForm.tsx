@@ -7,33 +7,33 @@ import { useState, useTransition, type SubmitEvent } from 'react'
 import { saveStockSettingsAction } from '@/actions/stock'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { parseStockCostRate, stockRateDecimal } from '@/lib/stock-cost-rate'
 import { decimalToMinor, minorToDecimal } from '@/lib/money'
-import type { BuyingEstimate } from '@/lib/product-pricing'
-import { baseStockUnit, stockUnitDefinitionId, stockUnits } from '@/lib/stock'
+import type { BuyingUnitPrices } from '@/lib/product-pricing'
+import { baseStockUnit, stockUnitDefinitionId, stockUnits, validSellingLimits } from '@/lib/stock'
 import type { StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import type { Product } from '@/payload-types'
 
+import { StockUnitPrices } from './StockUnitPrices'
 import { StockThresholdField } from './StockThresholdField'
 import { PrintStockLabel, StockUnitSettings, type StockUnitDraft } from './StockUnitSettings'
 
-export function StockSettingsForm({ dictionary, market, product, definitions, estimates }: {
+export function StockSettingsForm({ dictionary, market, product, definitions, prices }: {
   dictionary: Dictionary
   market: MarketProfile
   product: Product
   definitions: StockUnitDefinitionSummary[]
-  estimates: Record<string, BuyingEstimate>
+  prices: Record<string, BuyingUnitPrices>
 }) {
   const router = useRouter()
   const copy = dictionary.stock
   const [track, setTrack] = useState(product.trackStock === true)
   const [threshold, setThreshold] = useState(product.lowStockThreshold?.toString() ?? '')
   const [units, setUnits] = useState<StockUnitDraft[]>(() => {
-    const configured = product.stockUnits?.length
+    const configured = product.trackStock && product.stockUnits?.length
       ? stockUnits({ ...product, trackStock: true })
       : stockUnits(product).map((unit) => ({ ...unit, buy: true }))
     return configured.map((unit) => ({
@@ -41,11 +41,14 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
       definitionId: stockUnitDefinitionId(unit.definition),
       price: minorToDecimal(unit.priceMinor, market),
       fallback: unit.fallbackCostMinor == null ? '' : stockRateDecimal(unit.fallbackCostMinor, unit.fallbackCostSubminor, market),
-      customBuyingPrice: unit.customBuyingPriceMinor == null ? '' : stockRateDecimal(unit.customBuyingPriceMinor, unit.customBuyingPriceSubminor, market),
-      useCustomBuyingPrice: unit.useCustomBuyingPrice ?? false,
-      externalCode: unit.externalCode ?? '',
+      minPrice: unit.minSellingPriceMinor == null ? '' : minorToDecimal(unit.minSellingPriceMinor, market),
+      maxPrice: unit.maxSellingPriceMinor == null ? '' : minorToDecimal(unit.maxSellingPriceMinor, market),
+      useFallbackCost: unit.useFallbackCost ?? false,
     }))
   })
+  const [service, setService] = useState<StockUnitDraft>(() => ({
+    ...units[0], fallback: minorToDecimal(product.unitCostMinor ?? 0, market),
+  }))
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
 
@@ -61,38 +64,46 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
       return
     }
 
-    const rows = units.map(({ key, definitionId, buy, sell, externalCode, price, fallback, customBuyingPrice, useCustomBuyingPrice }) => ({
-      key, definitionId, buy, sell, externalCode,
+    const drafts = track ? units : [service]
+    const rows = drafts.map(({ key, definitionId, buy, sell, price, fallback, minPrice, maxPrice, useFallbackCost }) => ({
+      key, definitionId, buy, sell,
       priceMinor: decimalToMinor(price, market) ?? undefined,
-      fallbackCostSubminor: parseStockCostRate(fallback, market),
-      useCustomBuyingPrice,
-      customBuyingPriceSubminor: parseStockCostRate(customBuyingPrice, market),
+      minSellingPriceMinor: decimalToMinor(minPrice, market),
+      maxSellingPriceMinor: decimalToMinor(maxPrice, market),
+      fallbackCostSubminor: track ? parseStockCostRate(fallback, market) : undefined,
+      useFallbackCost,
     }))
-    const form = event.currentTarget
-    const missingPrice = track && rows.find(({ sell, priceMinor }) => sell && priceMinor === undefined)
-    if (missingPrice) {
+    if (rows.some(({ sell, priceMinor }) => sell && priceMinor === undefined)) {
       setError(copy.invalidSellingPrice)
-      form.querySelector<HTMLInputElement>('#stock-selling-price-' + missingPrice.key)?.focus()
       return
     }
-    const invalidFallback = track && rows.find(({ fallbackCostSubminor }, index) =>
-      units[index].fallback.trim() && fallbackCostSubminor === null)
-    if (invalidFallback) {
+    if (rows.some((row, index) => !validSellingLimits(row) ||
+      (drafts[index].minPrice.trim() && row.minSellingPriceMinor === null) ||
+      (drafts[index].maxPrice.trim() && row.maxSellingPriceMinor === null))) {
+      setError(copy.invalidPriceLimits)
+      return
+    }
+    if (track && rows.some((row, index) => drafts[index].fallback.trim() && row.fallbackCostSubminor === null)) {
       setError(copy.invalidFallbackPrice)
-      form.querySelector<HTMLInputElement>('#stock-fallback-price-' + invalidFallback.key)?.focus()
       return
     }
-    const invalidCustom = track && rows.find(({ useCustomBuyingPrice, customBuyingPriceSubminor }) =>
-      useCustomBuyingPrice && customBuyingPriceSubminor === null)
-    if (invalidCustom) {
-      setError(copy.invalidCustomBuyingPrice)
-      form.querySelector<HTMLInputElement>('#stock-custom-price-' + invalidCustom.key)?.focus()
+    if (track && rows.some(({ useFallbackCost, fallbackCostSubminor }) => useFallbackCost && fallbackCostSubminor == null)) {
+      setError(copy.missingFallbackCost)
+      return
+    }
+    const serviceCost = decimalToMinor(service.fallback, market)
+    if (!track && serviceCost === null) {
+      setError(copy.invalidBuyingCost)
       return
     }
 
     startTransition(async () => {
       const result = await saveStockSettingsAction({
-        productId: product.id, trackStock: track, units: rows,
+        productId: product.id, trackStock: track, units: track ? rows : [],
+        servicePrices: track ? undefined : {
+          priceMinor: rows[0].priceMinor!, unitCostMinor: serviceCost!,
+          minSellingPriceMinor: rows[0].minSellingPriceMinor, maxSellingPriceMinor: rows[0].maxSellingPriceMinor,
+        },
         lowStockThreshold: threshold.trim() ? Number(threshold) : undefined,
       })
       if (!result.ok) { setError(result.error); return }
@@ -119,13 +130,11 @@ export function StockSettingsForm({ dictionary, market, product, definitions, es
         </div>
       </section>
       {track ? <StockUnitSettings dictionary={dictionary} market={market} product={product}
-        units={units} definitions={definitions} estimates={estimates} onChange={changeUnits} /> : (
-        <div className="flex flex-wrap items-end gap-3">
-          <Label className="grid gap-1.5">{copy.externalCode}
-            <Input value={units.find(({ key }) => key === baseStockUnit)?.externalCode ?? ''} maxLength={80}
-              onChange={(event) => changeUnits((current) => current.map((unit) => unit.key === baseStockUnit
-                ? { ...unit, externalCode: event.target.value } : unit))} />
-          </Label>
+        units={units} definitions={definitions} prices={prices} onChange={changeUnits} /> : (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">{copy.buyingPriceNotice}{market.taxMode === 'saudiVat' && ' ' + copy.buyingPriceNoticeVat}</p>
+          <StockUnitPrices dictionary={dictionary} market={market} unit={service} service
+            onChange={(patch) => setService((current) => ({ ...current, ...patch }))} />
           <PrintStockLabel productId={product.id} unit={baseStockUnit} label={copy.printLabel} />
         </div>
       )}

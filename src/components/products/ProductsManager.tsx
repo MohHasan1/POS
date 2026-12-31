@@ -58,6 +58,7 @@ export function ProductsManager({
 }) {
   const params = useSearchParams()
   const search = params.get('q') ?? ''
+  const showInactive = params.get('inactive') === '1'
   const categoryId = params.get('category') ?? allCategories
   const category = categoryId === uncategorized || categories.some(({ id }) => id === categoryId)
     ? categoryId : allCategories
@@ -65,12 +66,16 @@ export function ProductsManager({
   const [dialogOpen, setDialogOpen] = useState(false)
   const addButton = useRef<HTMLButtonElement>(null)
   const formReturnFocus = useRef<RefObject<HTMLButtonElement | null>>(addButton)
-  const index = useMemo(() => indexProducts(products), [products])
+  const visibleProducts = useMemo(() => showInactive ? products : products.filter(({ active }) => active), [products, showInactive])
+  const index = useMemo(() => indexProducts(visibleProducts), [visibleProducts])
   const { matches, suggestions } = useMemo(() => searchProducts(index.entries, search, category, 'catalog'), [index, search, category])
   const hasFilters = search.trim() || category !== allCategories
 
-  function updateFilters(query: string, selected: string) {
+  function updateFilters(query: string, selected: string, includeInactive = showInactive) {
     const next = new URLSearchParams(params)
+    if (includeInactive) next.set('inactive', '1')
+    else next.delete('inactive')
+    next.delete('page')
     if (query) next.set('q', query)
     else next.delete('q')
     if (selected !== allCategories) next.set('category', selected)
@@ -86,7 +91,7 @@ export function ProductsManager({
 
   return (
     <section className="rounded-lg border bg-background">
-      <div className="flex flex-col gap-3 border-b p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 border-b p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-sm">
           <Search
             className="pointer-events-none absolute left-2.5 top-2 size-4 text-muted-foreground"
@@ -109,11 +114,14 @@ export function ProductsManager({
           {suggestions && `${dictionary.productSearch.suggestions} · `}
           {dictionary.productOverview.matching
             .replace('{count}', matches.length.toLocaleString(numberLocale))
-            .replace('{total}', products.length.toLocaleString(numberLocale))}
+            .replace('{total}', visibleProducts.length.toLocaleString(numberLocale))}
         </p>}
         {hasFilters && <Button variant="outline" onClick={() => updateFilters('', allCategories)}>
           {dictionary.productSearch.clearFilters}
         </Button>}
+        <Button variant="outline" aria-pressed={showInactive} onClick={() => updateFilters(search, category, !showInactive)}>
+          {showInactive ? dictionary.hideInactive : dictionary.showInactive}
+        </Button>
         <Button ref={addButton} variant="add" size="lg" onClick={() => openForm(null)}>
           {dictionary.addProduct}
         </Button>

@@ -10,7 +10,6 @@ import type { InvoiceCreditNote } from '@/payload-types'
 
 import { applyCreditNote, creditBalances, findCreditsForInvoices, invoiceCreditBalance } from './invoice-credit-balances'
 import { buildMoneyAccountViews } from './money'
-import { getRecordAdditions } from './money-additions'
 
 export function buildMoneyLedgerRows(view: MoneyAccountView, notes: InvoiceCreditNote[], expensePayments = new Set<string>()): MoneyLedgerRow[] {
   const { account, additions, payments } = view
@@ -70,9 +69,10 @@ export async function getMoneyRecord(id: string, req?: Partial<PayloadRequest>) 
   const account = await payload.findByID({ collection: 'money-accounts', id, req, depth: 1, disableErrors: true })
   if (!account) return null
   const invoiceId = moneyRelationId(account.invoice)
-  const [payments, additions, notes] = await Promise.all([
+  const [payments, { docs: additions }, notes] = await Promise.all([
     payload.find({ collection: 'money-payments', req, depth: 0, pagination: false, where: { account: { equals: id } } }),
-    getRecordAdditions(payload, account, req),
+    payload.find({ collection: 'money-additions', req, depth: 1, pagination: false, where: { account: { equals: id } },
+      populate: { 'stock-purchases': { number: true }, 'money-accounts': { recordNumber: true } } }),
     findCreditsForInvoices(payload, invoiceId ? [invoiceId] : [], req),
   ])
   const [view] = buildMoneyAccountViews([account], payments.docs, new Date(), notes, additions)

@@ -71,6 +71,7 @@ export function calculateCreditItems(
   input: Pick<z.output<typeof invoiceCreditSchema>, 'kind' | 'items' | 'restockAll'>,
   costs = new Map<string, number>(),
   commissions = new Map<string, number>(),
+  stockCosts = new Map<string, number>(),
 ): CreditLine[] {
   const available = creditableItems(invoice, notes)
   const full = input.kind === 'reverse' || input.kind === 'replace'
@@ -118,7 +119,7 @@ export function calculateCreditItems(
       vatMinor: vat,
       totalMinor: net + vat,
       directCostMinor: costQuantity && totalCost != null ? costPart(totalCost) : undefined,
-      stockCostMinor: restockedPieces ? costPart(totalCost ?? 0) : 0,
+      stockCostMinor: restockedPieces ? costPart(stockCosts.get(id) ?? item.cost?.stockCostMinor ?? totalCost ?? 0) : 0,
       commissionMinor: commissionThrough -
         previous.reduce((sum, credit) => sum + credit.commissionMinor, 0),
     }

@@ -9,7 +9,6 @@ import { requirePosAccess } from '@/lib/require-pos-access'
 import { getCheckoutStockCosts } from '@/services/checkout-costs'
 import { employeeRelationshipId, getEmployees } from '@/services/employees'
 import { getProducts } from '@/services/products'
-import { getProductBuyingEstimates } from '@/services/product-pricing'
 import { getMoneyPeople } from '@/services/money'
 import { areShopSettingsComplete, getShopSettings, marketContextFromSettings } from '@/services/settings'
 import { getStockUnitDefinitions } from '@/services/stock-unit-definitions'
@@ -29,9 +28,8 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     getStockUnitDefinitions(),
     getProductCategories(),
   ])
-  const [stockCosts, buyingEstimates, replacement] = await Promise.all([
+  const [stockCosts, replacement] = await Promise.all([
     getCheckoutStockCosts(products),
-    getProductBuyingEstimates(products),
     params.replace ? getReplacementDraft(params.replace, products) : undefined,
   ])
   if (params.replace && !replacement) notFound()
@@ -42,13 +40,12 @@ export default async function CheckoutPage({ searchParams }: { searchParams: Pro
     : undefined
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 lg:flex lg:h-[calc(100dvh-6.5rem-1px)] lg:min-h-[30rem] lg:flex-col">
       <PageHeader title={dictionary.checkout} description={dictionary.checkoutDescription} />
       <CheckoutClient
         key={replacement?.invoiceId ?? 'checkout'}
         replacement={replacement ?? undefined}
         autoTranslateProducts={market.autoTranslateProducts}
-        buyingEstimates={buyingEstimates}
         defaultEmployeeId={defaultEmployeeId}
         defaultPriceIncludesVat={settings.defaultPriceIncludesVat ?? false}
         dictionary={dictionary}

@@ -4,12 +4,24 @@ import type { EditableMoneyRow, MoneyCredit, MoneyLedgerRow } from './money-type
 
 export const maxMoneyMinor = 99_999_999_999
 
+export function purchaseEntryDescription(number: string, note?: string | null) {
+  return [number, note].filter(Boolean).join(' · ').slice(0, 500)
+}
+
+export function additionDescription({ description, stockPurchase }: MoneyAddition) {
+  if (!stockPurchase || typeof stockPurchase === 'string') return description
+  const prefix = stockPurchase.number + ' · '
+  if (description === stockPurchase.number) return ''
+  return description.startsWith(prefix) ? description.slice(prefix.length) : description
+}
+
 export function moneyEntryDetails(row: EditableMoneyRow, account: MoneyAccount) {
   switch (row.kind) {
     case 'opening':
       return { amountMinor: row.amountMinor, description: account.note ?? '', updatedAt: account.updatedAt, amountLock: row.amountLock }
     case 'addition':
-      return { amountMinor: row.addition.amountMinor, description: row.addition.description, updatedAt: row.addition.updatedAt, amountLock: undefined }
+      return { amountMinor: row.addition.amountMinor, description: additionDescription(row.addition),
+        updatedAt: row.addition.updatedAt, amountLock: row.addition.stockPurchase ? 'document' as const : undefined }
     case 'payment':
       return { amountMinor: row.payment.amountMinor, description: row.payment.note ?? '', updatedAt: row.payment.updatedAt, amountLock: row.amountLock }
   }

@@ -39,6 +39,9 @@ export async function saveStockSettings(input: StockSettingsInput): Promise<Prod
     if (!settings.trackStock && (product.trackStock || product.stockRevision)) {
       throw new Error('Stock tracking cannot be turned off after activation.')
     }
+    if (!settings.trackStock && settings.servicePrices) {
+      return payload.update({ collection: 'products', id: product.id, req, depth: 0, data: settings.servicePrices })
+    }
     const seen = new Set<string>()
     const former = new Map(product.stockUnits?.map((unit) => [unit.key, unit]))
     const assignedDefinitions = new Set<string>()
@@ -71,17 +74,14 @@ export async function saveStockSettings(input: StockSettingsInput): Promise<Prod
       if (unit.key === baseStockUnit && pieces !== 1) throw new Error('The base unit must contain one piece.')
       const fallback = savedUnitRate(unit.fallbackCostMinor, unit.fallbackCostSubminor,
         previous?.fallbackCostMinor, previous?.fallbackCostSubminor)
-      const custom = savedUnitRate(unit.customBuyingPriceMinor, unit.customBuyingPriceSubminor,
-        previous?.customBuyingPriceMinor, previous?.customBuyingPriceSubminor)
-      const useCustomBuyingPrice = unit.useCustomBuyingPrice ?? previous?.useCustomBuyingPrice ?? false
-      if (useCustomBuyingPrice && custom.amountMinor == null) {
-        throw new Error('Enter a custom buying price or turn off the override.')
+      const useFallbackCost = unit.useFallbackCost ?? previous?.useFallbackCost ?? false
+      if (useFallbackCost && fallback.amountMinor == null) {
+        throw new Error('Enter a fallback buying cost or turn off the override.')
       }
-      const externalCode = rawCode?.toUpperCase() || null
+      const externalCode = rawCode === undefined ? previous?.externalCode : rawCode?.toUpperCase() || null
       if (externalCode?.startsWith(generatedCodePrefix)) throw new Error('Use a manufacturer code outside the reserved QP- prefix.')
-      units.push({ ...unit, id: previous?.id, definition: previousDefinition ?? selected?.id, name, pieces,
-        externalCode, fallbackCostMinor: fallback.amountMinor, fallbackCostSubminor: fallback.amountSubminor,
-        customBuyingPriceMinor: custom.amountMinor, customBuyingPriceSubminor: custom.amountSubminor, useCustomBuyingPrice })
+      units.push({ ...previous, ...unit, id: previous?.id, definition: previousDefinition ?? selected?.id, name, pieces,
+        externalCode, fallbackCostMinor: fallback.amountMinor, fallbackCostSubminor: fallback.amountSubminor, useFallbackCost })
     }
     const sellUnit = units.find(({ sell }) => sell)
     if (settings.trackStock && (!sellUnit || !units.some(({ buy }) => buy))) {
@@ -239,7 +239,8 @@ export async function getStockHistory({ product, person, page, deletedCounts = f
   return payload.find({
     collection: 'stock-movements', depth: 1, page, limit: pageSize, sort: ['-postedAt', '-sequence', '-id'],
     where: filters.length ? { and: filters } : undefined,
-    populate: { invoices: { invoiceNumber: true }, 'invoice-credit-notes': { number: true }, products: { nameEnglish: true }, 'stock-purchases': { number: true } },
+    populate: { invoices: { invoiceNumber: true }, 'invoice-credit-notes': { number: true }, products: { nameEnglish: true },
+      'stock-purchases': { number: true, supplierDate: true } },
   })
 }
 

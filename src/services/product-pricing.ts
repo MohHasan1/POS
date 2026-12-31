@@ -8,6 +8,7 @@ import {
   type ProductBuyingEstimates, type PurchasePricePoint, type RecentProductSale, type SellingUnitPrices,
 } from '@/lib/product-pricing'
 import { purchaseStockCost } from '@/lib/stock-charges'
+import { isUnpricedCount } from '@/lib/stock-count-cost'
 import type { Product } from '@/payload-types'
 import type { StockRequest } from './stock-ledger'
 
@@ -39,9 +40,8 @@ async function* productPurchases(ids: string[], req?: StockRequest) {
   }
 }
 
-export async function getConfiguredBuyingUnitPrices(products: Product[], req?: StockRequest) {
+export async function getBuyingPriceHistoryByProduct(products: Product[], req?: StockRequest) {
   const tracked = products.filter(({ trackStock }) => trackStock)
-  if (!tracked.length) return new Map<string, ReturnType<BuyingPriceHistory['prices']>>()
   const histories = new Map(tracked.map(({ id }) => [id, new BuyingPriceHistory()]))
   for await (const { items } of productPurchases([...histories.keys()], req)) {
     for (const row of items) {
@@ -52,11 +52,40 @@ export async function getConfiguredBuyingUnitPrices(products: Product[], req?: S
       history.add(row.unitKey, row.piecesPerUnit, row.quantity, costMinor)
     }
   }
-  return new Map(tracked.map((product) => [product.id, histories.get(product.id)!.prices(product)]))
+  const prices = new Map(tracked.map((product) => [product.id, histories.get(product.id)!.prices(product)]))
+  await addRecordedStockPrices(tracked, prices, req)
+  return { prices, histories }
 }
 
-export async function getProductBuyingEstimates(products: Product[], req?: StockRequest): Promise<ProductBuyingEstimates> {
-  const prices = await getConfiguredBuyingUnitPrices(products, req)
+export async function getConfiguredBuyingUnitPrices(products: Product[], req?: StockRequest) {
+  return (await getBuyingPriceHistoryByProduct(products, req)).prices
+}
+
+async function addRecordedStockPrices(products: Product[], prices: Map<string, ReturnType<BuyingPriceHistory['prices']>>, req?: StockRequest) {
+  const missing = products.filter((product) => (product.stockOnHand ?? 0) > 0 &&
+    prices.get(product.id)!.some((unit) => !preferredBuyingEstimate(unit)))
+  if (!missing.length) return
+
+  const payload = req?.payload ?? await getPayload({ config })
+  const stock = new Map(missing.map(({ id }) => [id, new PriceHistory()]))
+  const { docs } = await payload.find({
+    collection: 'stock-movements', req, depth: 0, pagination: false,
+    where: { product: { in: [...stock.keys()] }, remainingPieces: { greater_than: 0 } },
+    select: { product: true, remainingPieces: true, remainingCostMinor: true, kind: true,
+      costMinor: true, estimatedPieces: true, countCostSource: true },
+  })
+  for (const lot of docs) {
+    if (!isUnpricedCount(lot)) stock.get(productId(lot.product)!)?.add(lot.remainingCostMinor, lot.remainingPieces)
+  }
+  for (const [id, history] of stock) {
+    for (const unit of prices.get(id)!) {
+      const rate = history.rate(unit.pieces)
+      if (rate) unit.stock = { ...rate, source: 'stock' }
+    }
+  }
+}
+
+export function buyingEstimates(prices: Map<string, ReturnType<BuyingPriceHistory['prices']>>): ProductBuyingEstimates {
   return Object.fromEntries(Array.from(prices, ([id, units]) => [
     id,
     Object.fromEntries(units.flatMap((unit) => {
@@ -64,6 +93,10 @@ export async function getProductBuyingEstimates(products: Product[], req?: Stock
       return estimate ? [[unit.key, estimate]] : []
     })),
   ]))
+}
+
+export async function getProductBuyingEstimates(products: Product[], req?: StockRequest) {
+  return buyingEstimates(await getConfiguredBuyingUnitPrices(products, req))
 }
 
 export async function getProductBuyingHistory(product: Product) {
@@ -94,8 +127,10 @@ export async function getProductBuyingHistory(product: Product) {
       }
     }
   }
+  const units = history.prices(product, purchasedUnits.values())
+  if (product.trackStock) await addRecordedStockPrices([product], new Map([[product.id, units]]))
   return {
-    units: history.prices(product, purchasedUnits.values()),
+    units,
     chart: Object.fromEntries(Array.from(chart, ([key, points]) => [key, points.reverse()])),
   }
 }

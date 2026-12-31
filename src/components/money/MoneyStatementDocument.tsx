@@ -99,7 +99,12 @@ function StatementEntryDescription({ row, dictionary, includeNotes, money }: {
   const copy = dictionary.moneyLedger
   if (row.kind === 'opening') return <>{copy.opening}</>
   if (row.kind === 'credit') return <>{dictionary.invoiceCredit.title} · {row.number} · {money(row.adjustmentMinor)}</>
-  if (row.kind === 'addition') return <>{includeNotes ? row.addition.description : copy.added}</>
+  if (row.kind === 'addition') {
+    const { stockPurchase, description } = row.addition
+    const number = typeof stockPurchase === 'object' ? stockPurchase?.number : undefined
+    if (!includeNotes) return <>{copy.added}</>
+    return <>{number && !description.startsWith(number) && <p>{number}</p>}{description}</>
+  }
   const { payment } = row
   return (
     <>

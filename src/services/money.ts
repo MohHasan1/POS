@@ -211,7 +211,7 @@ async function createAccountData(input: MoneyAccountInput, req?: Partial<Payload
     } })
     if (linked.totalDocs) throw new Error('This purchase is already linked to another record.')
     originalAmountMinor = purchase.totalMinor
-    recordDate = toMarketDateInput(purchase.postedAt, profile)
+    recordDate = toMarketDateInput(purchase.supplierDate ?? purchase.postedAt, profile)
   }
   if (input.invoiceId) {
     if (input.direction !== 'owedToUs' || input.kind !== 'unpaidInvoice') {

@@ -1,10 +1,12 @@
+import { saleBuyingCost } from '@/lib/checkout-cost'
+import { BuyingPriceHistory } from '@/lib/product-pricing'
 import { proratedMinor } from '@/lib/invoice-credit'
 import { moneyRelationId } from '@/lib/money-accounts'
 import { checkedStockAmount, proportionalStockCost } from '@/lib/stock'
 import type { Invoice, InvoiceCostOverride, StockMovement } from '@/payload-types'
 
 import { findCreditsForInvoices } from './invoice-credit-balances'
-import type { StockRequest } from './stock-ledger'
+import { saleLine, type StockRequest } from './stock-ledger'
 
 export type CostChange = {
   invoiceId: string
@@ -45,59 +47,101 @@ export function repriceLot(lot: StockMovement, movements: StockMovement[], costM
   lot.remainingCostMinor = cost
 }
 
-function saleLine(invoice: Invoice, movement: StockMovement, movements: StockMovement[]) {
-  const product = moneyRelationId(movement.product)
-  const sold = movements.filter((row) => row.kind === 'sale' && moneyRelationId(row.invoice) === invoice.id)
-  const items = invoice.items.filter((row) => row.stock?.posted && moneyRelationId(row.product) === product)
-  const item = items[sold.indexOf(movement)]
-  if (!item?.id || item.stock?.pieces !== -movement.quantityPieces || sold.length !== items.length) throw new Error(review)
-  return item
-}
-
 function correction(
-  invoice: Invoice, item: Invoice['items'][number], movement: StockMovement, existing?: InvoiceCostOverride,
+  invoice: Invoice, item: Invoice['items'][number], movement: StockMovement, totalCostMinor: number, existing?: InvoiceCostOverride,
 ): CostChange {
   if (existing && !existing.fromPurchaseCorrection) {
     throw new Error('This sale has a manual cost correction. Review the invoice cost before editing the purchase.')
   }
   return {
     invoiceId: invoice.id, invoiceItemId: item.id!, product: moneyRelationId(movement.product)!,
-    unitCostMinor: Math.round(movement.costMinor * 1_000 / item.quantityMilliunits),
-    totalCostMinor: movement.costMinor, previousCost: existing?.totalCostMinor ?? item.cost?.totalCostMinor ?? 0,
+    unitCostMinor: Math.round(totalCostMinor * 1_000 / item.quantityMilliunits),
+    totalCostMinor, previousCost: existing?.totalCostMinor ?? item.cost?.totalCostMinor ?? 0,
     existingId: existing?.id,
   }
 }
 
-export async function correctedSales(req: StockRequest, movements: StockMovement[], originalCosts: Map<string, number>) {
+async function correctedSaleCost(
+  req: StockRequest, item: Invoice['items'][number], movement: StockMovement,
+  history: BuyingPriceHistory, lots: Map<string, StockMovement>,
+) {
+  const source = item.cost?.source
+  if (source === 'fallback' || source === 'configured' || source === 'missing') return
+  if (!source || source === 'stock') return movement.costMinor
+
+  const pieces = -movement.quantityPieces
+  const piecesPerUnit = item.stock?.piecesPerUnit ?? 1
+  const rate = history.estimate(item.stock?.unitKey ?? '', piecesPerUnit)
+  if (source !== 'purchase') {
+    return saleBuyingCost(rate, pieces, piecesPerUnit)?.amountMinor
+  }
+
+  const { docs: [purchase] } = await req.payload.find({
+    collection: 'stock-purchases', req, depth: 0, limit: 1,
+    where: { checkoutInvoice: { equals: moneyRelationId(movement.invoice) } }, select: { id: true },
+  })
+  if (!purchase) throw new Error(review)
+  const direct = { pieces: 0, costMinor: 0 }
+  for (const allocation of movement.allocations ?? []) {
+    const lot = lots.get(allocation.lotId)
+    if (lot && moneyRelationId(lot.purchase) === purchase.id) {
+      direct.pieces += allocation.pieces
+      direct.costMinor += allocation.costMinor
+    }
+  }
+  return saleBuyingCost(rate, pieces, piecesPerUnit, undefined, direct)?.amountMinor
+}
+
+export async function correctedSales(req: StockRequest, movements: StockMovement[], originalCosts: Map<string, number>,
+  purchaseId: string) {
   const changes: CostChange[] = []
   let profitChange = 0
-  // A return may have been resold. Follow it in movement order so the next
-  // sale sees its corrected cost, even when there are several returns.
+  const history = new BuyingPriceHistory()
+  const lots = new Map(movements.map((row) => [row.id, row]))
+  let afterCorrectedPurchase = false
+  // Replay in posting order. A corrected purchase can affect a later weighted
+  // price even when that sale consumed an older lot.
   for (const movement of movements) {
-    if (movement.kind !== 'sale' || movement.costMinor === originalCosts.get(movement.id)) continue
+    if (movement.kind === 'purchase') {
+      if (moneyRelationId(movement.purchase) === purchaseId) afterCorrectedPurchase = true
+      const size = movement.purchasePiecesPerUnit ?? 1
+      history.add(movement.purchaseUnitKey ?? '', size, movement.quantityPieces / size, movement.costMinor)
+      continue
+    }
+    if (movement.kind !== 'sale') continue
+    const stockChanged = movement.costMinor !== originalCosts.get(movement.id)
+    if (!stockChanged && !afterCorrectedPurchase) continue
     const id = moneyRelationId(movement.invoice)
     if (!id) throw new Error(review)
-    const [invoice, notes, overrides] = await Promise.all([
-      req.payload.findByID({ collection: 'invoices', id, req, depth: 0 }),
+    const invoice = await req.payload.findByID({ collection: 'invoices', id, req, depth: 0 })
+    const item = saleLine(invoice, movement, movements)
+    const weighted = ['sameUnit', 'allPurchases', 'purchase'].includes(item.cost?.source ?? '')
+    if (!stockChanged && !weighted) continue
+    const [notes, overrides] = await Promise.all([
       findCreditsForInvoices(req.payload, [id], req),
       req.payload.find({ collection: 'invoice-cost-overrides', req, depth: 0, pagination: false, where: { invoice: { equals: id } } }),
     ])
-    const item = saleLine(invoice, movement, movements)
-    const change = correction(invoice, item, movement, overrides.docs.find((row) => row.invoiceItemId === item.id))
-    changes.push(change)
-    profitChange -= change.totalCostMinor - change.previousCost
+    const existing = overrides.docs.find((row) => row.invoiceItemId === item.id)
+    const previous = existing?.totalCostMinor ?? item.cost?.totalCostMinor ?? 0
+    const corrected = await correctedSaleCost(req, item, movement, history, lots)
+    const current = corrected ?? previous
+    if (current !== previous) {
+      changes.push(correction(invoice, item, movement, checkedStockAmount(current), existing))
+      profitChange -= current - previous
+    }
+
     let returned = 0
     for (const note of notes.sort((a, b) => a.issuedAt.localeCompare(b.issuedAt) || a.number.localeCompare(b.number))) {
       const credit = note.items.find((row) => row.invoiceItemId === item.id)
       if (!credit?.restockedPieces) continue
-      const lots = movements.filter((row) => row.kind === 'return' && moneyRelationId(row.creditNote) === note.id)
-      const items = note.items.filter((row) => row.restockedPieces && moneyRelationId(row.product) === change.product)
-      const lot = lots[items.indexOf(credit)]
-      if (!lot || lot.quantityPieces !== credit.restockedPieces || lots.length !== items.length) throw new Error(review)
+      const returns = movements.filter((row) => row.kind === 'return' && moneyRelationId(row.creditNote) === note.id)
+      const items = note.items.filter((row) => row.restockedPieces && moneyRelationId(row.product) === moneyRelationId(movement.product))
+      const lot = returns[items.indexOf(credit)]
+      if (!lot || lot.quantityPieces !== credit.restockedPieces || returns.length !== items.length) throw new Error(review)
       const next = returned + credit.quantityMilliunits
       const part = (cost: number) => proratedMinor(cost, next, item.quantityMilliunits) - proratedMinor(cost, returned, item.quantityMilliunits)
-      profitChange += part(change.totalCostMinor) - part(change.previousCost)
-      repriceLot(lot, movements, part(change.totalCostMinor), lot.quantityPieces)
+      profitChange += part(current) - part(previous)
+      if (stockChanged) repriceLot(lot, movements, part(movement.costMinor), lot.quantityPieces)
       returned = next
     }
   }

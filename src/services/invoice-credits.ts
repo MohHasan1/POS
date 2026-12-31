@@ -19,7 +19,7 @@ import { findCreditsForInvoices, getRefundsForNotes } from './invoice-credit-bal
 import { allocateCreditTender, getCreditTender, settleCreditFunding } from './invoice-credit-tenders'
 import { finalizeInvoice, findByIdempotencyKey } from './invoices'
 import { createMoneyAccount, createMoneyPaymentInTransaction } from './money'
-import { prepareStockMovement, saveStockMovement, withStockTransaction, type StockRequest } from './stock-ledger'
+import { prepareStockMovement, saleLine, saveStockMovement, withStockTransaction, type StockRequest } from './stock-ledger'
 
 async function readInvoice(invoiceId: string, req: Pick<StockRequest, 'payload'> & Partial<StockRequest>) {
   const invoice = await req.payload.findByID({ collection: 'invoices', id: invoiceId, depth: 0, req, disableErrors: true })
@@ -68,11 +68,22 @@ async function valuation(invoice: Invoice, req: StockRequest) {
   const costs = new Map(cost.map(({ invoiceItemId, totalCostMinor }) => [invoiceItemId, totalCostMinor]))
   for (const item of invoice.items) {
     const unit = productCosts.get(moneyRelationId(item.product) ?? '')
-    if (item.id && !costs.has(item.id) && item.cost?.totalCostMinor == null && unit != null) {
+    if (item.id && !costs.has(item.id) && item.cost?.source !== 'missing' && item.cost?.totalCostMinor == null && unit != null) {
       costs.set(item.id, proratedMinor(unit, item.quantityMilliunits, 1_000))
     }
   }
-  return { costs, commissions: new Map(commission.map(({ invoiceItemId, correctedAmountMinor }) => [invoiceItemId, correctedAmountMinor])) }
+  const stockCosts = new Map<string, number>()
+  if (invoice.items.some((item) => item.stock?.posted && item.cost?.stockCostMinor != null)) {
+    const { docs } = await req.payload.find({
+      collection: 'stock-movements', req, depth: 0, pagination: false, sort: 'sequence',
+      where: { ...where, kind: { equals: 'sale' } },
+    })
+    for (const movement of docs) {
+      const item = saleLine(invoice, movement, docs)
+      stockCosts.set(item.id!, movement.costMinor)
+    }
+  }
+  return { costs, stockCosts, commissions: new Map(commission.map(({ invoiceItemId, correctedAmountMinor }) => [invoiceItemId, correctedAmountMinor])) }
 }
 
 async function refundVatByAccount(
@@ -180,7 +191,7 @@ export function issueInvoiceCredit(input: InvoiceCreditInput, replacement?: Invo
     const previous = notes.filter(({ invoice }) => moneyRelationId(invoice) === original.id)
     const [tender, values] = await Promise.all([getCreditTender(original, notes, req), valuation(original, req)])
     if (!tender.verified) throw new Error('Confirm the original payment before issuing a credit note for this invoice.')
-    const items = calculateCreditItems(original, previous, parsed, values.costs, values.commissions)
+    const items = calculateCreditItems(original, previous, parsed, values.costs, values.commissions, values.stockCosts)
     const totals = items.reduce((sum, item) => ({
       netMinor: sum.netMinor + item.netMinor, vatMinor: sum.vatMinor + item.vatMinor, totalMinor: sum.totalMinor + item.totalMinor,
     }), { netMinor: 0, vatMinor: 0, totalMinor: 0 })

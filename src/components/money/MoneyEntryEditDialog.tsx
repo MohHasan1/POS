@@ -41,7 +41,8 @@ export function MoneyEntryEditDialog({ view, row, number, dictionary, market, mo
   const nextBalance = remainingMinor + (row.kind === 'payment' ? -difference : difference)
   const invalid = !amountMinor || amountMinor > maxMoneyMinor || nextBalance < 0 ||
     (row.kind !== 'payment' && view.totalAddedMinor + difference > maxMoneyMinor)
-  const canSave = changed && !invalid && !pending && (row.kind !== 'addition' || !!description.trim())
+  const needsDescription = row.kind === 'addition' && !row.addition.stockPurchase
+  const canSave = changed && !invalid && !pending && (!needsDescription || !!description.trim())
   const label = row.kind === 'opening' ? copy.opening : row.kind === 'payment' ? copy.paymentAmount : copy.added
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -69,8 +70,8 @@ export function MoneyEntryEditDialog({ view, row, number, dictionary, market, mo
         </DialogHeader>
         <form className="space-y-4" onSubmit={submit}>
           <Label className="grid gap-1.5">
-            {copy.description}{row.kind === 'addition' && ' *'}
-            <Textarea required={row.kind === 'addition'} maxLength={500} value={description} disabled={pending}
+            {copy.description}{needsDescription && ' *'}
+            <Textarea required={needsDescription} maxLength={500} value={description} disabled={pending}
               onChange={(event) => { setDescription(event.target.value); setError('') }} />
           </Label>
           <div className="space-y-1.5">

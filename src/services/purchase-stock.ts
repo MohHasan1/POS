@@ -55,6 +55,8 @@ function reviseLots(history: History, purchase: StockPurchase, updated: StockPur
     }
     repriceLot(lot, movements, purchaseStockCost(replacement), pieces(replacement))
     lot.purchaseItemId = replacement.id
+    lot.purchaseUnitKey = replacement.unitKey
+    lot.purchasePiecesPerUnit = replacement.piecesPerUnit
     lot.person = updated.supplier
     lot.personName = updated.supplierName
   }
@@ -64,6 +66,7 @@ function reviseLots(history: History, purchase: StockPurchase, updated: StockPur
     const cost = purchaseStockCost(item)
     inserted.push({
       id: randomUUID(), purchase: purchase.id, product: product.id, purchaseItemId: item.id, kind: 'purchase',
+      purchaseUnitKey: item.unitKey, purchasePiecesPerUnit: item.piecesPerUnit,
       person: updated.supplier, personName: updated.supplierName, postedAt: purchase.postedAt,
       createdAt: purchase.createdAt, updatedAt: purchase.updatedAt, sequence: 0, balancePieces: 0,
       quantityPieces: quantity, remainingPieces: quantity, costMinor: cost, remainingCostMinor: cost,
@@ -97,7 +100,7 @@ export async function planPurchaseStock(req: StockRequest, purchase: StockPurcha
         where: { product: { equals: id } } }),
     ])
     const revision = reviseLots({ product, movements }, purchase, updated)
-    const { changes, profitChange } = await correctedSales(req, revision.kept, revision.originalCosts)
+    const { changes, profitChange } = await correctedSales(req, revision.kept, revision.originalCosts, purchase.id)
     const value = revision.kept.reduce((sum, row) => sum + row.remainingCostMinor, 0)
     plans.push({ ...revision, product, changes, profitChange, value })
   }

@@ -10,6 +10,8 @@ export type ProductSummary = Pick<
   | 'id'
   | 'internalInfo'
   | 'lastStockUnitCostMinor'
+  | 'maxSellingPriceMinor'
+  | 'minSellingPriceMinor'
   | 'nameArabic'
   | 'nameBangla'
   | 'nameEnglish'

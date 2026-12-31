@@ -8,6 +8,7 @@ import { finalizeInvoice } from '@/services/invoices'
 import { getMissingCostLines, upsertInvoiceCostOverride } from '@/services/business-reporting'
 import { createProduct, updateProduct } from '@/services/products'
 import { updateShopSettings } from '@/services/settings'
+import { saveStockSettings } from '@/services/stock'
 
 const invoiceIds: string[] = []
 const overrideIds: string[] = []
@@ -40,18 +41,24 @@ describe('invoice direct cost snapshots', () => {
       vatCategory: 'standard',
     })
     productIds.push(product.id)
+    const updated = await saveStockSettings({
+      productId: product.id, trackStock: false, units: [],
+      servicePrices: { priceMinor: 10_000, unitCostMinor: 4_000, minSellingPriceMinor: 8_000, maxSellingPriceMinor: 12_000 },
+    })
+    assert.equal(updated.minSellingPriceMinor, 8_000)
+    assert.equal(updated.maxSellingPriceMinor, 12_000)
     const invoice = await finalizeInvoice({
       idempotencyKey: randomUUID(),
       invoiceType: 'simplified',
       items: [{ productId: product.id, quantityMilliunits: 1_500, unitPriceMinor: 10_000 }],
     })
     invoiceIds.push(invoice.id)
-    assert.deepEqual(invoice.items[0].cost, { totalCostMinor: 6_000, unitCostMinor: 4_000 })
+    assert.deepEqual(invoice.items[0].cost, { source: 'configured', stockCostMinor: null, totalCostMinor: 6_000, unitCostMinor: 4_000 })
 
     await updateProduct(product.id, { ...product, unitCostMinor: 5_000 })
     const payload = await getPayload({ config })
     const unchanged = await payload.findByID({ collection: 'invoices', id: invoice.id })
-    assert.deepEqual(unchanged.items[0].cost, { totalCostMinor: 6_000, unitCostMinor: 4_000 })
+    assert.deepEqual(unchanged.items[0].cost, invoice.items[0].cost)
   })
 
   it('defaults a product without an entered unit cost to zero', async () => {
@@ -80,7 +87,7 @@ describe('invoice direct cost snapshots', () => {
       items: [{ productId: product.id, quantityMilliunits: 1_000, unitPriceMinor: 5_000 }],
     })
     invoiceIds.push(invoice.id)
-    assert.deepEqual(invoice.items[0].cost, { totalCostMinor: 0, unitCostMinor: 0 })
+    assert.deepEqual(invoice.items[0].cost, { source: 'configured', stockCostMinor: null, totalCostMinor: 0, unitCostMinor: 0 })
   })
 
   it('lists null legacy costs until a report-only correction is saved', async () => {

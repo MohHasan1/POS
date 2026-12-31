@@ -50,7 +50,6 @@ import {
   type EmployeeSummary,
   type ProductSummary,
 } from '@/lib/pos-types'
-import type { ProductBuyingEstimates } from '@/lib/product-pricing'
 import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine, maxAdjustedSubtotalMinor } from '@/lib/vat'
 import { stockSalePiecesByProduct, stockShortages, stockUnits, type CheckoutPurchaseInput } from '@/lib/stock'
 import { pieceDefinition, stockPricePerUnit, stockUnitLabel, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
@@ -68,11 +67,10 @@ import { CartStockDialog, CheckoutPurchaseSummary } from './CartStockDialog'
 import { CheckoutQuickRestock } from './CheckoutQuickRestock'
 import { QuickExpenseButton } from './QuickExpenseButton'
 import { CheckoutTotalAdjustment } from './CheckoutTotalAdjustment'
-import { CheckoutBuyingPrice, CheckoutCostValue, sellingPriceLabel } from './CheckoutUnitPrices'
+import { CheckoutUnitPrices, sellingPriceLabel } from './CheckoutUnitPrices'
 
 export function CheckoutClient({
   autoTranslateProducts,
-  buyingEstimates,
   defaultEmployeeId,
   defaultPriceIncludesVat,
   dictionary,
@@ -90,7 +88,6 @@ export function CheckoutClient({
   categories,
 }: {
   autoTranslateProducts: boolean
-  buyingEstimates?: ProductBuyingEstimates
   defaultEmployeeId?: string
   defaultPriceIncludesVat: boolean
   dictionary: Dictionary
@@ -167,6 +164,9 @@ export function CheckoutClient({
   const restockIds = [...new Set(cartPurchases.map(({ productId }) => productId))]
     .filter((id) => !stockPreview.added.has(id))
   const purchaseSuggestions = cartPurchases.filter(({ productId }) => !restockedIds.includes(productId))
+  const buyingEstimates = useMemo(() => Object.fromEntries(
+    Object.entries(stockCosts ?? {}).map(([id, stock]) => [id, stock.prices ?? {}])
+  ), [stockCosts])
   const cartCosts = stockPreview.costs ? estimateCartCosts(stockPreview.costs, cart, deductFromStock) : []
   const invalidPurchase = purchase?.items.some(({ productId, unitKey }) => !requestedStock.has(productId) ||
     !products.some((product) => product.id === productId && product.active && product.trackStock &&
@@ -461,7 +461,7 @@ export function CheckoutClient({
         </div>
         {replacement.missingItems && <p className="mt-1 text-muted-foreground">{dictionary.invoiceCredit.missingItems}</p>}
       </div>}
-      <div className="grid items-start gap-4 lg:h-[calc(100dvh-10rem)] lg:min-h-[32rem] lg:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="grid items-start gap-4 lg:min-h-0 lg:flex-1 lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_420px]">
       <CheckoutCatalog buyingEstimates={buyingEstimates} dictionary={dictionary} market={market} moneyLocale={moneyLocale}
         onAdd={addProduct} products={products} categories={categories} secondaryLanguage={secondaryLanguage}>
         <CheckoutCustomProductDialog
@@ -478,7 +478,7 @@ export function CheckoutClient({
         <QuickExpenseButton dictionary={dictionary} market={market} disabled={!settingsReady || pending} />
       </CheckoutCatalog>
 
-      <aside className="flex min-h-0 flex-col overflow-clip rounded-lg border bg-card lg:sticky lg:top-20 lg:h-full lg:self-start">
+      <aside className="flex min-h-0 flex-col overflow-clip rounded-lg border bg-card lg:h-full lg:self-start">
         <div className="flex flex-wrap items-center gap-2 border-b bg-muted p-3 sm:sticky sm:top-14 sm:z-20 lg:top-0">
           <h2 className="mr-auto flex items-center gap-2 font-medium">
             <ShoppingCart className="size-4" aria-hidden="true" />
@@ -555,16 +555,17 @@ export function CheckoutClient({
           {cart.map((item, index) => {
             const line = calculated[index]
             const cost = cartCosts[index]
-            const unitCost = cost && { ...cost, amountMinor: Math.round(cost.amountMinor * 1_000 / item.quantityMilliunits) }
             const tracked = Boolean(item.productId && item.stockUnitKey)
             const product = item.productId ? products.find(({ id }) => id === item.productId) : undefined
             const restockProduct = tracked ? product : undefined
-            const buyingEstimate = item.productId && item.stockUnitKey
-              ? buyingEstimates?.[item.productId]?.[item.stockUnitKey]
-              : undefined
-            const showBuyingEstimate = tracked && buyingEstimates && !stockPreview.added.has(item.productId ?? '')
+            const unit = product && stockUnits(product).find(({ key }) => !tracked || key === item.stockUnitKey)
+            const buyingEstimate = product && unit && stockPreview.costs?.[product.id]?.prices?.[unit.key]
+            const buying = cost && (cost.source === 'purchase' || cost.source === 'stock' || !buyingEstimate)
+              ? { amountMinor: Math.round(cost.amountMinor * 1_000 / item.quantityMilliunits) }
+              : cost && buyingEstimate
             const vat = market.taxMode === 'saudiVat'
-            const priceLabel = stockCosts ? sellingPriceLabel(dictionary, vat, item.priceIncludesVat && line.vatRateBps > 0) : dictionary.price
+            const includesVat = item.priceIncludesVat && line.vatRateBps > 0
+            const priceLabel = sellingPriceLabel(dictionary, vat, includesVat, dictionary.stock.transactionPrice)
             const unitName = item.stockUnitKey === pieceDefinition.id ? dictionary.stock.piece : item.stockUnitName
             return (
               <div
@@ -607,20 +608,12 @@ export function CheckoutClient({
                     </Button>
                   </div>
                 </div>
-                {stockCosts && (
-                  <div className="space-y-1 text-xs tabular-nums">
-                    {showBuyingEstimate
-                      ? <CheckoutBuyingPrice inline estimate={buyingEstimate} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />
-                      : <CheckoutCostValue inline asBuying cost={unitCost} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />}
-                    {cost && line.netMinor < cost.amountMinor && (
-                      <div className="flex flex-wrap items-baseline gap-x-2">
-                        {showBuyingEstimate && (
-                          <CheckoutCostValue inline cost={unitCost} dictionary={dictionary} market={market} moneyLocale={moneyLocale} />
-                        )}
-                        <span className="ml-auto font-medium text-warning-text">{dictionary.stock.belowCost}</span>
-                      </div>
-                    )}
-                  </div>
+                {unit && (
+                  <CheckoutUnitPrices buying={buying} unit={unit} dictionary={dictionary} market={market}
+                    includesVat={includesVat} moneyLocale={moneyLocale} />
+                )}
+                {cost && line.netMinor < cost.amountMinor && (
+                  <p className="text-xs font-medium text-warning-text">{dictionary.stock.belowCost}</p>
                 )}
                 <div className="grid grid-cols-[1fr_auto] items-end gap-3">
                   <div>

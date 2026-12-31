@@ -116,6 +116,8 @@ describe('Bangladesh business database flow', () => {
     assert.equal(invoice.timeZone, 'Asia/Dhaka')
     assert.equal(invoice.vatMinor, 0)
     assert.deepEqual(invoice.items[0].cost, {
+      source: 'configured',
+      stockCostMinor: null,
       totalCostMinor: 6_000,
       unitCostMinor: 4_000,
     })

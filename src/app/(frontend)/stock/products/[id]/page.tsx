@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 
 import { ProductEditorDialog } from '@/components/products/ProductEditorDialog'
 import { StockCountDialog } from '@/components/stock/StockCountDialog'
@@ -11,10 +11,10 @@ import { ActionGroups } from '@/components/ui/action-groups'
 import { NavigationButtonLink, buttonVariants } from '@/components/ui/button'
 import { getDictionary } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
-import { calculatedBuyingEstimate, preferredBuyingEstimate } from '@/lib/product-pricing'
+import { preferredBuyingEstimate } from '@/lib/product-pricing'
 import { requirePosAccess } from '@/lib/require-pos-access'
 import { stockRestockHref } from '@/lib/stock'
-import { stockQuery } from '@/lib/stock-query'
+import { stockHref, stockQuery } from '@/lib/stock-query'
 import { getShopSettings, marketContextFromSettings } from '@/services/settings'
 import { getStockHistory, getStockProduct, getVisibleStockCountTotal } from '@/services/stock'
 import { getCountCostCorrections } from '@/services/stock-count-cost'
@@ -40,11 +40,12 @@ export default async function StockProductPage({ params, searchParams }: {
     deleted ? getCountPurgeCandidates(id) : undefined,
   ])
   if (!product) notFound()
+  const totalPages = Math.max(1, correctionHistory?.totalPages ?? history?.totalPages ?? 1)
+  if (page > totalPages) {
+    redirect(stockHref(path, { page: totalPages, history: corrections ? 'cost-corrections' : deleted ? 'deleted' : undefined }))
+  }
   const pricing = (await getConfiguredBuyingUnitPrices([product])).get(id) ?? []
-  const estimates = Object.fromEntries(pricing.flatMap((unit) => {
-    const estimate = calculatedBuyingEstimate(unit)
-    return estimate ? [[unit.key, estimate]] : []
-  }))
+  const prices = Object.fromEntries(pricing.map((unit) => [unit.key, unit]))
   const preferred = Object.fromEntries(pricing.flatMap((unit) => {
     const estimate = preferredBuyingEstimate(unit)
     return estimate ? [[unit.key, estimate]] : []
@@ -98,10 +99,10 @@ export default async function StockProductPage({ params, searchParams }: {
         </section>
       )}
       <StockSettingsForm dictionary={dictionary} market={profile} product={product} definitions={definitions}
-        estimates={estimates} />
+        prices={prices} />
       {product.trackStock && <StockHistorySection dictionary={dictionary} market={profile} product={product} estimates={preferred}
         rows={history?.docs ?? []} correctionRows={correctionHistory?.docs ?? []} corrections={corrections}
-        page={page} totalPages={correctionHistory?.totalPages ?? history?.totalPages ?? 1} deleted={deleted}
+        page={page} totalPages={totalPages} deleted={deleted}
         visibleCountTotal={visibleCountTotal} purgeCandidates={purgeCandidates} />}
     </div>
   )

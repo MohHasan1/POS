@@ -256,7 +256,7 @@ function calculatePeriod(
       const itemId = item.id
       const productId = relationshipId(item.product)
       const override = itemId ? costByItem.get(itemId) : undefined
-      const currentProductUnitCost = productId ? productCosts.get(productId) : undefined
+      const currentProductUnitCost = productId && item.cost?.source !== 'missing' ? productCosts.get(productId) : undefined
       const currentProductTotalCost =
         currentProductUnitCost === undefined
           ? undefined
@@ -633,7 +633,7 @@ async function allInvoices(now = new Date()): Promise<ReportInvoice[]> {
         items: {
           product: true, descriptionEnglish: true, descriptionArabic: true, descriptionBangla: true,
           quantityMilliunits: true, netMinor: true, totalMinor: true,
-          cost: { totalCostMinor: true }, commission: { amountMinor: true }, stock: { pieces: true, piecesPerUnit: true },
+          cost: { totalCostMinor: true, source: true }, commission: { amountMinor: true }, stock: { pieces: true, piecesPerUnit: true },
         },
       },
     })
@@ -718,7 +718,7 @@ export async function getMissingCostLines(): Promise<MissingCostLine[]> {
       const hasSavedCost =
         item.cost?.totalCostMinor !== undefined && item.cost.totalCostMinor !== null
       const productId = relationshipId(item.product)
-      const hasCurrentProductCost = productId ? currentProducts.has(productId) : false
+      const hasCurrentProductCost = productId && item.cost?.source !== 'missing' ? currentProducts.has(productId) : false
       if (!item.id || hasSavedCost || hasCurrentProductCost || overridden.has(item.id)) return []
       return [
         {

@@ -4,7 +4,6 @@ import { useEffect, useRef } from 'react'
 
 import { ProductInternalInfoButton } from '@/components/products/ProductInternalInfoButton'
 import { Button, buttonVariants } from '@/components/ui/button'
-import { configuredCheckoutCost } from '@/lib/checkout-cost'
 import type { Dictionary } from '@/lib/localization'
 import { localizedName, normalizedTranslations, type MarketProfile, type SecondaryLanguage } from '@/lib/market'
 import type { ProductSummary } from '@/lib/pos-types'
@@ -39,16 +38,15 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
         const secondaryName = localizedName(normalizedTranslations(product.translations, {
           ar: product.nameArabic, bn: product.nameBangla,
         }), secondaryLanguage)
-        const names = <CheckoutProductNames english={product.nameEnglish} secondary={secondaryName} language={secondaryLanguage} className="text-sm" />
+        const names = <CheckoutProductNames english={product.nameEnglish} secondary={secondaryName} language={secondaryLanguage} className="line-clamp-2 text-sm" />
         const available = product.trackStock && (
           <span className="text-xs text-muted-foreground">{copy.onHand} {product.stockOnHand ?? 0} {copy.pieces.toLocaleLowerCase()}</span>
         )
         const prices = (unit: SellUnit) => (
           <CheckoutUnitPrices
-            buying={buyingEstimates && product.trackStock ? { estimate: buyingEstimates[product.id]?.[unit.key] } : undefined}
-            cost={product.trackStock ? undefined : configuredCheckoutCost(product.unitCostMinor)}
+            buying={product.trackStock ? buyingEstimates?.[product.id]?.[unit.key] : { amountMinor: product.unitCostMinor ?? 0 }}
             dictionary={dictionary} includesVat={product.priceIncludesVat && product.vatCategory === 'standard'}
-            market={market} moneyLocale={moneyLocale} sellingMinor={unit.priceMinor} showCost={Boolean(buyingEstimates)} />
+            market={market} moneyLocale={moneyLocale} unit={unit} />
         )
         const details = buyingEstimates && (
           <Link
@@ -67,9 +65,9 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
 
         if (units.length === 1) {
           return (
-            <div key={product.id} className="flex items-center gap-2 bg-muted/20 dark:bg-card">
+            <div key={product.id} className="@container flex items-center gap-2 bg-muted/20 dark:bg-card">
               <Button variant="ghost" type="button" aria-description={dictionary.addToCart} onClick={() => onAdd(product, first)}
-                className="grid h-auto min-h-11 min-w-0 flex-1 grid-cols-1 gap-2 rounded-none px-3 py-2.5 text-left whitespace-normal hover:bg-muted/70 sm:grid-cols-[minmax(0,1fr)_auto] dark:hover:bg-accent">
+                className="grid h-auto min-h-36 min-w-0 flex-1 grid-cols-1 gap-2 rounded-none px-3 py-2.5 text-left whitespace-normal hover:bg-muted/70 @min-[36rem]:h-24 @min-[36rem]:min-h-24 @min-[36rem]:grid-cols-[minmax(0,1fr)_minmax(0,60%)] dark:hover:bg-accent">
                 <span className="min-w-0">
                   {names}
                   {product.trackStock && <span className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
@@ -95,8 +93,8 @@ export function CheckoutProductList({ buyingEstimates, dictionary, market, money
               </div>
               {units.map((unit) => (
                 <Button key={unit.key} type="button" variant="outline" size="sm" aria-description={dictionary.addToCart} onClick={() => onAdd(product, unit)}
-                  className="h-auto min-h-11 max-w-full flex-col items-start gap-0.5 px-2.5 py-1.5 text-left whitespace-normal">
-                  <span className="font-semibold">
+                  className="h-auto min-h-24 min-w-0 flex-1 basis-[21rem] flex-col items-start gap-1 self-stretch px-2.5 py-1.5 text-left whitespace-normal">
+                  <span className="line-clamp-2 font-semibold">
                     {stockUnitLabel(unit.name, unit.pieces, copy.pieces)}
                   </span>
                   {prices(unit)}

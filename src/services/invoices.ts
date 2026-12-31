@@ -1,4 +1,4 @@
-import { stockRateTotal } from '@/lib/stock-cost-rate'
+import { saleBuyingCost } from '@/lib/checkout-cost'
 import config from '@payload-config'
 import { getPayload, type PayloadRequest, type Where } from 'payload'
 
@@ -14,12 +14,13 @@ import {
 import { minorToDecimal } from '@/lib/money'
 import { DEFAULT_INVOICE_ADDRESS, type FinalizeInvoiceInput } from '@/lib/pos-types'
 import { toSaudiISOString } from '@/lib/saudi-time'
-import { stockFallback } from '@/lib/stock'
+import { checkedStockAmount, stockFallback } from '@/lib/stock'
 import { applyInvoiceSubtotal, calculateInvoiceTotals, calculateLine } from '@/lib/vat'
 import { encodeZatcaQr } from '@/lib/zatca-qr'
 import type { Invoice, Product } from '@/payload-types'
 
 import { getEmployee } from './employees'
+import { getProductBuyingEstimates } from './product-pricing'
 import { getActiveCommissionRateMap } from './payroll'
 import { activePerson } from './money'
 import { prepareStockMovement, resolveStockUnit, saveStockMovement, stockPerson, withStockTransaction, type StockRequest } from './stock-ledger'
@@ -133,6 +134,7 @@ function resolveItem(
     unitCostMinor === undefined
       ? undefined
       : {
+          source: 'configured' as const,
           unitCostMinor,
           totalCostMinor: Math.round((unitCostMinor * item.quantityMilliunits) / 1_000),
         }
@@ -224,10 +226,15 @@ export async function finalizeInvoice(
   const movements: Awaited<ReturnType<typeof prepareStockMovement>>[] = []
   const preferredPurchase = options.preferredPurchaseId ? { id: options.preferredPurchaseId, usedPiecesByLot: new Map<string, number>() } : undefined
   const postedAt = new Date().toISOString()
+  const productIds = [...new Set(input.items.flatMap(({ productId }) => productId ? [productId] : []))]
+  const products = productIds.length ? (await payload.find({
+    collection: 'products', req, depth: 0, pagination: false, where: { id: { in: productIds } },
+  })).docs : []
+  const byId = new Map(products.map((product) => [product.id, product]))
+  const prices = await getProductBuyingEstimates(products, transaction)
   for (const item of input.items) {
-    const product = item.productId
-      ? await payload.findByID({ collection: 'products', id: item.productId, req, depth: 0 })
-      : undefined
+    const product = item.productId ? byId.get(item.productId) : undefined
+    if (item.productId && !product) throw new Error('A product in this sale could not be found.')
     const line = resolveItem(item, product, profile)
     if (product?.trackStock) {
       if (!product.active && !historical) throw new Error('This stocked product is inactive.')
@@ -235,16 +242,28 @@ export async function finalizeInvoice(
       const unit = resolveStockUnit(product, item.stockUnitKey, 'sell')
       const quantity = item.quantityMilliunits / 1_000
       const pieces = quantity * unit.pieces
+      const rate = prices[product.id]?.[unit.key]
+      const purchase = { pieces: 0, costMinor: 0, unpriced: false }
       const movement = postsStock && transaction
         ? await prepareStockMovement(transaction, product, -pieces, postedAt,
-          { kind: 'sale', fallback: stockFallback(unit), preferredPurchase, ...stockPerson(customer) })
+          { kind: 'sale', fallback: stockFallback(unit), preferredPurchase, saleConsumption: purchase, ...stockPerson(customer) })
         : undefined
       if (postsStock && !movement) throw new Error('Stock changes require a database transaction.')
-      if (movement) movements.push(movement)
-      const cost = movement?.costMinor ?? stockRateTotal(unit.fallbackCostMinor ?? 0, unit.fallbackCostSubminor, quantity)
+      if (movement) {
+        movements.push(movement)
+        product.stockOnHand = movement.balancePieces
+        product.stockRevision = movement.sequence
+      }
+      const stockCost = movement && !purchase.unpriced ? { amountMinor: movement.costMinor, source: 'stock' as const } : undefined
+      const cost = saleBuyingCost(movement && purchase.unpriced && rate?.source === 'stock' ? undefined : rate,
+        pieces, unit.pieces, stockCost, purchase)
       items.push({
         ...line,
-        cost: { unitCostMinor: Math.round(cost / quantity), totalCostMinor: cost },
+        cost: {
+          source: cost?.source ?? 'missing',
+          stockCostMinor: movement?.costMinor,
+          ...(cost && { unitCostMinor: Math.round(cost.amountMinor / quantity), totalCostMinor: checkedStockAmount(cost.amountMinor) }),
+        },
         stock: { unitKey: unit.key, unitName: unit.name, piecesPerUnit: unit.pieces, pieces, posted: postsStock, estimated: Boolean(movement?.estimatedPieces) },
       })
     } else {

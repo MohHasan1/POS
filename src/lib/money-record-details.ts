@@ -17,6 +17,4 @@ export const moneyEntryEditSchema = z.strictObject({
   expectedUpdatedAt: z.iso.datetime(),
   amountMinor: z.int().positive().max(maxMoneyMinor),
   description: z.string().trim().max(500),
-}).refine(({ kind, description }) => kind !== 'addition' || description.length > 0, {
-  message: 'Enter a description.',
 })

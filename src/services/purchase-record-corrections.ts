@@ -1,5 +1,7 @@
 import { moneyRelationId } from '@/lib/money-accounts'
-import { addedAmount, maxMoneyMinor, validateMoneyTimeline } from '@/lib/money-ledger'
+import { addedAmount, maxMoneyMinor, purchaseEntryDescription, validateMoneyTimeline } from '@/lib/money-ledger'
+import { dateInputToISOString, toMarketDateInput } from '@/lib/calendar'
+import { getDocumentMarket } from '@/lib/market'
 import { allocateSupplierPayments } from '@/lib/supplier-payments'
 import type { StockPurchase } from '@/payload-types'
 
@@ -17,6 +19,10 @@ export async function planRecordCorrection(req: StockRequest, purchase: StockPur
   const opening = account && moneyRelationId(account.stockPurchase) === purchase.id
   const addition = current?.view.additions.find((row) => moneyRelationId(row.stockPurchase) === purchase.id)
   const payments = current?.view.payments.filter(({ status }) => status === 'confirmed') ?? []
+  const market = getDocumentMarket(updated)
+  const day = toMarketDateInput(updated.supplierDate ?? updated.postedAt, market)
+  const entryDate = dateInputToISOString(day, market)
+  const recordDate = opening ? entryDate : account?.recordDate
   if (current && (!supplier || !updated.totalMinor)) throw new Error('Choose a supplier and a positive purchase amount.')
   if (moving && paid) throw new Error('Correct payments for this purchase before moving it to another supplier record.')
   if (moving && opening && (current?.view.additions.length || payments.length)) {
@@ -25,22 +31,28 @@ export async function planRecordCorrection(req: StockRequest, purchase: StockPur
   if (current && !moving && account) {
     if (paid > updated.totalMinor) throw new Error('Correct the payment before lowering this purchase total.')
     const originalAmountMinor = opening ? updated.totalMinor : account.originalAmountMinor
-    const additions = current.view.additions.map((entry) => entry.id === addition?.id ? { ...entry, amountMinor: updated.totalMinor } : entry)
+    if (opening && account.dueDate && entryDate > account.dueDate) throw new Error('The purchase date cannot be after the due date.')
+    const additions = current.view.additions.map((entry) => entry.id === addition?.id
+      ? { ...entry, entryDate, amountMinor: updated.totalMinor } : entry)
     if (addedAmount(originalAmountMinor, additions) > maxMoneyMinor) throw new Error('The supplier record total is too large.')
-    validateMoneyTimeline({ recordDate: account.recordDate, originalAmountMinor }, additions, payments)
-    allocateSupplierPayments({ ...account, originalAmountMinor }, additions, payments)
+    const revised = { ...account, recordDate: recordDate!, originalAmountMinor }
+    validateMoneyTimeline(revised, additions, payments)
+    allocateSupplierPayments(revised, additions, payments)
   }
   const destination = moving && recordId ? await getMoneyRecord(recordId, req) : null
   if (moving && recordId && (!destination || destination.view.account.kind !== 'supplierCredit' ||
       destination.view.account.status !== 'confirmed' || moneyRelationId(destination.view.account.person) !== supplier ||
-      destination.view.account.recordDate > purchase.postedAt)) {
+      destination.view.account.recordDate > entryDate)) {
     throw new Error('Choose a valid supplier record for this delivery.')
   }
   if (destination && addedAmount(destination.view.account.originalAmountMinor, destination.view.additions) + updated.totalMinor > maxMoneyMinor) {
     throw new Error('The supplier record total is too large.')
   }
   if (!account && recordId) throw new Error('A direct payment cannot be moved to a supplier record.')
-  return { account, paid, moving, opening, addition, current, destination, recordId }
+  const description = addition?.description === purchaseEntryDescription(purchase.number, purchase.note)
+    ? purchaseEntryDescription(updated.number, updated.note) : addition?.description
+  const note = (account?.note ?? '') === (purchase.note ?? '') ? updated.note : account?.note
+  return { account, paid, moving, opening, addition, current, destination, recordId, entryDate, description, note }
 }
 
 export async function applyRecordCorrection(req: StockRequest, purchase: StockPurchase, plan: Awaited<ReturnType<typeof planRecordCorrection>>) {
@@ -63,12 +75,12 @@ export async function applyRecordCorrection(req: StockRequest, purchase: StockPu
   } else if (opening) {
     await req.payload.update({
       collection: 'money-accounts', id: account.id, req, depth: 0,
-      data: { originalAmountMinor: purchase.totalMinor },
+      data: { originalAmountMinor: purchase.totalMinor, recordDate: plan.entryDate, note: plan.note },
     })
   } else if (addition) {
     await req.payload.update({
       collection: 'money-additions', id: addition.id, req, depth: 0,
-      data: { amountMinor: purchase.totalMinor, description: [purchase.number, purchase.note].filter(Boolean).join(' · ').slice(0, 500) },
+      data: { amountMinor: purchase.totalMinor, entryDate: plan.entryDate, description: plan.description },
     })
   }
 }

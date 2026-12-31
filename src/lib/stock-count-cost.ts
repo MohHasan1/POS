@@ -13,7 +13,7 @@ export type CountPrice = {
   pieces: number
   amountMinor: number
   amountSubminor?: number
-  source: BuyingEstimate['source'] | 'manual'
+  source: Exclude<BuyingEstimate['source'], 'stock'> | 'manual'
 }
 
 export function countPriceUnits(product: CountProduct) {
@@ -38,14 +38,15 @@ export function resolveCountPrice(
   }
   const priced = (unit: typeof selected) => {
     const estimate = estimates[unit.key]
-    return estimate && { unitKey: unit.key, unitName: unit.name, pieces: unit.pieces, ...estimate }
+    if (!estimate || estimate.source === 'stock') return undefined
+    return { unitKey: unit.key, unitName: unit.name, pieces: unit.pieces, ...estimate, source: estimate.source }
   }
   // Preserve the exact price and unit size when using another unit's estimate.
   const available = units.flatMap((unit) => {
     const price = priced(unit)
     return price ? [price] : []
   })
-  const priority = ['custom', 'sameUnit', 'allPurchases', 'configured']
+  const priority = ['fallback', 'sameUnit', 'allPurchases', 'configured']
   return priced(selected) ?? available.sort((a, b) => priority.indexOf(a.source) - priority.indexOf(b.source))[0]
 }
 

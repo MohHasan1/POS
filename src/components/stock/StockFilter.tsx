@@ -10,8 +10,9 @@ import { ProductCategorySelect } from '@/components/products/ProductCategorySele
 import { allCategories, type ProductCategorySummary } from '@/lib/product-categories'
 import type { Dictionary } from '@/lib/localization'
 import { stockLevels, type StockLevel } from '@/lib/stock'
+import { stockHref } from '@/lib/stock-query'
 
-export function StockFilter({ dictionary, path, search, level, person, categories, category }: {
+export function StockFilter({ dictionary, path, search, level, person, categories, category, showInactive }: {
   dictionary: Dictionary
   path: string
   search: string
@@ -19,6 +20,7 @@ export function StockFilter({ dictionary, path, search, level, person, categorie
   person?: string
   categories?: ProductCategorySummary[]
   category?: string
+  showInactive?: boolean
 }) {
   const [selected, setSelected] = useState(level)
   const [selectedCategory, setSelectedCategory] = useState(category ?? allCategories)
@@ -39,8 +41,15 @@ export function StockFilter({ dictionary, path, search, level, person, categorie
         <ProductCategorySelect name="category" categories={categories} dictionary={dictionary} value={selectedCategory}
           onChange={setSelectedCategory} filter />
       </div>}
+      {showInactive && <Input type="hidden" name="inactive" value="1" />}
       <Button type="submit">{dictionary.cashSummary.apply}</Button>
-      {(search || (level && level !== 'allStock') || person || (category && category !== allCategories)) &&
+      {showInactive !== undefined && (
+        <Link className={buttonVariants({ variant: 'outline' })}
+          href={stockHref(path, { search, category, level, showInactive: !showInactive })}>
+          {showInactive ? dictionary.hideInactive : dictionary.showInactive}
+        </Link>
+      )}
+      {(search || showInactive || (level && level !== 'allStock') || person || (category && category !== allCategories)) &&
         <Link href={path} className={buttonVariants({ variant: 'outline' })}>{dictionary.resetFilters}</Link>}
     </form>
   )

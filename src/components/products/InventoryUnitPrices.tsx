@@ -2,7 +2,7 @@ import { TableCell, TableHead } from '@/components/ui/table'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
-import type { ProductBuyingEstimates } from '@/lib/product-pricing'
+import { buyingPriceSourceLabel, type ProductBuyingEstimates } from '@/lib/product-pricing'
 import { baseStockUnit, stockUnits } from '@/lib/stock'
 import { formatStockRate } from '@/lib/stock-cost-rate'
 import { stockUnitLabel } from '@/lib/stock-unit-definitions'
@@ -34,10 +34,6 @@ export function InventoryUnitPrices({ product, estimates, dictionary, market, lo
 }) {
   const copy = dictionary.productDetails
   const money = (value: number) => formatMoney(value, market, locale)
-  const sources = {
-    sameUnit: copy.sameUnit, allPurchases: copy.allPurchases,
-    custom: dictionary.inventoryStats.customPrice, configured: dictionary.inventoryStats.fallbackPrice,
-  }
   const vat = market.taxMode === 'saudiVat'
     ? product.priceIncludesVat && product.vatCategory === 'standard' ? copy.inclVat : copy.exclVat
     : undefined
@@ -60,7 +56,7 @@ export function InventoryUnitPrices({ product, estimates, dictionary, market, lo
               <div className="text-right wrap-anywhere">
                 {!product.trackStock ? money(product.unitCostMinor ?? 0) : estimate
                   ? formatStockRate(estimate.amountMinor, estimate.amountSubminor, market, locale) : '—'}
-                {estimate && <p className="text-muted-foreground">{sources[estimate.source]}</p>}
+                {estimate && <p className="text-muted-foreground">{buyingPriceSourceLabel(copy, estimate.source)}</p>}
               </div>
               <div className="text-right wrap-anywhere">
                 {sell ? money(priceMinor) : '—'}

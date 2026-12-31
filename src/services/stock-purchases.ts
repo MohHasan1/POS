@@ -161,7 +161,7 @@ export async function postStockPurchaseInTransaction(
     data: {
       id: purchase.id, number: prefix + String(sequence).padStart(6, '0'), postedAt: now.toISOString(),
       supplier: supplier?.id, supplierName: supplier?.name, reference: purchase.reference, note: purchase.note,
-      supplierDate: purchase.supplierDate ? dateInputToISOString(purchase.supplierDate, profile) : undefined,
+      supplierDate: dateInputToISOString(purchase.supplierDate ?? today, profile),
       countryCode: profile.countryCode, currencyCode: profile.currencyCode,
       currencyMinorUnitDigits: profile.minorUnitDigits, timeZone: profile.timeZone,
       totalMinor, excludedVatMinor, items,
@@ -182,7 +182,8 @@ export async function postStockPurchaseInTransaction(
       retainedPurchasePieces = lot.remainingPieces
     }
     const movement = await prepareStockMovement(req, product, pieces, record.postedAt,
-      { kind: 'purchase', purchase: record.id, purchaseItemId: row.id, retainedPurchasePieces, ...stockPerson(supplier) }, costMinor)
+      { kind: 'purchase', purchase: record.id, purchaseItemId: row.id, purchaseUnitKey: row.unitKey,
+        purchasePiecesPerUnit: row.piecesPerUnit, retainedPurchasePieces, ...stockPerson(supplier) }, costMinor)
     await saveStockMovement(req, movement)
   }
   for (const productId of new Set(items.map(({ product }) => typeof product === 'string' ? product : product.id))) {

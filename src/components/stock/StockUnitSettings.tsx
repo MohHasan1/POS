@@ -7,16 +7,15 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
 import { Dialog, DialogTrigger } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
-import type { BuyingEstimate } from '@/lib/product-pricing'
+import type { BuyingUnitPrices } from '@/lib/product-pricing'
 import { baseStockUnit, stockUnits } from '@/lib/stock'
 import { stockUnitDefinitionIdentity, type StockUnitDefinitionSummary } from '@/lib/stock-unit-definitions'
 import type { Product } from '@/payload-types'
 
-import { StockUnitBuyingPrices } from './StockUnitBuyingPrices'
+import { StockUnitPrices } from './StockUnitPrices'
 import { StockUnitDefinitionSelect } from './StockUnitDefinitionSelect'
 
 export type StockUnitDraft = {
@@ -28,18 +27,18 @@ export type StockUnitDraft = {
   sell: boolean
   price: string
   fallback: string
-  customBuyingPrice: string
-  useCustomBuyingPrice: boolean
-  externalCode: string
+  minPrice: string
+  maxPrice: string
+  useFallbackCost: boolean
 }
 
-export function StockUnitSettings({ dictionary, market, product, units, definitions, estimates, onChange }: {
+export function StockUnitSettings({ dictionary, market, product, units, definitions, prices, onChange }: {
   dictionary: Dictionary
   market: MarketProfile
   product: Product
   units: StockUnitDraft[]
   definitions: StockUnitDefinitionSummary[]
-  estimates: Record<string, BuyingEstimate>
+  prices: Record<string, BuyingUnitPrices>
   onChange: (change: (units: StockUnitDraft[]) => StockUnitDraft[]) => void
 }) {
   const copy = dictionary.stock
@@ -60,7 +59,7 @@ export function StockUnitSettings({ dictionary, market, product, units, definiti
       && !units.some((unit) => unit.key === baseStockUnit) ? baseStockUnit : crypto.randomUUID()
     onChange((current) => [...current, {
       key, definitionId: id, name: definition.name, pieces: definition.pieces, buy: true, sell: true,
-      price: '', fallback: '', customBuyingPrice: '', useCustomBuyingPrice: false, externalCode: '',
+      price: '', fallback: '', minPrice: '', maxPrice: '', useFallbackCost: false,
     }])
   }
 
@@ -71,24 +70,14 @@ export function StockUnitSettings({ dictionary, market, product, units, definiti
         {units.length < 30 && <StockUnitDefinitionSelect dictionary={dictionary} units={available} label={copy.newUnit}
           value={null} onChange={addUnit} addAction />}
       </div>
-      <p className="text-xs text-muted-foreground">{market.taxMode === 'saudiVat' ? copy.buyingPriceNoticeVat : copy.buyingPriceNotice}</p>
+      <p className="text-sm text-muted-foreground">{copy.buyingCostHelp} {copy.buyingPriceNotice}{market.taxMode === 'saudiVat' && ' ' + copy.buyingPriceNoticeVat}</p>
       {units.map((unit) => (
         <div key={unit.key} className="space-y-3 rounded-lg bg-muted/35 p-3">
-          <div className="space-y-1">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h3 className="text-sm font-semibold">{unit.definitionId === baseStockUnit ? copy.piece : unit.name}</h3>
             <p className="text-xs text-muted-foreground">{copy.piecesPerUnit} · {unit.pieces}</p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Label className="grid gap-1.5">{copy.externalCode}
-              <Input value={unit.externalCode} maxLength={80} onChange={(event) => update(unit.key, { externalCode: event.target.value })} />
-            </Label>
-            <Label className="grid gap-1.5">
-              {copy.sellingPrice} ({market.currencyCode})
-              <Input id={`stock-selling-price-${unit.key}`} inputMode="decimal" required={unit.sell} value={unit.price}
-                onChange={(event) => update(unit.key, { price: event.target.value })} />
-            </Label>
-          </div>
-          <StockUnitBuyingPrices dictionary={dictionary} market={market} unit={unit} estimate={estimates[unit.key]}
+          <StockUnitPrices dictionary={dictionary} market={market} unit={unit} history={prices[unit.key]}
             onChange={(patch) => update(unit.key, patch)} />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">

@@ -36,13 +36,14 @@ export async function updateMoneyEntry(input: MoneyEntryEdit) {
     if (account.status !== 'confirmed' || isVoidedMoneyRow(row, account.status)) {
       throw new Error('A voided entry cannot be edited.')
     }
-    if ((row.kind === 'opening' && account.stockPurchase) || (row.kind === 'addition' && row.addition.stockPurchase)) {
-      throw new Error('Edit this entry on the purchase page.')
-    }
     const current = moneyEntryDetails(row, account)
     const cashChanged = row.kind === 'payment' && input.countInMoneyOut !== undefined &&
       input.countInMoneyOut === Boolean(row.payment.excludeFromCash)
     const amountChanged = amountMinor !== current.amountMinor
+    if (row.kind === 'addition' && !row.addition.stockPurchase && !description) throw new Error('Enter a description.')
+    if (amountChanged && ((row.kind === 'opening' && account.stockPurchase) || (row.kind === 'addition' && row.addition.stockPurchase))) {
+      throw new Error('Edit the amount on the purchase page.')
+    }
     if (!amountChanged && !cashChanged && description === current.description) return
     if (current.updatedAt !== expectedUpdatedAt) throw new Error('This entry changed. Refresh and open it again.')
     if (amountChanged) validateAmount(record.view, row, amountMinor)
@@ -66,7 +67,9 @@ export async function updateMoneyEntry(input: MoneyEntryEdit) {
       return
     }
     if (row.kind === 'addition') {
-      await req.payload.update({ collection: 'money-additions', id, req, depth: 0, data: { amountMinor, description } })
+      const purchase = row.addition.stockPurchase
+      const text = description || (typeof purchase === 'object' ? purchase?.number : undefined)
+      await req.payload.update({ collection: 'money-additions', id, req, depth: 0, data: { amountMinor, description: text } })
       if (amountChanged && row.addition.cashAccount) {
         await postMoneyAdvance(req, account, id, row.date, amountMinor, row.addition.cashAccount)
       }

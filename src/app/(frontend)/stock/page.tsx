@@ -24,7 +24,7 @@ import { getMarketContext } from '@/services/settings'
 export const metadata: Metadata = { title: 'Stock' }
 
 export default async function StockPage({ searchParams }: {
-  searchParams: Promise<{ q?: string; level?: string; page?: string; category?: string }>
+  searchParams: Promise<{ q?: string; level?: string; page?: string; category?: string; inactive?: string }>
 }) {
   const params = await searchParams
   await requirePosAccess('/stock', params)
@@ -36,6 +36,7 @@ export default async function StockPage({ searchParams }: {
   const query = filter.search.toLocaleLowerCase()
   const tracked = products.filter(({ trackStock }) => trackStock)
   const matching = tracked.filter((product) =>
+    (filter.showInactive || product.active) &&
     (filter.category === allCategories || (productCategoryId(product.category) ?? uncategorized) === filter.category) &&
     (filter.level === 'allStock' || stockLevel(product) === filter.level) &&
     (!query || [product.nameEnglish, product.nameBangla, product.nameArabic, product.sku,
@@ -59,7 +60,8 @@ export default async function StockPage({ searchParams }: {
       />
       <StockNavigation dictionary={dictionary} active="stock" />
       <StockFilter key={filter.search + ':' + filter.level + ':' + filter.category} path="/stock" dictionary={dictionary}
-        search={filter.search} level={filter.level} categories={categories} category={filter.category} />
+        search={filter.search} level={filter.level} categories={categories} category={filter.category}
+        showInactive={filter.showInactive} />
       {rows.length ? (
         <Table>
           <TableHeader><TableRow>

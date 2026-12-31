@@ -6,6 +6,10 @@ import { PRODUCT_INTERNAL_INFO_MAX_LENGTH } from '@/lib/pos-types'
 
 const authenticated = ({ req }: { req: { user: unknown } }) => Boolean(req.user)
 const stockManaged = { admin: { hidden: true }, access: { create: () => false, update: () => false } }
+const sellingLimits = [
+  { name: 'minSellingPriceMinor', type: 'number', min: 0 },
+  { name: 'maxSellingPriceMinor', type: 'number', min: 0 },
+] as const
 
 export const Products: CollectionConfig = {
   slug: 'products',
@@ -80,11 +84,16 @@ export const Products: CollectionConfig = {
         { name: 'buy', type: 'checkbox', required: true },
         { name: 'sell', type: 'checkbox', required: true },
         { name: 'priceMinor', type: 'number', min: 0 },
+        ...sellingLimits,
         { name: 'fallbackCostMinor', type: 'number', min: 0 },
         { name: 'fallbackCostSubminor', type: 'number', min: 0 },
-        { name: 'customBuyingPriceMinor', type: 'number', min: 0 },
-        { name: 'customBuyingPriceSubminor', type: 'number', min: 0 },
-        { name: 'useCustomBuyingPrice', type: 'checkbox' },
+        { name: 'useFallbackCost', type: 'checkbox' },
+        // Preserve both original rates for the one-time conversion.
+        { name: 'previousFallbackCostMinor', type: 'number', ...stockManaged },
+        { name: 'previousFallbackCostSubminor', type: 'number', ...stockManaged },
+        { name: 'customBuyingPriceMinor', type: 'number', ...stockManaged },
+        { name: 'customBuyingPriceSubminor', type: 'number', ...stockManaged },
+        { name: 'useCustomBuyingPrice', type: 'checkbox', ...stockManaged },
         { name: 'externalCode', type: 'text', unique: true },
       ],
     },
@@ -95,6 +104,7 @@ export const Products: CollectionConfig = {
       min: 0,
       admin: { description: 'Selling price in the configured currency minor unit.' },
     },
+    ...sellingLimits,
     {
       name: 'unitCostMinor',
       type: 'number',

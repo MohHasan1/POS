@@ -22,9 +22,25 @@ export const stockThresholdSchema = z.object({
   lowStockThreshold: lowStockThresholdSchema.nullable(),
 })
 
+export const sellingLimits = {
+  minSellingPriceMinor: z.int().min(0).max(100_000_000).nullable().optional(),
+  maxSellingPriceMinor: z.int().min(0).max(100_000_000).nullable().optional(),
+}
+
+export function validSellingLimits({ minSellingPriceMinor, maxSellingPriceMinor }: z.infer<z.ZodObject<typeof sellingLimits>>) {
+  return minSellingPriceMinor == null || maxSellingPriceMinor == null || minSellingPriceMinor <= maxSellingPriceMinor
+}
+
+const limitsError = 'Minimum selling price cannot exceed maximum selling price.'
+
 export const stockSettingsSchema = z.object({
   productId: z.uuid(),
   trackStock: z.boolean(),
+  servicePrices: z.object({
+    priceMinor: z.int().min(0).max(100_000_000),
+    unitCostMinor: z.int().min(0).max(100_000_000),
+    ...sellingLimits,
+  }).refine(validSellingLimits, limitsError).optional(),
   lowStockThreshold: lowStockThresholdSchema.optional(),
   units: z.array(z.object({
     key: stockUnitKeySchema,
@@ -32,14 +48,14 @@ export const stockSettingsSchema = z.object({
     buy: z.boolean(),
     sell: z.boolean(),
     priceMinor: z.int().min(0).max(100_000_000).optional(),
+    ...sellingLimits,
     fallbackCostMinor: z.int().min(0).max(maxStockAmount).nullable().optional(),
     fallbackCostSubminor: stockCostRateSchema.nullable().optional(),
-    customBuyingPriceMinor: z.int().min(0).max(maxStockAmount).nullable().optional(),
-    customBuyingPriceSubminor: stockCostRateSchema.nullable().optional(),
-    useCustomBuyingPrice: z.boolean().optional(),
+    useFallbackCost: z.boolean().optional(),
     externalCode: optionalText(80),
-  })).min(1).max(30),
-})
+  }).refine(validSellingLimits, limitsError)).max(30),
+}).refine(({ trackStock, units, servicePrices }) => units.length > 0 || (!trackStock && servicePrices !== undefined),
+  'Choose at least one stock unit.')
 
 const paymentAccount = z.enum(['cash', 'bank'])
 const stockUnitQuantity = z.object({
@@ -138,7 +154,7 @@ export type CheckoutPurchaseInput = z.input<typeof checkoutPurchaseSchema>
 export type StockCountInput = z.input<typeof stockCountSchema>
 export type CountHistoryChangeInput = z.input<typeof countHistoryChangeSchema>
 export type ExistingStockInput = z.input<typeof existingStockSchema>
-type StockProduct = Pick<Product, 'id' | 'trackStock' | 'stockUnits' | 'priceMinor'>
+type StockProduct = Pick<Product, 'id' | 'trackStock' | 'stockUnits' | 'priceMinor' | 'minSellingPriceMinor' | 'maxSellingPriceMinor'>
 export type ProductStockUnit = NonNullable<Product['stockUnits']>[number]
 
 export function stockUnitDefinitionId(definition: ProductStockUnit['definition']) {
@@ -162,7 +178,8 @@ export function stockUnits(product: StockProduct) {
   const units: ProductStockUnit[] = product.trackStock && product.stockUnits?.length
     ? product.stockUnits
     : [{ key: baseStockUnit, name: pieceDefinition.name, pieces: 1, definition: pieceDefinition.id,
-        buy: false, sell: true, externalCode: base?.externalCode, fallbackCostMinor: null }]
+        buy: false, sell: true, externalCode: base?.externalCode, fallbackCostMinor: null,
+        minSellingPriceMinor: product.minSellingPriceMinor, maxSellingPriceMinor: product.maxSellingPriceMinor }]
   const firstSellable = units.find(({ sell }) => sell)?.key
   return units.map((unit) => ({
     ...unit,

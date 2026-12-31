@@ -1,8 +1,9 @@
 import { stockUnits } from './stock'
+import { stockCostRateScale, stockRateSnapshot } from './stock-cost-rate'
 import type { Dictionary } from './localization'
 import type { Product } from '@/payload-types'
 
-export type BuyingEstimate = { amountMinor: number; amountSubminor?: number; source: 'sameUnit' | 'allPurchases' | 'configured' | 'custom' }
+export type BuyingEstimate = { amountMinor: number; amountSubminor?: number; source: 'sameUnit' | 'allPurchases' | 'configured' | 'fallback' | 'stock' }
 export type ProductBuyingEstimates = Record<string, Record<string, BuyingEstimate>>
 
 type PriceRange = { minMinor: number; maxMinor: number; averageMinor: number }
@@ -15,8 +16,9 @@ export type BuyingUnitPrices = {
   allPurchasesMinor?: number
   fallbackMinor?: number
   fallbackSubminor?: number
-  customMinor?: number
-  customSubminor?: number
+  useFallbackCost?: boolean
+  weighted?: BuyingEstimate
+  stock?: BuyingEstimate
 }
 
 export type PurchasePricePoint = {
@@ -56,6 +58,15 @@ export class PriceHistory {
 
   constructor(private readonly unitScale = 1) {}
 
+  totals() {
+    return { quantity: this.totalQuantity, costMinor: this.totalMinor }
+  }
+
+  addTotals({ quantity, costMinor }: ReturnType<PriceHistory['totals']>) {
+    this.totalQuantity += quantity
+    this.totalMinor += costMinor
+  }
+
   add(totalMinor: number, quantity: number) {
     const unitPrice = this.round(BigInt(totalMinor) * BigInt(this.unitScale), BigInt(quantity))
     this.totalMinor += BigInt(totalMinor)
@@ -69,6 +80,11 @@ export class PriceHistory {
     return this.totalQuantity > 0n
       ? this.round(this.totalMinor * BigInt(unitScale), this.totalQuantity)
       : undefined
+  }
+
+  rate(unitScale = this.unitScale) {
+    const rate = this.average(unitScale * stockCostRateScale)
+    return rate === undefined ? undefined : stockRateSnapshot(rate)
   }
 
   range(): PriceRange | undefined {
@@ -87,6 +103,23 @@ export class BuyingPriceHistory {
   private all = new PriceHistory()
   private byUnit = new Map<string, PriceHistory>()
 
+  snapshot() {
+    return {
+      all: this.all.totals(),
+      byUnit: Object.fromEntries(Array.from(this.byUnit, ([key, history]) => [key, history.totals()])),
+    }
+  }
+
+  constructor(snapshot?: ReturnType<BuyingPriceHistory['snapshot']>) {
+    if (!snapshot) return
+    this.all.addTotals(snapshot.all)
+    for (const [key, totals] of Object.entries(snapshot.byUnit)) {
+      const history = new PriceHistory()
+      history.addTotals(totals)
+      this.byUnit.set(key, history)
+    }
+  }
+
   add(unitKey: string, piecesPerUnit: number, quantity: number, costMinor: number) {
     let history = this.byUnit.get(unitKey)
     if (!history) {
@@ -97,19 +130,24 @@ export class BuyingPriceHistory {
     return history.add(costMinor, quantity)
   }
 
+  estimate(key: string, pieces: number): BuyingEstimate | undefined {
+    const sameUnit = this.byUnit.get(key)?.rate()
+    if (sameUnit) return { ...sameUnit, source: 'sameUnit' }
+    const converted = this.all.rate(pieces)
+    if (converted) return { ...converted, source: 'allPurchases' }
+  }
+
   prices(product: Product, purchasedUnits: Iterable<HistoricalBuyingUnit> = []): BuyingUnitPrices[] {
     const units = stockUnits(product)
-    const configured: BuyingUnitPrices[] = units.flatMap(({ key, name, pieces, buy, sell, fallbackCostMinor, fallbackCostSubminor, useCustomBuyingPrice, customBuyingPriceMinor, customBuyingPriceSubminor }) => {
+    const configured: BuyingUnitPrices[] = units.flatMap(({ key, name, pieces, buy, sell, fallbackCostMinor, fallbackCostSubminor, useFallbackCost }) => {
       const observed = this.byUnit.get(key)?.range()
       const allPurchasesMinor = this.all.average(pieces)
       const fallbackMinor = fallbackCostMinor ?? undefined
-      const customMinor = useCustomBuyingPrice ? customBuyingPriceMinor ?? undefined : undefined
       return buy || sell || observed
-        ? [{ key, name, pieces, observed, allPurchasesMinor,
+        ? [{ key, name, pieces, observed, allPurchasesMinor, weighted: this.estimate(key, pieces),
+            useFallbackCost: Boolean(useFallbackCost),
             ...(fallbackMinor !== undefined && { fallbackMinor }),
-            ...(fallbackCostSubminor != null && { fallbackSubminor: fallbackCostSubminor }),
-            ...(customMinor !== undefined && { customMinor }),
-            ...(useCustomBuyingPrice && customBuyingPriceSubminor != null && { customSubminor: customBuyingPriceSubminor }) }]
+            ...(fallbackCostSubminor != null && { fallbackSubminor: fallbackCostSubminor }) }]
         : []
     })
     const configuredKeys = new Set(units.map(({ key }) => key))
@@ -117,6 +155,7 @@ export class BuyingPriceHistory {
       if (configuredKeys.has(unit.key)) continue
       configured.push({
         ...unit,
+        weighted: this.estimate(unit.key, unit.pieces),
         observed: this.byUnit.get(unit.key)?.range(),
         allPurchasesMinor: this.all.average(unit.pieces),
       })
@@ -125,21 +164,18 @@ export class BuyingPriceHistory {
   }
 }
 
-export function calculatedBuyingEstimate({ observed, allPurchasesMinor }: BuyingUnitPrices): BuyingEstimate | undefined {
-  if (observed) return { amountMinor: observed.averageMinor, source: 'sameUnit' }
-  if (allPurchasesMinor !== undefined) return { amountMinor: allPurchasesMinor, source: 'allPurchases' }
-}
-
 export function preferredBuyingEstimate(unit: BuyingUnitPrices): BuyingEstimate | undefined {
-  if (unit.customMinor !== undefined) return { amountMinor: unit.customMinor, source: 'custom',
-    ...(unit.customSubminor !== undefined && { amountSubminor: unit.customSubminor }) }
-  return calculatedBuyingEstimate(unit) ?? (unit.fallbackMinor === undefined
-    ? undefined : { amountMinor: unit.fallbackMinor, source: 'configured',
-      ...(unit.fallbackSubminor !== undefined && { amountSubminor: unit.fallbackSubminor }) })
+  if (!unit.useFallbackCost && unit.weighted) return unit.weighted
+  if (unit.fallbackMinor === undefined) return unit.stock
+  return {
+    amountMinor: unit.fallbackMinor, source: unit.useFallbackCost ? 'fallback' : 'configured',
+    ...(unit.fallbackSubminor !== undefined && { amountSubminor: unit.fallbackSubminor }),
+  }
 }
 
-export function buyingPriceSourceLabel(copy: Dictionary['productDetails'], source: BuyingEstimate['source']) {
-  if (source === 'configured') return copy.fallbackBuyingCost
-  if (source === 'custom') return copy.customBuyingPrice
+export function buyingPriceSourceLabel(copy: Dictionary['productDetails'], source: BuyingEstimate['source'] | 'custom') {
+  if (source === 'configured' || source === 'fallback') return copy.fallbackBuyingCost
+  if (source === 'custom') return copy.legacyBuyingPrice
+  if (source === 'stock') return copy.recordedStockCost
   return copy[source]
 }

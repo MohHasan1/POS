@@ -17,7 +17,7 @@ import { getProductCategories } from '@/services/product-categories'
 
 export const metadata: Metadata = { title: 'Products' }
 
-export default async function ProductsPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string }> }) {
+export default async function ProductsPage({ searchParams }: { searchParams: Promise<{ q?: string; category?: string; inactive?: string }> }) {
   await requirePosAccess('/products', await searchParams)
   const [{ dictionary, locale }, products, settings, stockUnitDefinitions, categories] = await Promise.all([
     getDictionary(),

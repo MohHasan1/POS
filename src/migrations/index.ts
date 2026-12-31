@@ -46,6 +46,7 @@ import * as migration_20261224_081420_money_ledgers from './20261224_081420_mone
 import * as migration_20261229_145114_invoice_number_history from './20261229_145114_invoice_number_history';
 import * as migration_20261230_220640_purchase_corrections from './20261230_220640_purchase_corrections';
 import * as migration_20261231_074927_product_charges from './20261231_074927_product_charges';
+import * as migration_20261231_110452_unit_price_ranges from './20261231_110452_unit_price_ranges';
 
 export const migrations = [
   {
@@ -286,6 +287,11 @@ export const migrations = [
   {
     up: migration_20261231_074927_product_charges.up,
     down: migration_20261231_074927_product_charges.down,
-    name: '20261231_074927_product_charges'
+    name: '20261231_074927_product_charges',
+  },
+  {
+    up: migration_20261231_110452_unit_price_ranges.up,
+    down: migration_20261231_110452_unit_price_ranges.down,
+    name: '20261231_110452_unit_price_ranges'
   },
 ];

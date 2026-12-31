@@ -183,6 +183,8 @@ export const Invoices: CollectionConfig = {
           fields: [
             { name: 'unitCostMinor', type: 'number', min: 0 },
             { name: 'totalCostMinor', type: 'number', min: 0 },
+            { name: 'source', type: 'select', options: ['sameUnit', 'allPurchases', 'configured', 'fallback', 'stock', 'purchase', 'missing'] },
+            { name: 'stockCostMinor', type: 'number', min: 0 },
           ],
         },
         {

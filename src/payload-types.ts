@@ -328,8 +328,13 @@ export interface Product {
         buy: boolean;
         sell: boolean;
         priceMinor?: number | null;
+        minSellingPriceMinor?: number | null;
+        maxSellingPriceMinor?: number | null;
         fallbackCostMinor?: number | null;
         fallbackCostSubminor?: number | null;
+        useFallbackCost?: boolean | null;
+        previousFallbackCostMinor?: number | null;
+        previousFallbackCostSubminor?: number | null;
         customBuyingPriceMinor?: number | null;
         customBuyingPriceSubminor?: number | null;
         useCustomBuyingPrice?: boolean | null;
@@ -341,6 +346,8 @@ export interface Product {
    * Selling price in the configured currency minor unit.
    */
   priceMinor: number;
+  minSellingPriceMinor?: number | null;
+  maxSellingPriceMinor?: number | null;
   /**
    * Optional VAT-exclusive direct cost per sold unit.
    */
@@ -504,6 +511,8 @@ export interface Invoice {
     cost?: {
       unitCostMinor?: number | null;
       totalCostMinor?: number | null;
+      source?: ('sameUnit' | 'allPurchases' | 'configured' | 'fallback' | 'stock' | 'purchase' | 'missing') | null;
+      stockCostMinor?: number | null;
     };
     commission?: {
       rateBps?: number | null;
@@ -1004,13 +1013,15 @@ export interface StockMovement {
   remainingCostMinor: number;
   estimatedPieces?: number | null;
   countCostUnitKey?: string | null;
-  countCostSource?: ('manual' | 'custom' | 'sameUnit' | 'allPurchases' | 'configured' | 'unpriced') | null;
+  countCostSource?: ('manual' | 'custom' | 'sameUnit' | 'allPurchases' | 'configured' | 'fallback' | 'unpriced') | null;
   historyDeletedAt?: string | null;
   note?: string | null;
   person?: (string | null) | MoneyPerson;
   personName?: string | null;
   purchase?: (string | null) | StockPurchase;
   purchaseItemId?: string | null;
+  purchaseUnitKey?: string | null;
+  purchasePiecesPerUnit?: number | null;
   invoice?: (string | null) | Invoice;
   creditNote?: (string | null) | InvoiceCreditNote;
   allocations?:
@@ -1036,7 +1047,7 @@ export interface StockCostCorrection {
   remainingPieces: number;
   previousCostMinor: number;
   newCostMinor: number;
-  source: 'manual' | 'custom' | 'sameUnit' | 'allPurchases' | 'configured';
+  source: 'manual' | 'custom' | 'sameUnit' | 'allPurchases' | 'configured' | 'fallback';
   unitName: string;
   piecesPerUnit: number;
   unitCostMinor: number;
@@ -1498,8 +1509,13 @@ export interface ProductsSelect<T extends boolean = true> {
         buy?: T;
         sell?: T;
         priceMinor?: T;
+        minSellingPriceMinor?: T;
+        maxSellingPriceMinor?: T;
         fallbackCostMinor?: T;
         fallbackCostSubminor?: T;
+        useFallbackCost?: T;
+        previousFallbackCostMinor?: T;
+        previousFallbackCostSubminor?: T;
         customBuyingPriceMinor?: T;
         customBuyingPriceSubminor?: T;
         useCustomBuyingPrice?: T;
@@ -1507,6 +1523,8 @@ export interface ProductsSelect<T extends boolean = true> {
         id?: T;
       };
   priceMinor?: T;
+  minSellingPriceMinor?: T;
+  maxSellingPriceMinor?: T;
   unitCostMinor?: T;
   vatCategory?: T;
   priceIncludesVat?: T;
@@ -1651,6 +1669,8 @@ export interface InvoicesSelect<T extends boolean = true> {
           | {
               unitCostMinor?: T;
               totalCostMinor?: T;
+              source?: T;
+              stockCostMinor?: T;
             };
         commission?:
           | T
@@ -2087,6 +2107,8 @@ export interface StockMovementsSelect<T extends boolean = true> {
   personName?: T;
   purchase?: T;
   purchaseItemId?: T;
+  purchaseUnitKey?: T;
+  purchasePiecesPerUnit?: T;
   invoice?: T;
   creditNote?: T;
   allocations?:

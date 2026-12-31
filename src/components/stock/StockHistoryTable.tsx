@@ -2,7 +2,7 @@ import Link from 'next/link'
 
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { formatMarketDateTime } from '@/lib/calendar'
+import { formatMarketDate, formatMarketDateTime } from '@/lib/calendar'
 import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
@@ -35,7 +35,14 @@ export function StockHistoryTable({ dictionary, market, rows, showProduct, manag
       <TableBody>
         {rows.map((row) => (
           <TableRow key={row.id}>
-            <TableCell>{formatMarketDateTime(row.postedAt, market, market.locale)}</TableCell>
+            <TableCell>
+              {typeof row.purchase === 'object' && row.purchase?.supplierDate && (
+                <p>{copy.supplierDate} · {formatMarketDate(row.purchase.supplierDate, market, market.locale)}</p>
+              )}
+              <span className={row.purchase ? 'text-xs text-muted-foreground' : undefined}>
+                {row.purchase && copy.recordedOn + ' · '}{formatMarketDateTime(row.postedAt, market, market.locale)}
+              </span>
+            </TableCell>
             {showProduct && <TableCell>
               {typeof row.product === 'string' ? '—' : <Link className="font-medium underline underline-offset-4" href={`/stock/products/${row.product.id}`}>{row.product.nameEnglish}</Link>}
             </TableCell>}

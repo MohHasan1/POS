@@ -29,7 +29,7 @@ async function prepareCorrection(req: StockRequest, input: PurchaseCorrectionInp
   const updated: StockPurchase = {
     ...purchase, ...values, supplier: supplierId ?? null,
     supplierName: supplier?.name ?? (supplierId ? purchase.supplierName : null),
-    supplierDate: input.supplierDate ? dateInputToISOString(input.supplierDate, market) : null,
+    supplierDate: input.supplierDate ? dateInputToISOString(input.supplierDate, market) : purchase.supplierDate,
     reference: input.reference || null, note: input.note || null,
     excludeFromCash: purchase.directPaymentAccount && input.countInMoneyOut !== undefined
       ? !input.countInMoneyOut : purchase.excludeFromCash,

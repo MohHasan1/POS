@@ -586,7 +586,7 @@ export function buildPayrollDashboard(input: {
       if (invoiceIsInPeriod) {
         summary.salesGeneratedMinor += item.netMinor
         const productId = relationshipId(item.product)
-        const currentUnitCostMinor = productId
+        const currentUnitCostMinor = productId && item.cost?.source !== 'missing'
           ? productById.get(productId)?.unitCostMinor
           : undefined
         const currentTotalCostMinor =

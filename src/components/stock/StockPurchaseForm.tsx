@@ -273,7 +273,7 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
         return
       }
       const result = checkoutPurchaseSchema.safeParse({
-        ...payment, items: items.map(({ line, priceMinor }) => ({ ...line, lineTotalMinor: priceMinor })),
+        ...payment, supplierDate: text('supplierDate'), items: items.map(({ line, priceMinor }) => ({ ...line, lineTotalMinor: priceMinor })),
       })
       if (!result.success) { setError(copy.invalidRows); return }
       checkout.onSave(result.data)
@@ -281,7 +281,7 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
     }
     saveStockChange(() => postStockPurchaseAction({
       ...payment, items: items.map(({ line, priceMinor }) => ({ ...line, unitPriceMinor: priceMinor })),
-      supplierDate: quickRestock ? today : text('supplierDate'), reference: text('reference'), note: text('note'),
+      supplierDate: text('supplierDate'), reference: text('reference'), note: text('note'),
     }))
   }
 
@@ -300,6 +300,14 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
         </Label>
       )}
       <section className="space-y-3 rounded-xl bg-card p-4 shadow-sm">
+        {!stockOnly && (
+          <Label className="grid max-w-xs gap-1.5">
+            {copy.supplierDate}
+            <Input name="supplierDate" type="date" max={today} required
+              defaultValue={existing ? toMarketDateInput(existing.supplierDate ?? existing.postedAt, market) : saved?.supplierDate ?? today} />
+            <span className="text-xs font-normal text-muted-foreground">{copy.purchaseDateHint}</span>
+          </Label>
+        )}
         {!quickRestock && <StockPurchasePicker dictionary={dictionary} options={availableProducts} onSelect={selectProduct} onScan={add} />}
         {!rows.length && <p className="text-sm text-muted-foreground">{copy.restockHint}</p>}
         {rows.map((row) => (
@@ -339,9 +347,8 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
           dueDate: saved.dueDate, bankName: saved.bankName, transactionReference: saved.transactionReference,
         } : undefined} />}
       {!quickRestock && !checkout && <section className="grid gap-3 rounded-xl bg-card p-4 shadow-sm sm:grid-cols-2">
-        <Label className="grid gap-1.5">{copy.supplierDate}<Input name="supplierDate" type="date" defaultValue={existing?.supplierDate ? toMarketDateInput(existing.supplierDate, market) : existing ? '' : today} max={today} /></Label>
         <Label className="grid gap-1.5">{copy.supplierReference}<Input name="reference" maxLength={120} defaultValue={existing?.reference ?? ''} /></Label>
-        <Label className="grid gap-1.5 sm:col-span-2">{dictionary.note}<Textarea name="note" maxLength={500} defaultValue={existing?.note ?? ''} /></Label>
+        <Label className="grid gap-1.5">{dictionary.note}<Textarea name="note" maxLength={500} defaultValue={existing?.note ?? ''} /></Label>
       </section>}
       <div className="space-y-3">
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
