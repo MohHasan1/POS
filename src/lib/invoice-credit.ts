@@ -118,7 +118,7 @@ export function calculateCreditItems(
       vatMinor: vat,
       totalMinor: net + vat,
       directCostMinor: costQuantity && totalCost != null ? costPart(totalCost) : undefined,
-      stockCostMinor: restockedPieces ? costPart(item.cost?.totalCostMinor ?? 0) : 0,
+      stockCostMinor: restockedPieces ? costPart(totalCost ?? 0) : 0,
       commissionMinor: commissionThrough -
         previous.reduce((sum, credit) => sum + credit.commissionMinor, 0),
     }

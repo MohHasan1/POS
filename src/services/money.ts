@@ -7,6 +7,7 @@ import { dateInputToISOString, getPeriodBounds, todayDateInput, toMarketDateInpu
 import { invoicePaymentMethods } from '@/lib/invoice-payment-methods'
 import { getDocumentMarket } from '@/lib/market'
 import { invoiceCollectionAmount, isLoan, moneyKinds, moneyRelationId as relationshipId, summarizeInvoicePayment, summarizeMoneyAccounts, supportsPayableProducts } from '@/lib/money-accounts'
+import { allocateSupplierPayments } from '@/lib/supplier-payments'
 import { addedAmount, documentPaymentLimit, documentPayments, maxMoneyMinor, moneyBalance, validateMoneyTimeline } from '@/lib/money-ledger'
 import { moneyRecordDetailsSchema, type MoneyRecordDetails } from '@/lib/money-record-details'
 import type {
@@ -205,6 +206,10 @@ async function createAccountData(input: MoneyAccountInput, req?: Partial<Payload
     if (relationshipId(purchase.supplier) !== input.personId || purchase.directPaymentAccount) {
       throw new Error('The supplier does not match the purchase.')
     }
+    const linked = await payload.count({ collection: 'money-additions', req, where: {
+      stockPurchase: { equals: purchase.id }, status: { equals: 'confirmed' },
+    } })
+    if (linked.totalDocs) throw new Error('This purchase is already linked to another record.')
     originalAmountMinor = purchase.totalMinor
     recordDate = toMarketDateInput(purchase.postedAt, profile)
   }
@@ -379,6 +384,9 @@ async function saveMoneyAccountEdit(id: string, input: MoneyAccountUpdateInput, 
   if ((payments.length || additions.length || current.openingCashAccount) && person) {
     throw new Error('The person cannot change after recording entries.')
   }
+  if (input.kind !== current.kind && additions.some((entry) => entry.stockPurchase)) {
+    throw new Error('This record has linked purchases. Edit them on the purchase page.')
+  }
   if (input.kind !== current.kind && additions.some((entry) => entry.cashAccount)) {
     throw new Error('The loan type cannot change after a cash movement.')
   }
@@ -413,6 +421,9 @@ async function saveMoneyAccountEdit(id: string, input: MoneyAccountUpdateInput, 
   }
   if (addedAmount(originalAmountMinor, additions) > maxMoneyMinor) throw new Error('The total is too large.')
   validateMoneyTimeline({ recordDate: recordISO, originalAmountMinor }, additions, payments)
+  if (additions.some((entry) => entry.stockPurchase)) {
+    allocateSupplierPayments({ ...current, originalAmountMinor, recordDate: recordISO }, additions, payments)
+  }
   const updated = await payload.update({
     collection: 'money-accounts',
     id,
@@ -530,13 +541,19 @@ export async function createMoneyPaymentInTransaction(
   req: Partial<PayloadRequest>,
   invoiceReceiptVatMinor?: number,
   paymentGroupId?: string,
+  stockPurchaseId?: string,
 ): Promise<MoneyPayment> {
   const duplicate = await existingPayment(input.idempotencyKey, req)
   if (duplicate) return duplicate
   const payload = await getPayload({ config })
   const account = await payload.findByID({ collection: 'money-accounts', id: input.accountId, req })
   if (account.status !== 'confirmed') throw new Error('Payments cannot be added to a voided record.')
-  if (account.stockPurchase && input.paymentMethod !== 'cash' && input.paymentMethod !== 'bank_transfer') {
+  if (input.countInMoneyOut === false && account.direction !== 'weOwe') {
+    throw new Error('Only outgoing payments can be excluded from money out.')
+  }
+  const additions = await getRecordAdditions(payload, account, req)
+  if ((account.stockPurchase || additions.some((entry) => entry.stockPurchase)) &&
+      input.paymentMethod !== 'cash' && input.paymentMethod !== 'bank_transfer') {
     throw new Error('Choose Cash or Bank for this stock purchase payment.')
   }
   const profile = getDocumentMarket(account)
@@ -552,7 +569,6 @@ export async function createMoneyPaymentInTransaction(
     throw new Error('The payment date cannot be before an issued credit note.')
   }
   const credit = invoiceCreditBalance(invoiceId, creditBalances(notes))
-  const additions = await getRecordAdditions(payload, account, req)
   const limit = documentPaymentLimit(account.originalAmountMinor, credit)
   const remaining = addedAmount(limit, additions) - payments.reduce((sum, payment) => sum + payment.amountMinor, 0)
   if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor < 1 || input.amountMinor > remaining) {
@@ -584,6 +600,8 @@ export async function createMoneyPaymentInTransaction(
       paymentDate,
       paymentDetails: paymentDetails(input, profile),
       paymentGroupId,
+      stockPurchase: stockPurchaseId,
+      excludeFromCash: input.countInMoneyOut === false,
       paymentMethod: input.paymentMethod,
       personSnapshot: { name: account.personSnapshot.name },
       receiptVoucher: voucher?.id,
@@ -645,14 +663,14 @@ export async function updateReceivedMoneyPaymentAmount({ paymentId, expectedAmou
 }
 
 export async function saveMoneyPaymentCorrection(
-  req: CashRequest, account: MoneyAccount, payment: MoneyPayment, amountMinor: number, note: string | null,
+  req: CashRequest, account: MoneyAccount, payment: MoneyPayment, amountMinor: number, note: string | null, countInMoneyOut?: boolean,
 ) {
   const voucherId = relationshipId(payment.receiptVoucher)
   const replacement = voucherId
     ? await replacePaymentReceipt({ ...payment, note }, account, amountMinor, voucherId, req)
     : undefined
   return req.payload.update({ collection: 'money-payments', id: payment.id, req, depth: 0, data: {
-    amountMinor, note, ...(replacement && { receiptVoucher: replacement.id }),
+    amountMinor, note, ...(countInMoneyOut !== undefined && { excludeFromCash: !countInMoneyOut }), ...(replacement && { receiptVoucher: replacement.id }),
   } })
 }
 
@@ -763,6 +781,7 @@ export function buildMoneyAccountViews(
               ? 'overdue'
               : 'open',
       additions: accountAdditions,
+      hasStockPurchases: !!account.stockPurchase || accountAdditions.some((entry) => !!entry.stockPurchase),
       totalAddedMinor,
       paidMinor,
       payments: accountPayments,
@@ -810,8 +829,8 @@ export async function getMoneyOverview(direction: MoneyDirection, personId?: str
   const dashboard = await getMoneyDashboard(direction, personId)
   return {
     ...dashboard,
-    accounts: dashboard.accounts.map(({ account, credit, derivedStatus, paidMinor, remainingMinor, totalAddedMinor }) => ({
-      account, credit, derivedStatus, paidMinor, remainingMinor, totalAddedMinor,
+    accounts: dashboard.accounts.map(({ account, credit, derivedStatus, paidMinor, remainingMinor, totalAddedMinor, hasStockPurchases }) => ({
+      account, credit, derivedStatus, paidMinor, remainingMinor, totalAddedMinor, hasStockPurchases,
     })),
   }
 }
@@ -1006,7 +1025,7 @@ export function summarizeMoneyLedger(
     const record = totals.get(accountId)
     if (!record) continue
     record.paid += payment.amountMinor
-    if (paidAt >= start) paidMinor += payment.amountMinor
+    if (paidAt >= start && !payment.excludeFromCash) paidMinor += payment.amountMinor
   }
   let remainingMinor = 0
   let invoiceRemainingMinor = 0

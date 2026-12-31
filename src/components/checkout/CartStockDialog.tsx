@@ -24,7 +24,10 @@ export function CheckoutPurchaseSummary({ purchase, dictionary, market, locale }
 }) {
   const total = purchase.items.reduce((sum, { lineTotalMinor }) => sum + lineTotalMinor, 0)
   return <p className="text-sm tabular-nums"><span className="text-muted-foreground">{dictionary.stock.purchaseForSale}</span>
-    {' · '}<strong>{formatMoney(total, market, locale)}</strong></p>
+    {' · '}<strong>{formatMoney(total, market, locale)}</strong>
+    {!!purchase.charges?.length && <> · {dictionary.purchaseDetails.charges} <strong>
+      {formatMoney(purchase.charges.reduce((sum, fee) => sum + fee.amountMinor, 0), market, locale)}
+    </strong></>}</p>
 }
 
 type StockMode = 'choose' | 'restock' | 'purchase'

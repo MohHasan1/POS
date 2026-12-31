@@ -2,6 +2,7 @@ import { useRouter } from 'next/navigation'
 import { useState, useTransition, type FormEvent } from 'react'
 
 import { updateMoneyEntryAction } from '@/actions/money'
+import { CountInMoneyOut } from '@/components/cash/CountInMoneyOut'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -28,11 +29,14 @@ export function MoneyEntryEditDialog({ view, row, number, dictionary, market, mo
   const copy = dictionary.moneyLedger
   const current = moneyEntryDetails(row, account)
   const [amount, setAmount] = useState(() => minorToDecimal(current.amountMinor, market))
+  const canExclude = row.kind === 'payment' && account.direction === 'weOwe' && row.amountLock !== 'expense'
+  const initialCount = row.kind !== 'payment' || !row.payment.excludeFromCash
+  const [countInMoneyOut, setCountInMoneyOut] = useState(initialCount)
   const [description, setDescription] = useState(current.description)
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState('')
   const amountMinor = decimalToMinor(amount, market)
-  const changed = amountMinor !== current.amountMinor || description.trim() !== current.description
+  const changed = countInMoneyOut !== initialCount || amountMinor !== current.amountMinor || description.trim() !== current.description
   const difference = (amountMinor ?? current.amountMinor) - current.amountMinor
   const nextBalance = remainingMinor + (row.kind === 'payment' ? -difference : difference)
   const invalid = !amountMinor || amountMinor > maxMoneyMinor || nextBalance < 0 ||
@@ -46,6 +50,7 @@ export function MoneyEntryEditDialog({ view, row, number, dictionary, market, mo
     setError('')
     startTransition(async () => {
       const result = await updateMoneyEntryAction({
+        countInMoneyOut: canExclude ? countInMoneyOut : undefined,
         accountId: account.id, id: row.id, kind: row.kind, expectedUpdatedAt: current.updatedAt, amountMinor, description,
       })
       if (!result.ok) return setError(result.error)
@@ -78,6 +83,8 @@ export function MoneyEntryEditDialog({ view, row, number, dictionary, market, mo
           <p className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/50 p-3 text-sm" aria-live="polite">
             {copy.newBalance} <strong className="tabular-nums">{invalid ? '—' : money(nextBalance)}</strong>
           </p>
+          {canExclude && <CountInMoneyOut dictionary={dictionary} value={countInMoneyOut} onChange={setCountInMoneyOut}
+            split={row.kind === 'payment' && !!row.payment.paymentGroupId} />}
           {row.kind === 'payment' && row.payment.paymentGroupId && <p className="text-sm text-muted-foreground">{copy.splitEditHelp}</p>}
           {row.kind === 'payment' && row.payment.receiptVoucher && changed && <p className="text-sm text-muted-foreground">
             {copy.replaceReceipt}

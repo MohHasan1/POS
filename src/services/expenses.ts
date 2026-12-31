@@ -365,6 +365,7 @@ export async function updateExpense(
 ): Promise<Expense> {
   const payload = await getPayload({ config })
   const current = await payload.findByID({ collection: 'expenses', id })
+  if (current.stockPurchase) throw new Error('Edit this charge on the purchase page.')
   if (current.status !== 'confirmed') throw new Error('Only confirmed expenses can be edited.')
   const data = await recordData({ ...input, idempotencyKey: current.idempotencyKey })
   return payload.update({
@@ -383,6 +384,7 @@ export async function updateExpense(
 export async function voidExpense(id: string, reason: string): Promise<Expense> {
   const payload = await getPayload({ config })
   const current = await payload.findByID({ collection: 'expenses', id })
+  if (current.stockPurchase) throw new Error('Edit this charge on the purchase page.')
   if (current.status !== 'confirmed') throw new Error('Only confirmed expenses can be voided.')
   return payload.update({
     collection: 'expenses',

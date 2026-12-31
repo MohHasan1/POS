@@ -19,7 +19,12 @@ import { productCategoryId, uncategorized } from '@/lib/product-categories'
 import { formatStockRate, parseStockCostRate, stockRateDecimal } from '@/lib/stock-cost-rate'
 import { formatCountCostPerPiece } from '@/lib/stock-count-cost'
 import { previewStockCount, stockCountDraft, type StockCountMode } from '@/lib/stock-count'
-import { findScan, stockLevel, stockSalePiecesByProduct, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
+import { findScan, stockLevel, stockSalePiecesByProduct, stockChargeSchema, stockUnitIdentity, stockUnits, suggestedPurchaseQuantity } from '@/lib/stock'
+import { allocateStockCharges } from '@/lib/stock-charges'
+import { getMoneyRecord } from '@/services/money-record'
+import { updateMoneyEntry } from '@/services/money-entry-edits'
+import { correctStockPurchase, previewPurchaseCorrection } from '@/services/purchase-corrections'
+import { issueInvoiceCredit } from '@/services/invoice-credits'
 import { getBusinessReport } from '@/services/business-reporting'
 import { getCheckoutStockCosts } from '@/services/checkout-costs'
 import { getInventoryReport, getInventorySnapshot } from '@/services/inventory-stats'
@@ -109,10 +114,22 @@ describe('retail stock and supplier purchases', () => {
       await db.delete({ collection: 'money-accounts', id: account.id })
     }
     for (const { id } of invoices) {
+      await db.delete({ collection: 'invoice-cost-overrides', where: { invoice: { equals: id } } })
+      const { docs: notes } = await db.find({ collection: 'invoice-credit-notes', depth: 0, where: { invoice: { equals: id } } })
+      for (const note of notes) {
+        await db.delete({ collection: 'cash-ledger', where: { source: { equals: 'creditVat:' + note.id } } })
+        await db.delete({ collection: 'invoice-credit-notes', id: note.id })
+      }
       await db.delete({ collection: 'cash-ledger', where: { source: { equals: 'sale:' + id } } })
       await db.delete({ collection: 'invoices', id })
     }
     for (const { id } of purchases) {
+      await db.delete({ collection: 'stock-purchase-revisions', where: { purchase: { equals: id } } })
+      const { docs: charges } = await db.find({ collection: 'expenses', depth: 0, where: { stockPurchase: { equals: id } } })
+      for (const charge of charges) {
+        await db.delete({ collection: 'cash-ledger', where: { source: { equals: 'expense:' + charge.id } } })
+        await db.delete({ collection: 'expenses', id: charge.id })
+      }
       await db.delete({ collection: 'cash-ledger', where: { source: { equals: 'stockPurchase:' + id } } })
       await db.delete({ collection: 'stock-purchases', id })
     }
@@ -120,6 +137,188 @@ describe('retail stock and supplier purchases', () => {
     for (const id of categoryIds.splice(0)) await db.delete({ collection: 'product-categories', id })
     for (const id of people.splice(0)) await db.delete({ collection: 'money-people', id })
     await configure('SA')
+  })
+
+  it('splits shared charges by distinct product and specific charges by pieces within each product', () => {
+    const first = { productId: 'first', quantity: 1, piecesPerUnit: 1 }
+    const second = { productId: 'second', quantity: 100, piecesPerUnit: 1 }
+    assert.deepEqual(allocateStockCharges([first, second], [{ amountMinor: 101 }]), [51, 50])
+    assert.deepEqual(allocateStockCharges([first, second, { ...first, productId: 'third' }], [{ amountMinor: 2 }]), [1, 1, 0])
+    const pack = { ...first, piecesPerUnit: 9 }
+    assert.deepEqual(allocateStockCharges([first, second, pack], [
+      { amountMinor: 100 }, { productId: 'first', amountMinor: 30 }, { productId: 'second', amountMinor: 10 },
+    ]), [8, 60, 72])
+    assert.throws(() => allocateStockCharges([first], [{ amountMinor: 100, productId: 'missing' }]), /on this purchase/)
+  })
+
+  it('keeps product charges separate from supplier debt and updates expense links and stock on correction', async () => {
+    const market = await configure('SA')
+    const supplier = await newPerson('Product fees supplier')
+    const first = await enable((await newProduct('First product')).id)
+    const second = await enable((await newProduct('Second product')).id, false, randomUUID())
+    const before = await getCashReport({ period: 'today' }, market, 1)
+    const request = {
+      id: randomUUID(), supplierId: supplier.id, paymentMode: 'later' as const,
+      items: [
+        { productId: first.id, unitKey: 'piece', quantity: 1, unitPriceMinor: 1_150, excludedVatMinor: 150 },
+        { productId: second.id, unitKey: 'piece', quantity: 10, unitPriceMinor: 2_000 },
+      ],
+      charges: [
+        { id: randomUUID(), description: 'Transport', amountMinor: 1_000, method: 'cash' as const, paidOn: todayDateInput(market) },
+        { id: randomUUID(), description: 'Handling', amountMinor: 300, productId: first.id, method: 'unpaid' as const },
+      ],
+    }
+    assert.equal(stockChargeSchema.safeParse({ ...request.charges[0], method: null }).success, false)
+    await assert.rejects(postStockPurchase({ ...request, charges: [{ ...request.charges[0], productId: randomUUID() }] }), /on this purchase/)
+    assert.equal((await getStockProduct(first.id))?.stockOnHand, first.stockOnHand)
+    const record = await postStockPurchase(request)
+    assert.deepEqual(record.items.map(({ chargeMinor }) => chargeMinor), [800, 500])
+    const { account, charges, remaining } = (await getStockPurchase(record.id))!
+    assert.equal(remaining, 21_150)
+    assert.equal((await getMoneyRecord(account!.id))?.view.remainingMinor, 21_150)
+    assert.equal(charges.find(({ name }) => name === 'Handling')?.chargeProduct, first.id)
+    assert.equal(charges.find(({ name }) => name === 'Transport')?.chargeProduct ?? null, null)
+    const cash = (await getCashReport({ period: 'today' }, market, 1)).activity.breakdown
+    assert.equal(cash.expensesPaid.cashMinor - before.activity.breakdown.expensesPaid.cashMinor, -1_000)
+    const correction = {
+      purchaseId: record.id, expectedUpdatedAt: record.updatedAt, requestId: randomUUID(), supplierId: supplier.id,
+      supplierRecordId: account!.id, items: request.items.map((row, index) => ({ ...row, id: record.items[index].id! })),
+      charges: [request.charges[0], { ...request.charges[1], amountMinor: 700, productId: second.id }],
+    }
+    const preview = await previewPurchaseCorrection(correction)
+    await correctStockPurchase(correction, preview.fingerprint)
+    const updated = (await getStockPurchase(record.id))!
+    assert.deepEqual(updated.record.items.map(({ chargeMinor }) => chargeMinor), [500, 1_200])
+    assert.equal(updated.remaining, 21_150)
+    assert.equal(updated.charges.find(({ name }) => name === 'Handling')?.chargeProduct, second.id)
+    const estimates = await getProductBuyingEstimates([first, second])
+    assert.equal(estimates[first.id].piece.amountMinor, 1_500)
+    assert.equal(estimates[second.id].piece.amountMinor, 2_120)
+  })
+
+  it('reopens a paid supplier record, preserves delivery payments and excludes selected money out', async () => {
+    const market = await configure('BD')
+    const today = todayDateInput(market)
+    const product = await enable((await newProduct('BD delivery')).id)
+    const supplier = await newPerson('BD supplier')
+    const other = await newPerson('Other supplier')
+    const before = await getCashReport({ period: 'today' }, market, 1)
+    const initial = { id: randomUUID(), paymentMode: 'paid' as const, paymentAccount: 'cash' as const, supplierId: supplier.id,
+      items: [{ productId: product.id, unitKey: 'piece', quantity: 2, unitPriceMinor: 1_000 }] }
+    const first = await postStockPurchase(initial)
+    const account = (await getStockPurchase(first.id))!.account!
+    const secondInput = { ...initial, id: randomUUID(), supplierRecordId: account.id, paymentMode: 'partial' as const, paidMinor: 500,
+      countInMoneyOut: false, charges: [{ id: randomUUID(), description: 'Transport', amountMinor: 200, method: 'bank' as const, paidOn: today }] }
+    await assert.rejects(postStockPurchase({ ...secondInput, supplierId: other.id }), /supplier record/)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, 2)
+    const second = await postStockPurchase(secondInput)
+    await postStockPurchase(secondInput)
+    assert.equal((await getStockPurchase(second.id))?.remaining, 1_500)
+    assert.equal((await getStockPurchase(first.id))?.remaining, 0)
+    const record = (await getMoneyRecord(account.id))!
+    assert.equal(record.view.remainingMinor, 1_500)
+    assert.equal(record.view.additions.length, 1)
+    assert.equal(record.view.additions[0].stockPurchase, second.id)
+    const entry = record.view.additions[0]
+    await assert.rejects(updateMoneyEntry({ kind: 'addition', accountId: account.id, id: entry.id,
+      expectedUpdatedAt: entry.updatedAt, amountMinor: 100, description: 'Wrong' }), /purchase page/)
+    const payment = record.view.payments.find((item) => item.stockPurchase === second.id)!
+    assert.equal(payment.excludeFromCash, true)
+    const cash = (await getCashReport({ period: 'today' }, market, 1)).activity.breakdown
+    assert.equal(cash.stockPurchasesPaid.cashMinor - before.activity.breakdown.stockPurchasesPaid.cashMinor, -2_000)
+    assert.equal(cash.expensesPaid.bankMinor - before.activity.breakdown.expensesPaid.bankMinor, -200)
+    assert.equal((await getDailyStockPayments(market, today)).filter((row) => row.purchaseId === second.id).length, 0)
+    assert.equal((await getProductBuyingEstimates([product]))[product.id].piece.amountMinor, 1_050)
+    assert.equal((await getRestockPrices([product]))[stockUnitIdentity(product.id, 'piece')], 1_000)
+    const report = (await getBusinessReport({ period: 'today' })).summary
+    assert.equal(report.expenseMinor, 0)
+    assert.equal(report.moneyPaidMinor, 2_000)
+    await updateMoneyEntry({ kind: 'payment', accountId: account.id, id: payment.id, expectedUpdatedAt: payment.updatedAt,
+      amountMinor: 500, description: '', countInMoneyOut: true })
+    assert.equal((await getDailyStockPayments(market, today)).find(({ purchaseId }) => purchaseId === second.id)?.amountMinor, 500)
+    const edited = { purchaseId: second.id, expectedUpdatedAt: second.updatedAt, requestId: randomUUID(),
+      supplierId: supplier.id, supplierRecordId: account.id, charges: secondInput.charges,
+      items: [{ ...initial.items[0], id: second.items[0].id!, unitPriceMinor: 100 }] }
+    await assert.rejects(previewPurchaseCorrection(edited), /Correct the payment/)
+    assert.equal((await getStockPurchase(second.id))?.remaining, 1_500)
+  })
+
+  it('updates only the linked lot, protects the reviewed state and moves unpaid purchases between suppliers', async () => {
+    await configure('SA')
+    const product = await enable((await newProduct('Corrected quantity')).id)
+    const supplier = await newPerson('Original supplier')
+    const other = await newPerson('Correct supplier')
+    const item = { productId: product.id, unitKey: 'piece', quantity: 10, unitPriceMinor: 1_000 }
+    const request = { id: randomUUID(), paymentMode: 'later' as const, supplierId: supplier.id, items: [item] }
+    const first = await postStockPurchase(request)
+    const account = (await getStockPurchase(first.id))!.account!
+    const second = await postStockPurchase({ ...request, id: randomUUID(), supplierId: other.id, items: [{ ...item, quantity: 5 }] })
+    const destination = (await getStockPurchase(second.id))!.account!
+    const input = { purchaseId: first.id, expectedUpdatedAt: first.updatedAt, requestId: randomUUID(),
+      supplierId: other.id, supplierRecordId: destination.id, items: [{ ...item, id: first.items[0].id!, quantity: 8 }] }
+    const stale = await previewPurchaseCorrection(input)
+    await finalizeInvoice({ idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, stockUnitKey: 'piece', quantityMilliunits: 4_000, unitPriceMinor: 12_000 }],
+    }, { cashAccount: 'cash' })
+    await assert.rejects(correctStockPurchase(input, stale.fingerprint), /changed/)
+    const preview = await previewPurchaseCorrection(input)
+    assert.equal(preview.stock[0].onHand, 9)
+    await correctStockPurchase(input, preview.fingerprint)
+    const updated = (await getStockPurchase(first.id))!
+    assert.equal(updated.account?.id, destination.id)
+    assert.equal(updated.remaining, 8_000)
+    assert.equal((await getMoneyRecord(account.id))?.view.derivedStatus, 'voided')
+    assert.equal((await getMoneyRecord(destination.id))?.view.remainingMinor, 13_000)
+    const history = await getStockHistory({ product: product.id, page: 1 })
+    assert.deepEqual(history.docs.map(({ balancePieces }) => balancePieces), [9, 13, 8])
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, 9)
+    const payment = await createMoneyPayment({ accountId: destination.id, paymentDate: todayDateInput(MARKET_PROFILES.SA),
+      paymentMethod: 'cash', amountMinor: 6_000, idempotencyKey: randomUUID() })
+    assert.equal((await getStockPurchase(second.id))?.remaining, 0)
+    assert.equal((await getStockPurchase(first.id))?.remaining, 7_000)
+    await updateMoneyEntry({ kind: 'payment', accountId: destination.id, id: payment.id, expectedUpdatedAt: payment.updatedAt,
+      amountMinor: payment.amountMinor, description: '', countInMoneyOut: false })
+    const daily = await getDailyStockPayments(MARKET_PROFILES.SA, todayDateInput(MARKET_PROFILES.SA))
+    assert.equal(daily.some((row) => row.purchaseId === first.id || row.purchaseId === second.id), false)
+    assert.equal((await getStockPurchase(first.id))?.remaining, 7_000)
+  })
+
+  it('corrects stock, sold costs, returns and resale without changing issued customer documents', async () => {
+    const market = await configure('SA')
+    const product = await enable((await newProduct('Corrected stock')).id)
+    const request = { id: randomUUID(), paymentMode: 'paid' as const, paymentAccount: 'cash' as const,
+      items: [{ productId: product.id, unitKey: 'piece', quantity: 10, unitPriceMinor: 1_150, excludedVatMinor: 1_500 }] }
+    const purchase = await postStockPurchase(request)
+    const sell = (quantity: number) => finalizeInvoice({ idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, stockUnitKey: 'piece', quantityMilliunits: quantity * 1_000, unitPriceMinor: 12_000 }],
+    }, { cashAccount: 'cash' })
+    const sale = await sell(4)
+    const credit = await issueInvoiceCredit({ invoiceId: sale.id, requestId: randomUUID(), kind: 'return', reason: 'إرجاع',
+      items: [{ invoiceItemId: sale.items[0].id!, quantityMilliunits: 1_000, restock: true }] })
+    await sell(7)
+    const before = await getBusinessReport({ period: 'today' })
+    const input = {
+      purchaseId: purchase.id, expectedUpdatedAt: purchase.updatedAt, requestId: randomUUID(),
+      items: [{ ...request.items[0], id: purchase.items[0].id!, unitPriceMinor: 1_250 }],
+      charges: [{ id: randomUUID(), amountMinor: 1_000, description: 'Loading', method: 'unpaid' as const }],
+    }
+    await assert.rejects(previewPurchaseCorrection({ ...input, items: [{ ...input.items[0], quantity: 3 }] }), /pieces already used/)
+    const preview = await previewPurchaseCorrection(input)
+    assert.equal(preview.profitChange, -2_000)
+    await assert.rejects(correctStockPurchase(input, preview.fingerprint), /Confirm/)
+    const confirmed = { ...input, confirmDirectPayment: true }
+    await correctStockPurchase(confirmed, preview.fingerprint)
+    await correctStockPurchase(confirmed, preview.fingerprint)
+    const after = await getBusinessReport({ period: 'today' })
+    assert.equal(after.summary.directCostMinor - before.summary.directCostMinor, 2_000)
+    assert.equal(after.summary.expenseMinor, before.summary.expenseMinor)
+    assert.equal((await getStockProduct(product.id))?.stockOnHand, 0)
+    assert.equal((await getStockPurchase(purchase.id))?.charges.length, 1)
+    const db = await getPayload({ config })
+    assert.equal((await db.findByID({ collection: 'invoices', id: sale.id })).items[0].cost?.totalCostMinor, 4_000)
+    assert.equal((await db.findByID({ collection: 'invoice-credit-notes', id: credit.id })).items[0].stockCostMinor, 1_000)
+    assert.equal((await getDailyStockPayments(market, todayDateInput(market))).find(({ purchaseId }) => purchaseId === purchase.id)?.amountMinor, 12_500)
+    await assert.rejects(previewPurchaseCorrection({ ...input, requestId: randomUUID() }), /purchase changed/)
   })
 
   it('calculates set, add and remove previews in pieces and blocks invalid balances', () => {

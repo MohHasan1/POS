@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { formatMarketDate } from '@/lib/calendar'
@@ -52,6 +52,7 @@ function RowDescription({ row, account, dictionary, money }: {
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {dictionary[`payment_${payment.paymentMethod}`]}
         {payment.note && payment.reference && <span>{payment.reference}</span>}
+        {payment.excludeFromCash && <span>{dictionary.purchaseDetails.outsideCash}</span>}
         {payment.paymentGroupId && <span>{copy.splitPayment}</span>}
         {receipt && <Link className="text-primary underline-offset-4 hover:underline" href={`/receipt-vouchers/${receipt}`}>
           {dictionary.receiptVouchers}
@@ -104,10 +105,15 @@ export function MoneyLedgerTable({ rows, account, dictionary, market, locale, mo
               const voided = isVoidedMoneyRow(row, account.status)
               const canChange = !voided && account.status === 'confirmed' && row.kind !== 'credit'
               const number = offset + index + 1
+              const purchaseId = row.kind === 'opening' ? moneyRelationId(account.stockPurchase)
+                : row.kind === 'addition' ? moneyRelationId(row.addition.stockPurchase) : undefined
               return (
                 <TableRow key={row.id} className="border-border tabular-nums max-md:grid max-md:grid-cols-3 max-md:px-2 max-md:py-2">
                   <TableCell className="text-muted-foreground max-md:col-start-1 max-md:row-start-1">{number}</TableCell>
                   <TableCell className="whitespace-normal wrap-anywhere max-md:col-span-3 max-md:row-start-2 md:min-w-44 md:max-w-sm">
+                    {purchaseId && <Link className="block font-medium text-primary hover:underline" href={`/stock/purchases/${purchaseId}`}>
+                      {row.kind === 'opening' && typeof account.stockPurchase === 'object' ? account.stockPurchase?.number : dictionary.stock.purchase}
+                    </Link>}
                     <RowDescription row={row} account={account} dictionary={dictionary} money={money} />
                     {voided && <p className="mt-1 text-xs text-muted-foreground">
                       <Badge variant="destructive">{dictionary.voided}</Badge> {row.voidReason}
@@ -130,11 +136,15 @@ export function MoneyLedgerTable({ rows, account, dictionary, market, locale, mo
                   </TableCell>
                   <TableCell className="text-right max-md:col-start-3 max-md:row-start-1">
                     {canChange && <div className="flex items-center justify-end gap-1">
-                      <Button type="button" variant="ghost" size="icon" title={copy.editEntry}
+                      {purchaseId ? <Link href={`/stock/purchases/${purchaseId}?edit=1`}
+                        className={buttonVariants({ variant: 'ghost', size: 'icon' })} title={dictionary.purchaseDetails.editPurchase}
+                        aria-label={`${dictionary.purchaseDetails.editPurchase} · #${number}`}>
+                        <Pencil aria-hidden="true" />
+                      </Link> : <Button type="button" variant="ghost" size="icon" title={copy.editEntry}
                         aria-label={`${copy.editEntry} · #${number}`} onClick={() => onEdit(row, number)}>
                         <Pencil aria-hidden="true" />
-                      </Button>
-                      {row.kind !== 'opening' && <MoneyEntryActions dictionary={dictionary} label={`#${number}`}
+                      </Button>}
+                      {!purchaseId && row.kind !== 'opening' && <MoneyEntryActions dictionary={dictionary} label={`#${number}`}
                         onVoid={() => onVoid(row)} />}
                     </div>}
                   </TableCell>

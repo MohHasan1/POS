@@ -13,7 +13,7 @@ import type { CashLedger } from '@/payload-types'
 import { getCashOpening, type CashRequest } from './cash-postings'
 import { getPaymentSources } from './cash-payment-sources'
 import { cashOpeningOnDay, cashReportDay, dailyOpeningId, dailyOpeningSource, openingForFullDay, openingSnapshotSource, originalOpeningAmounts } from './cash-opening'
-import { addBalances, cashLedgerExcludingSalesVat, cashShiftTimes, receiptInvoiceId, summarizeCashActivity, usesRecordedBalance, type CashOpeningBalance, type PaymentSource } from './cash-report-ledger'
+import { addBalances, groupCashMovements, cashLedgerExcludingSalesVat, cashShiftTimes, receiptInvoiceId, summarizeCashActivity, usesRecordedBalance, type CashOpeningBalance, type PaymentSource } from './cash-report-ledger'
 import { areShopSettingsComplete, marketContextFromSettings } from './settings'
 
 const pageSize = 20
@@ -356,7 +356,15 @@ export async function getCashReport(
   const through = usesVat
     ? await reportLedgerExcludingSalesVat(payload, storedRows, paymentSources, initial, openings, market, req)
     : storedRows
-  const rows = rowsInRange(through, range, rangeTime)
+  const periodRows = rowsInRange(through, range, rangeTime)
+  const inactive = new Set<string>()
+  for (const { amounts, row, entries } of groupCashMovements(periodRows)) {
+    if (row.source && /^(payment|stockPurchase|expense):/.test(row.source) &&
+        !amounts.cashMinor && !amounts.bankMinor && entries.some((entry) => entry.kind === 'correction')) {
+      for (const entry of entries) inactive.add(entry.id)
+    }
+  }
+  const rows = periodRows.filter(({ id }) => !inactive.has(id))
   const activity = summarizeCashActivity(rows, paymentSources)
   const { opening, daily } = cashOpeningOnDay(initial, openings, market, date)
   const balanceRange = daily && view.shift === 'total' ? { ...range, start: dayStart } : range

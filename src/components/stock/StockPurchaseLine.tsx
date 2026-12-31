@@ -1,4 +1,5 @@
 import { Trash2 } from 'lucide-react'
+import type { ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -14,14 +15,16 @@ import { stockUnitLabel } from '@/lib/stock-unit-definitions'
 
 import type { PurchaseChoice } from './StockPurchasePicker'
 
-type PurchaseFields = { quantity: string; price: string; vat: string; manualCost: string; selected: boolean }
+type PurchaseFields = { itemId?: string; quantity: string; price: string; vat: string; manualCost: string; selected: boolean }
 export type PurchaseDraft = PurchaseChoice & PurchaseFields
 
-export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, stockOnly, countPrice, units, onChange, onRemove, onUnitChange, selectable, disabled }: {
+export function StockPurchaseLine({ dictionary, market, row, total, chargeMinor, chargeFields, exactTotal, stockOnly, countPrice, units, onChange, onRemove, onUnitChange, selectable, disabled }: {
   dictionary: Dictionary
   market: MarketProfile
   row: PurchaseDraft
   total?: number
+  chargeMinor?: number
+  chargeFields?: ReactNode
   exactTotal?: boolean
   stockOnly?: boolean
   selectable?: boolean
@@ -96,6 +99,10 @@ export function StockPurchaseLine({ dictionary, market, row, total, exactTotal, 
           <p className="font-semibold tabular-nums">{total === undefined ? '—' : formatMoney(total, market, market.locale)}</p>
         </div>}
       </div>}
+      {row.selected && !!chargeMinor && <p className="text-xs text-muted-foreground">
+        {dictionary.purchaseDetails.chargeShare} · {formatMoney(chargeMinor, market, market.locale)}
+      </p>}
+      {row.selected && chargeFields}
       {row.selected && stockOnly && <div className="flex flex-wrap justify-between gap-2 text-sm">
         <span className="text-muted-foreground">{countPrice
           ? `${copy.suggestedCost} · ${formatStockRate(countPrice.amountMinor, countPrice.amountSubminor, market, market.locale)} / ${countPrice.unitName}`

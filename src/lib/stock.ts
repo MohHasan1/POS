@@ -51,9 +51,25 @@ const purchaseLine = stockUnitQuantity.extend({
   excludedVatMinor: z.int().min(0).max(maxStockAmount).optional(),
 })
 const purchaseMoneySchema = z.int().min(0).max(maxStockAmount)
+export const stockChargeSchema = z.object({
+  id: z.uuid(),
+  productId: z.uuid().optional(),
+  description: z.string().trim().min(1).max(160),
+  amountMinor: z.int().positive().max(maxStockAmount),
+  method: z.enum(['cash', 'bank', 'unpaid']),
+  paidOn: z.iso.date().optional(),
+  countInMoneyOut: z.boolean().optional(),
+}).refine((entry) => entry.method === 'unpaid' ? !entry.paidOn : !!entry.paidOn, 'Choose a payment date for each paid charge.')
+
+export type StockChargeInput = z.input<typeof stockChargeSchema>
+export const maxStockCharges = 100
+
 export const stockPurchaseSchema = z.object({
   id: z.uuid(),
   supplierId: z.uuid().optional(),
+  supplierRecordId: z.uuid().optional(),
+  countInMoneyOut: z.boolean().optional(),
+  charges: z.array(stockChargeSchema).max(maxStockCharges).optional(),
   supplierDate: z.iso.date().optional(),
   dueDate: z.iso.date().optional(),
   reference: optionalText(120),
@@ -70,6 +86,23 @@ export const checkoutPurchaseSchema = stockPurchaseSchema.extend({
   items: z.array(purchaseLine.extend({ lineTotalMinor: purchaseMoneySchema })).min(1).max(100),
 }).refine(({ items }) => items.every(({ lineTotalMinor, excludedVatMinor }) => (excludedVatMinor ?? 0) <= lineTotalMinor),
   'Purchase VAT cannot be greater than the line total.')
+
+export const purchaseCorrectionSchema = stockPurchaseSchema.pick({
+  supplierId: true, supplierRecordId: true, supplierDate: true, reference: true, note: true,
+  charges: true, countInMoneyOut: true,
+}).extend({
+  purchaseId: z.uuid(),
+  requestId: z.uuid(),
+  expectedUpdatedAt: z.iso.datetime(),
+  items: z.array(purchaseLine.extend({
+    id: z.string().min(1).optional(),
+    unitPriceMinor: purchaseMoneySchema,
+    lineTotalMinor: purchaseMoneySchema.optional(),
+  })).min(1).max(100),
+  confirmDirectPayment: z.boolean().optional(),
+})
+
+export type PurchaseCorrectionInput = z.input<typeof purchaseCorrectionSchema>
 
 export const stockCountSchema = z.object({
   id: z.uuid(),

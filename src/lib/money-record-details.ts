@@ -10,6 +10,7 @@ export const moneyRecordDetailsSchema = z.strictObject({
 export type MoneyRecordDetails = z.input<typeof moneyRecordDetailsSchema>
 
 export const moneyEntryEditSchema = z.strictObject({
+  countInMoneyOut: z.boolean().optional(),
   kind: z.enum(['opening', 'addition', 'payment']),
   accountId: z.uuid(),
   id: z.uuid(),

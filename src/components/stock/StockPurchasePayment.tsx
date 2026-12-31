@@ -1,5 +1,8 @@
 'use client'
 
+import { CountInMoneyOut } from '@/components/cash/CountInMoneyOut'
+import { SupplierRecordPicker } from './SupplierRecordPicker'
+import type { MarketProfile } from '@/lib/market'
 import { CashAccountSelector } from '@/components/cash/CashAccountSelector'
 import { MoneyPersonSelector } from '@/components/money/MoneyPersonSelector'
 import { Input } from '@/components/ui/input'
@@ -12,10 +15,17 @@ import type { MoneyPerson } from '@/payload-types'
 const paymentModes = [{ key: 'paid', label: 'paidFull' }, { key: 'partial', label: 'partiallyPaid' }, { key: 'later', label: 'payLater' }] as const
 export type PurchasePaymentMode = (typeof paymentModes)[number]['key']
 
-export function StockPurchasePayment({ account, dictionary, mode, onAccountChange, onModeChange, people, supplierId, onSupplierChange, total, today, defaults }: {
-  account: CashAccount; dictionary: Dictionary; mode: PurchasePaymentMode | null; onAccountChange: (value: CashAccount) => void
+export function StockPurchasePayment({ account, dictionary, mode, onAccountChange, onModeChange, people, supplierId, onSupplierChange, total, today, defaults, market, recordId, onRecordChange, countInMoneyOut, onCountChange, editing, direct }: {
+  account: CashAccount | null; dictionary: Dictionary; mode: PurchasePaymentMode | null; onAccountChange: (value: CashAccount) => void
   onModeChange: (value: PurchasePaymentMode | null) => void; people: MoneyPerson[]; supplierId: string
   onSupplierChange: (id: string) => void; total: number; today: string
+  market: MarketProfile
+  recordId: string
+  onRecordChange: (id: string) => void
+  countInMoneyOut: boolean
+  onCountChange: (checked: boolean) => void
+  editing?: boolean
+  direct?: boolean
   defaults?: { paid?: string; dueDate?: string; bankName?: string; transactionReference?: string }
 }) {
   const copy = dictionary.stock
@@ -23,25 +33,30 @@ export function StockPurchasePayment({ account, dictionary, mode, onAccountChang
   const paying = (mode === 'paid' && total > 0) || mode === 'partial'
   return (
     <section className="grid gap-4 rounded-xl bg-card p-4 shadow-sm sm:grid-cols-2">
-      <div className="space-y-1.5">
-        <Label htmlFor="purchase-payment-status">{dictionary.paymentStatus}</Label>
-        <Select value={mode} onValueChange={onModeChange}>
+      {!editing && <div className="space-y-1.5">
+        <Label htmlFor="purchase-payment-status">{dictionary.paymentStatus} <span className="text-destructive">*</span></Label>
+        <Select required value={mode} onValueChange={onModeChange}>
           <SelectTrigger id="purchase-payment-status" className="w-full">
             <SelectValue>{mode ? copy[paymentModes.find(({ key }) => key === mode)!.label] : copy.selectPayment}</SelectValue>
           </SelectTrigger>
           <SelectContent>{paymentModes.map(({ key, label }) => <SelectItem key={key} value={key}>{copy[label]}</SelectItem>)}</SelectContent>
         </Select>
-      </div>
+      </div>}
       <div className="sm:col-span-2">
         <MoneyPersonSelector dictionary={dictionary} idPrefix="purchase-supplier" label={copy.supplier}
-          people={people} value={supplierId} optional={!due} onClear={!due ? () => onSupplierChange('') : undefined}
+          people={people} value={supplierId} optional={!due && (!editing || direct)} onClear={!due && (!editing || direct) ? () => onSupplierChange('') : undefined}
           onValueChange={(person) => onSupplierChange(person.id)} />
       </div>
+      {supplierId && !direct && total > 0 && <SupplierRecordPicker key={supplierId} personId={supplierId}
+        recordId={recordId} onChange={onRecordChange} dictionary={dictionary} market={market} />}
+      {editing && !direct && <p className="text-sm text-muted-foreground sm:col-span-2">{dictionary.purchaseDetails.editRecordHelp}</p>}
+      {editing && direct && <CountInMoneyOut dictionary={dictionary} value={countInMoneyOut} onChange={onCountChange} />}
       {mode === 'partial' && <Label className="grid gap-1.5">{copy.paidNow}<Input name="paid" inputMode="decimal" defaultValue={defaults?.paid} required /></Label>}
-      {due && <Label className="grid gap-1.5">{dictionary.dueDateOptional}<Input name="dueDate" type="date" min={today} defaultValue={defaults?.dueDate} /></Label>}
+      {due && !recordId && <Label className="grid gap-1.5">{dictionary.dueDateOptional}<Input name="dueDate" type="date" min={today} defaultValue={defaults?.dueDate} /></Label>}
       {paying && (
         <div className="space-y-3 sm:col-span-2">
-          <CashAccountSelector dictionary={dictionary} value={account} onChange={onAccountChange} />
+          <CashAccountSelector required dictionary={dictionary} value={account} onChange={onAccountChange} />
+          <CountInMoneyOut dictionary={dictionary} value={countInMoneyOut} onChange={onCountChange} />
           {account === 'bank' && supplierId && (
             <div className="grid gap-3 sm:grid-cols-2">
               <Label className="grid gap-1.5">{dictionary.bankName}<Input name="bankName" maxLength={120} defaultValue={defaults?.bankName} required /></Label>

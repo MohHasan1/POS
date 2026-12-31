@@ -6,13 +6,19 @@ import { getPayload } from 'payload'
 import { dateInputToISOString, marketDateKey, todayDateInput } from '@/lib/calendar'
 import {
   checkedStockAmount, checkoutPurchaseLot, maxStockAmount, proportionalStockCost, purchaseAmounts, purchaseLineTotal,
-  stockPurchaseSchema, stockUnitIdentity, stockUnits,
+  stockPurchaseSchema, stockUnitIdentity, stockUnits, maxStockPieces,
   type StockPurchaseInput,
 } from '@/lib/stock'
+import { allocateStockCharges, purchaseStockCost } from '@/lib/stock-charges'
+import type { MarketProfile } from '@/lib/market'
+import type { PurchaseCorrectionInput } from '@/lib/stock'
+import { moneyRelationId } from '@/lib/money-accounts'
+import { linkSupplierPurchase } from './supplier-records'
+import { savePurchaseCharges } from './stock-charges'
 import type { Product, StockPurchase } from '@/payload-types'
 
 import { postDirectStockPayment } from './cash-postings'
-import { activePerson, createMoneyAccount, createMoneyPaymentInTransaction } from './money'
+import { activePerson, createMoneyPaymentInTransaction } from './money'
 import { areShopSettingsComplete, marketContextFromSettings } from './settings'
 import {
   getTrackedProduct, prepareStockMovement, resolveStockUnit, saveStockMovement, stockPerson,
@@ -59,7 +65,51 @@ export async function getRestockPrices(products: Product[]): Promise<Record<stri
 }
 
 type PurchaseToPost = Omit<StockPurchaseInput, 'items'> & {
-  items: (StockPurchaseInput['items'][number] & { lineTotalMinor?: number })[]
+  items: (StockPurchaseInput['items'][number] & { id?: string; lineTotalMinor?: number })[]
+}
+
+export async function preparePurchaseItems(
+  req: StockRequest, purchase: PurchaseToPost | PurchaseCorrectionInput, profile: MarketProfile, previous?: StockPurchase,
+) {
+  const items: StockPurchase['items'] = []
+  const seen = new Set<string>()
+  let totalMinor = 0
+  let excludedVatMinor = 0
+  const usedIds = new Set<string>()
+  for (const row of purchase.items) {
+    const original = row.id ? previous?.items.find((item) => item.id === row.id) : undefined
+    if (row.id) {
+      if (usedIds.has(row.id) || !original) throw new Error('Choose a valid purchase line.')
+      usedIds.add(row.id)
+    }
+    const unchanged = original && moneyRelationId(original.product) === row.productId && original.unitKey === row.unitKey
+    const product = unchanged ? undefined : await getTrackedProduct(row.productId, req)
+    const unit = product ? resolveStockUnit(product, row.unitKey, 'buy') : undefined
+    const productId = row.productId
+    const key = productId + ':' + row.unitKey
+    if (seen.has(key)) throw new Error('Combine duplicate purchase rows for the same product and unit.')
+    seen.add(key)
+    const excluded = row.excludedVatMinor ?? 0
+    if (profile.taxMode === 'none' && excluded) throw new Error('Purchase VAT is unavailable in this market.')
+    const piecesPerUnit = unit?.pieces ?? original!.piecesPerUnit
+    if (row.quantity * piecesPerUnit > maxStockPieces) throw new Error('The purchase quantity is too large.')
+    const amounts = purchaseAmounts(row.quantity, row.unitPriceMinor, excluded, row.lineTotalMinor)
+    totalMinor = checkedStockAmount(totalMinor + amounts.totalMinor)
+    excludedVatMinor += excluded
+    items.push({
+      id: original?.id, product: productId, productName: product?.nameEnglish ?? original!.productName,
+      sku: product ? product.sku : original?.sku,
+      unitKey: row.unitKey, unitName: unit?.name ?? original!.unitName,
+      piecesPerUnit, quantity: row.quantity,
+      unitPriceMinor: row.unitPriceMinor, lineTotalMinor: row.lineTotalMinor, excludedVatMinor: excluded,
+    })
+  }
+  const shares = allocateStockCharges(items.map((item) => ({
+    productId: moneyRelationId(item.product)!, quantity: item.quantity, piecesPerUnit: item.piecesPerUnit,
+  })), purchase.charges ?? [])
+  for (const [index, item] of items.entries()) item.chargeMinor = shares[index]
+  checkedStockAmount(items.reduce((sum, item) => sum + purchaseStockCost(item), 0))
+  return { items, totalMinor, excludedVatMinor }
 }
 
 export async function postStockPurchase(input: StockPurchaseInput) {
@@ -95,27 +145,8 @@ export async function postStockPurchaseInTransaction(
     where: { number: { like: prefix } },
   })
   const sequence = previous?.number.startsWith(prefix) ? Number(previous.number.slice(prefix.length)) + 1 : 1
-  const items: StockPurchase['items'] = []
-  const seen = new Set<string>()
-  let totalMinor = 0
-  let excludedVatMinor = 0
-  for (const row of purchase.items) {
-    const product = await getTrackedProduct(row.productId, req)
-    const unit = resolveStockUnit(product, row.unitKey, 'buy')
-    const key = product.id + ':' + unit.key
-    if (seen.has(key)) throw new Error('Combine duplicate purchase rows for the same product and unit.')
-    seen.add(key)
-    const excluded = row.excludedVatMinor ?? 0
-    if (profile.taxMode === 'none' && excluded) throw new Error('Purchase VAT is unavailable in this market.')
-    const amounts = purchaseAmounts(row.quantity, row.unitPriceMinor, excluded, row.lineTotalMinor)
-    totalMinor = checkedStockAmount(totalMinor + amounts.totalMinor)
-    excludedVatMinor += excluded
-    items.push({
-      product: product.id, productName: product.nameEnglish, sku: product.sku,
-      unitKey: unit.key, unitName: unit.name, piecesPerUnit: unit.pieces, quantity: row.quantity,
-      unitPriceMinor: row.unitPriceMinor, lineTotalMinor: row.lineTotalMinor, excludedVatMinor: excluded,
-    })
-  }
+  const { items, totalMinor, excludedVatMinor } = await preparePurchaseItems(req, purchase, profile)
+  if (purchase.supplierRecordId && (!supplier || !totalMinor)) throw new Error('Choose a supplier and enter a purchase amount.')
   const paid = purchase.paymentMode === 'paid' ? totalMinor : purchase.paidMinor ?? 0
   if ((purchase.paymentMode === 'partial' && (paid < 1 || paid >= totalMinor)) ||
     (purchase.paymentMode === 'later' && (paid !== 0 || totalMinor === 0))) {
@@ -134,13 +165,14 @@ export async function postStockPurchaseInTransaction(
       countryCode: profile.countryCode, currencyCode: profile.currencyCode,
       currencyMinorUnitDigits: profile.minorUnitDigits, timeZone: profile.timeZone,
       totalMinor, excludedVatMinor, items,
+      excludeFromCash: !supplier && purchase.countInMoneyOut === false,
       directPaymentAccount: !supplier && paid ? purchase.paymentAccount : undefined,
     },
   })
   const reservedByProduct = new Map<string, number>()
-  for (const row of items) {
+  for (const row of record.items) {
     const product = await getTrackedProduct(typeof row.product === 'string' ? row.product : row.product.id, req)
-    const { costMinor } = purchaseAmounts(row.quantity, row.unitPriceMinor, row.excludedVatMinor, row.lineTotalMinor)
+    const costMinor = purchaseStockCost(row)
     const pieces = row.quantity * row.piecesPerUnit
     let retainedPurchasePieces: number | undefined
     if (salePieces) {
@@ -150,27 +182,24 @@ export async function postStockPurchaseInTransaction(
       retainedPurchasePieces = lot.remainingPieces
     }
     const movement = await prepareStockMovement(req, product, pieces, record.postedAt,
-      { kind: 'purchase', purchase: record.id, retainedPurchasePieces, ...stockPerson(supplier) }, costMinor)
+      { kind: 'purchase', purchase: record.id, purchaseItemId: row.id, retainedPurchasePieces, ...stockPerson(supplier) }, costMinor)
     await saveStockMovement(req, movement)
   }
   for (const productId of new Set(items.map(({ product }) => typeof product === 'string' ? product : product.id))) {
     await fillUnpricedCountStock(req, await getTrackedProduct(productId, req))
   }
   if (supplier && totalMinor) {
-    const account = await createMoneyAccount({
-      direction: 'weOwe', kind: 'supplierCredit', stockPurchaseId: record.id,
-      personId: supplier.id, recordDate: today, dueDate: purchase.dueDate,
-      idempotencyKey: 'stock-account:' + record.id, reference: record.number, note: purchase.note,
-    }, req)
+    const account = await linkSupplierPurchase(req, record, purchase.supplierRecordId, purchase.dueDate)
     if (paid) {
       await createMoneyPaymentInTransaction({
-        accountId: account.id, amountMinor: paid, idempotencyKey: 'stock-payment:' + record.id,
+        accountId: account.id, amountMinor: paid, countInMoneyOut: purchase.countInMoneyOut, idempotencyKey: 'stock-payment:' + record.id,
         paymentDate: today, paymentMethod: purchase.paymentAccount === 'bank' ? 'bank_transfer' : 'cash',
         bankName: purchase.bankName, transactionReference: purchase.transactionReference, transferDate: today,
-      }, req)
+      }, req, undefined, undefined, record.id)
     }
   } else if (record.directPaymentAccount) {
     await postDirectStockPayment(req, record, record.directPaymentAccount)
   }
+  await savePurchaseCharges(req, record, purchase.charges ?? [])
   return record
 }

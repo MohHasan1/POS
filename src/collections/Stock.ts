@@ -23,6 +23,7 @@ export const StockPurchases: CollectionConfig = {
     { name: 'timeZone', type: 'text', required: true },
     { name: 'totalMinor', type: 'number', required: true },
     { name: 'excludedVatMinor', type: 'number', required: true },
+    { name: 'excludeFromCash', type: 'checkbox' },
     { name: 'directPaymentAccount', type: 'select', options: ['cash', 'bank'] },
     { name: 'checkoutInvoice', type: 'relationship', relationTo: 'invoices', unique: true },
     {
@@ -41,6 +42,7 @@ export const StockPurchases: CollectionConfig = {
         { name: 'unitPriceMinor', type: 'number', required: true },
         { name: 'lineTotalMinor', type: 'number', min: 0 },
         { name: 'excludedVatMinor', type: 'number', required: true },
+        { name: 'chargeMinor', type: 'number', min: 0 },
       ],
     },
   ],
@@ -70,6 +72,7 @@ export const StockMovements: CollectionConfig = {
     { name: 'person', type: 'relationship', relationTo: 'money-people', index: true },
     { name: 'personName', type: 'text' },
     { name: 'purchase', type: 'relationship', relationTo: 'stock-purchases', index: true },
+    { name: 'purchaseItemId', type: 'text' },
     { name: 'invoice', type: 'relationship', relationTo: 'invoices', index: true },
     { name: 'creditNote', type: 'relationship', relationTo: 'invoice-credit-notes', index: true },
     {
@@ -81,6 +84,18 @@ export const StockMovements: CollectionConfig = {
         { name: 'costMinor', type: 'number', required: true },
       ],
     },
+  ],
+}
+
+export const StockPurchaseRevisions: CollectionConfig = {
+  slug: 'stock-purchase-revisions',
+  admin: { hidden: true },
+  access,
+  fields: [
+    id,
+    { name: 'purchase', type: 'relationship', relationTo: 'stock-purchases', required: true, index: true },
+    { name: 'before', type: 'json', required: true },
+    { name: 'after', type: 'json', required: true },
   ],
 }
 

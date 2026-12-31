@@ -100,7 +100,10 @@ export async function finalizeInvoiceAction(
       revalidatePath('/checkout')
       revalidatePath('/stock/purchases')
       revalidatePath('/money/we-owe')
+      revalidatePath('/expenses')
       revalidatePath('/expenses/stock-purchases')
+      revalidatePath('/money/records/[recordId]', 'page')
+      revalidatePath('/money/goals')
       revalidatePath('/products')
     }
     revalidatePath('/reports')

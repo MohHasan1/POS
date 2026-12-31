@@ -4,7 +4,7 @@ import { getPayload } from 'payload'
 import { dateInputToISOString, getPeriodBounds } from '@/lib/calendar'
 import type { MarketProfile } from '@/lib/market'
 import type { MoneyPayment } from '@/payload-types'
-import { getExtraPaymentAmounts } from './money-document-payments'
+import { getDocumentPaymentAmounts } from './money-document-payments'
 
 export type StockPayment = {
   id: string
@@ -30,21 +30,21 @@ export async function getDailyStockPayments(market: MarketProfile, date: string)
       depth: 0,
       pagination: false,
       where: { countryCode, postedAt: withinDay, directPaymentAccount: { exists: true }, totalMinor: { greater_than: 0 } },
-      select: { number: true, postedAt: true, createdAt: true, totalMinor: true, directPaymentAccount: true, supplierName: true, reference: true },
+      select: { number: true, postedAt: true, createdAt: true, totalMinor: true, directPaymentAccount: true, supplierName: true, reference: true, excludeFromCash: true },
     }),
     payload.find({
       collection: 'money-payments',
-      depth: 2,
+      depth: 1,
       pagination: false,
       where: {
         countryCode, paymentDate: withinDay, status: { equals: 'confirmed' }, direction: { equals: 'weOwe' },
-        'account.stockPurchase': { exists: true },
+        'account.kind': { equals: 'supplierCredit' },
       },
-      select: { account: true, paymentDate: true, createdAt: true, amountMinor: true, paymentMethod: true, reference: true },
-      populate: { 'money-accounts': { stockPurchase: true, originalAmountMinor: true }, 'stock-purchases': { number: true, supplierName: true, reference: true } },
+      select: { account: true, paymentDate: true, createdAt: true, amountMinor: true, paymentMethod: true, reference: true, excludeFromCash: true },
+      populate: { 'money-accounts': { stockPurchase: true, originalAmountMinor: true, kind: true, recordDate: true } },
     }),
   ])
-  const payments: StockPayment[] = direct.map((purchase) => ({
+  const payments: StockPayment[] = direct.filter(({ excludeFromCash }) => !excludeFromCash).map((purchase) => ({
     id: 'purchase:' + purchase.id,
     purchaseId: purchase.id,
     purchaseNumber: purchase.number,
@@ -55,14 +55,26 @@ export async function getDailyStockPayments(market: MarketProfile, date: string)
     supplier: purchase.supplierName,
     purchaseReference: purchase.reference,
   }))
-  const extra = await getExtraPaymentAmounts(payload, linked.flatMap(({ account }) => typeof account === 'string' ? [] : [account]))
-  for (const payment of linked) {
-    const purchase = typeof payment.account === 'string' ? undefined : payment.account?.stockPurchase
-    const amountMinor = payment.amountMinor - (extra.get(payment.id) ?? 0)
-    if (!purchase || typeof purchase === 'string' || !amountMinor) continue
+  const { stock } = await getDocumentPaymentAmounts(payload, linked.flatMap(({ account }) => typeof account === 'string' ? [] : [account]))
+  const byId = new Map(linked.filter(({ excludeFromCash }) => !excludeFromCash).map((payment) => [payment.id, payment]))
+  const ids = [...new Set(stock.filter(({ paymentId }) => byId.has(paymentId)).map(({ purchaseId }) => purchaseId))]
+  const purchases = new Map<string, { number: string; supplierName?: string | null; reference?: string | null }>()
+  for (let index = 0; index < ids.length; index += 150) {
+    const { docs } = await payload.find({
+      collection: 'stock-purchases', depth: 0, pagination: false,
+      where: { id: { in: ids.slice(index, index + 150) } }, select: { number: true, supplierName: true, reference: true },
+    })
+    for (const purchase of docs) purchases.set(purchase.id, purchase)
+  }
+  const counts = new Map<string, number>()
+  for (const { paymentId } of stock) counts.set(paymentId, (counts.get(paymentId) ?? 0) + 1)
+  for (const { paymentId, purchaseId, amountMinor } of stock) {
+    const payment = byId.get(paymentId)
+    const purchase = purchases.get(purchaseId)
+    if (!purchase || !payment) continue
     payments.push({
-      id: 'payment:' + payment.id,
-      purchaseId: purchase.id,
+      id: 'payment:' + payment.id + (counts.get(paymentId) === 1 ? '' : ':' + purchaseId),
+      purchaseId,
       purchaseNumber: purchase.number,
       paidOn: payment.paymentDate,
       recordedAt: payment.createdAt,

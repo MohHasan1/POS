@@ -70,6 +70,9 @@ export const Expenses: CollectionConfig = {
     },
     { name: 'paidAt', type: 'date', index: true },
     { name: 'cashPayment', type: 'relationship', relationTo: 'money-payments', unique: true },
+    { name: 'stockPurchase', type: 'relationship', relationTo: 'stock-purchases', index: true },
+    { name: 'chargeProduct', type: 'relationship', relationTo: 'products', index: true },
+    { name: 'excludeFromCash', type: 'checkbox' },
     {
       name: 'paymentMethod',
       type: 'select',

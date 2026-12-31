@@ -20,6 +20,8 @@ export const MoneyPayments: CollectionConfig = {
     { name: 'id', type: 'text', required: true, defaultValue: () => randomUUID() },
     { name: 'idempotencyKey', type: 'text', required: true, unique: true, index: true },
     { name: 'paymentGroupId', type: 'text', index: true, admin: { readOnly: true } },
+    { name: 'stockPurchase', type: 'relationship', relationTo: 'stock-purchases', index: true, admin: { readOnly: true } },
+    { name: 'excludeFromCash', type: 'checkbox' },
     {
       name: 'account',
       type: 'relationship',

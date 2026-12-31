@@ -323,6 +323,7 @@ function calculatePeriod(
 
   for (const expense of data.expenses) {
     if (expense.status !== 'confirmed' || !dateInBusinessRange(expense.billDate, range)) continue
+    if (expense.stockPurchase) continue
     const categoryName = expense.categorySnapshot.name
     const metric = expenseMetrics.get(categoryName) || {
       capitalMinor: 0,
@@ -541,7 +542,7 @@ export function buildBusinessReport(
   includeSales = true,
 ): BusinessReport {
   if (data.creditNotes?.length) {
-    data = { ...data, invoices: salesWithCredits(data.invoices, data.creditNotes.filter(({ issuedAt }) => issuedAt <= now.toISOString())) }
+    data = { ...data, invoices: salesWithCredits(data.invoices, data.creditNotes.filter(({ issuedAt }) => issuedAt <= now.toISOString()), data.costOverrides) }
   }
   const ranges = resolveBusinessReportPeriod(filter, market, now)
   const granularity = trendGranularity(data, filter, ranges.selected)
@@ -758,6 +759,7 @@ export async function upsertInvoiceCostOverride(input: {
   const data = {
     invoice: invoice.id,
     invoiceItemId: input.invoiceItemId,
+    fromPurchaseCorrection: false,
     note: input.note?.trim() || undefined,
     product: relationshipId(item.product),
     totalCostMinor: Math.round((input.unitCostMinor * item.quantityMilliunits) / 1_000),

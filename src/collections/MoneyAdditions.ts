@@ -11,6 +11,7 @@ export const MoneyAdditions: CollectionConfig = {
     { name: 'id', type: 'text', required: true, defaultValue: randomUUID },
     { name: 'idempotencyKey', type: 'text', required: true, unique: true, index: true },
     { name: 'account', type: 'relationship', relationTo: 'money-accounts', required: true, index: true },
+    { name: 'stockPurchase', type: 'relationship', relationTo: 'stock-purchases', unique: true },
     { name: 'entryDate', type: 'date', required: true, index: true },
     { name: 'description', type: 'text', required: true, maxLength: 500 },
     { name: 'amountMinor', type: 'number', required: true, min: 1 },

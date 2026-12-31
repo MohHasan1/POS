@@ -3,7 +3,7 @@ import type { CashLedger, MoneyAccount } from '@/payload-types'
 
 import type { CashRequest } from './cash-postings'
 import type { PaymentSource } from './cash-report-ledger'
-import { getExtraPaymentAmounts } from './money-document-payments'
+import { getDocumentPaymentAmounts } from './money-document-payments'
 
 function invoicePaymentSource(account: Pick<MoneyAccount, 'invoice' | 'originalAmountMinor'> | string | null | undefined): PaymentSource | undefined {
   if (!account || typeof account === 'string') return
@@ -20,7 +20,7 @@ export async function getPaymentSources(payload: CashRequest['payload'], rows: C
     const [{ docs: payments }, { docs: expenses }] = await Promise.all([
       payload.find({
         collection: 'money-payments', req, depth: 1, pagination: false, select: { account: true, direction: true, amountMinor: true },
-        populate: { 'money-accounts': { invoice: true, originalAmountMinor: true, stockPurchase: true } },
+        populate: { 'money-accounts': { invoice: true, originalAmountMinor: true, stockPurchase: true, kind: true, recordDate: true } },
         where: { id: { in: ids } },
       }),
       payload.find({
@@ -28,12 +28,13 @@ export async function getPaymentSources(payload: CashRequest['payload'], rows: C
         where: { cashPayment: { in: ids }, status: { equals: 'confirmed' } },
       }),
     ])
-    const extra = await getExtraPaymentAmounts(payload, payments.flatMap(({ account }) => typeof account === 'string' ? [] : [account]), req)
+    const { extra, stock } = await getDocumentPaymentAmounts(payload, payments.flatMap(({ account }) => typeof account === 'string' ? [] : [account]), req)
+    const stockIds = new Set(stock.map(({ paymentId }) => paymentId))
     for (const payment of payments) {
       const extraMinor = extra.get(payment.id)
       const fullyExtra = extraMinor === payment.amountMinor
       if (payment.direction === 'weOwe') {
-        const isStockPurchase = typeof payment.account !== 'string' && payment.account?.stockPurchase
+        const isStockPurchase = stockIds.has(payment.id)
         sources.set(`payment:${payment.id}`, isStockPurchase && !fullyExtra
           ? { kind: 'stockPurchasesPaid', extraMinor } : { kind: 'moneyPaidToPeople' })
         continue

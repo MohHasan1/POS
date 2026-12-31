@@ -7,7 +7,7 @@ import {
   BuyingPriceHistory, preferredBuyingEstimate, PriceHistory,
   type ProductBuyingEstimates, type PurchasePricePoint, type RecentProductSale, type SellingUnitPrices,
 } from '@/lib/product-pricing'
-import { purchaseAmounts } from '@/lib/stock'
+import { purchaseStockCost } from '@/lib/stock-charges'
 import type { Product } from '@/payload-types'
 import type { StockRequest } from './stock-ledger'
 
@@ -28,7 +28,7 @@ async function* productPurchases(ids: string[], req?: StockRequest) {
         select: {
           number: true, supplierDate: true, postedAt: true,
           items: { product: true, unitKey: true, unitName: true, piecesPerUnit: true, quantity: true,
-            unitPriceMinor: true, lineTotalMinor: true, excludedVatMinor: true },
+            unitPriceMinor: true, lineTotalMinor: true, chargeMinor: true, excludedVatMinor: true },
         },
       })
       for (const record of result.docs) {
@@ -48,7 +48,7 @@ export async function getConfiguredBuyingUnitPrices(products: Product[], req?: S
       const id = productId(row.product)
       const history = id && histories.get(id)
       if (!history) continue
-      const { costMinor } = purchaseAmounts(row.quantity, row.unitPriceMinor, row.excludedVatMinor, row.lineTotalMinor)
+      const costMinor = purchaseStockCost(row)
       history.add(row.unitKey, row.piecesPerUnit, row.quantity, costMinor)
     }
   }
@@ -74,7 +74,7 @@ export async function getProductBuyingHistory(product: Product) {
     for await (const purchase of productPurchases([product.id])) {
       for (const [index, row] of purchase.items.entries()) {
         if (productId(row.product) !== product.id) continue
-        const { costMinor } = purchaseAmounts(row.quantity, row.unitPriceMinor, row.excludedVatMinor, row.lineTotalMinor)
+        const costMinor = purchaseStockCost(row)
         const priceMinor = history.add(row.unitKey, row.piecesPerUnit, row.quantity, costMinor)
         if (!purchasedUnits.has(row.unitKey)) {
           purchasedUnits.set(row.unitKey, { key: row.unitKey, name: row.unitName, pieces: row.piecesPerUnit })

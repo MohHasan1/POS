@@ -42,6 +42,8 @@ import { up as addCountCostCorrections } from '@/migrations/20261222_101432_stoc
 import { up as addCategoryDetails } from '@/migrations/20261222_092017_category_details'
 import { up as addEmployeePayroll } from '@/lib/payroll-migration'
 import { up as addBusinessReports } from '@/lib/business-reports-migration'
+import { up as addProductCharges } from '@/migrations/20261231_074927_product_charges'
+import { up as addPurchaseCorrections } from '@/migrations/20261230_220640_purchase_corrections'
 import { up as addMoneyOwed } from '@/lib/money-migration'
 
 describe('SQLite migration reconciliation', () => {
@@ -105,6 +107,14 @@ describe('SQLite migration reconciliation', () => {
     await addMoneyLedgers(args)
     await addInvoiceNumberHistory(args)
     await addInvoiceNumberHistory(args)
+    await addPurchaseCorrections(args)
+    await addPurchaseCorrections(args)
+    await addProductCharges(args)
+    await addProductCharges(args)
+    assert((await db.run(sql`PRAGMA table_info('expenses');`)).rows.some(({ name }) => name === 'charge_product_id'))
+    assert((await db.run(sql`PRAGMA table_info('money_additions');`)).rows.some(({ name }) => name === 'stock_purchase_id'))
+    assert((await db.run(sql`PRAGMA table_info('money_payments');`)).rows.some(({ name }) => name === 'exclude_from_cash'))
+    assert((await db.run(sql`PRAGMA table_info('stock_purchases_items');`)).rows.some(({ name }) => name === 'charge_minor'))
     assert((await db.run(sql`PRAGMA table_info('invoices_previous_numbers');`)).rows.some(({ name }) => name === 'number'))
     assert((await db.run(sql`PRAGMA table_info(products_stock_units);`)).rows.some(({ name }) => name === 'fallback_cost_subminor'))
     assert((await db.run(sql`PRAGMA table_info(stock_movements);`)).rows.some(({ name }) => name === 'count_cost_source'))

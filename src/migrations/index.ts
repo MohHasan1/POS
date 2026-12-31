@@ -44,6 +44,8 @@ import * as migration_20261222_101432_stock_count_cost_corrections from './20261
 import * as migration_20261222_153222_stock_cost_rate_precision from './20261222_153222_stock_cost_rate_precision';
 import * as migration_20261224_081420_money_ledgers from './20261224_081420_money_ledgers';
 import * as migration_20261229_145114_invoice_number_history from './20261229_145114_invoice_number_history';
+import * as migration_20261230_220640_purchase_corrections from './20261230_220640_purchase_corrections';
+import * as migration_20261231_074927_product_charges from './20261231_074927_product_charges';
 
 export const migrations = [
   {
@@ -274,6 +276,16 @@ export const migrations = [
   {
     up: migration_20261229_145114_invoice_number_history.up,
     down: migration_20261229_145114_invoice_number_history.down,
-    name: '20261229_145114_invoice_number_history'
+    name: '20261229_145114_invoice_number_history',
+  },
+  {
+    up: migration_20261230_220640_purchase_corrections.up,
+    down: migration_20261230_220640_purchase_corrections.down,
+    name: '20261230_220640_purchase_corrections',
+  },
+  {
+    up: migration_20261231_074927_product_charges.up,
+    down: migration_20261231_074927_product_charges.down,
+    name: '20261231_074927_product_charges'
   },
 ];

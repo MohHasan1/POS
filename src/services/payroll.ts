@@ -687,7 +687,7 @@ export async function getPayrollDashboard(
     employees: employeesResult.docs,
     entries,
     filter,
-    invoices: salesWithCredits(invoices, notes),
+    invoices: salesWithCredits(invoices, notes, costOverrides.docs),
     market: marketContextFromSettings(settings).profile,
     overrides,
     products: products.docs,

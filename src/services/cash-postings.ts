@@ -112,7 +112,18 @@ async function syncCashPosting(
     countryCode: market.countryCode,
     currencyCode: market.currencyCode,
   } : undefined
-  await replaceCashPosting(req, source, current, next)
+  const apply = () => replaceCashPosting(req, source, current, next)
+  if (!current || (kind !== 'stockPurchase' && kind !== 'expense' && kind !== 'payment') ||
+      (kind === 'payment' && input.amount > 0)) return apply()
+
+  // An edited payment can affect two days. Keep the counted amounts and adjust
+  // the expected balances and reconciliation for both original and new dates.
+  const { reconcileClosingAfterReceiptChange } = await import('./cash-closing')
+  const date = current.effectiveAt
+  const moved = next && toMarketDateInput(date, market) !== toMarketDateInput(effectiveAt, market)
+  await reconcileClosingAfterReceiptChange(req, market, date, () => moved
+    ? reconcileClosingAfterReceiptChange(req, market, effectiveAt, apply)
+    : apply())
 }
 
 export function postMoneyAdvance(
@@ -179,7 +190,7 @@ export async function rescheduleInvoiceReceipt(req: CashRequest, invoice: Invoic
 
 export function postDirectStockPayment(req: CashRequest, purchase: StockPurchase, account: CashAccount) {
   return syncCashPosting(req, 'stockPurchase', purchase.id, {
-    account, amount: -purchase.totalMinor, date: purchase.postedAt, exactTime: true,
+    account: purchase.excludeFromCash ? undefined : account, amount: -purchase.totalMinor, date: purchase.postedAt, exactTime: true,
     market: getDocumentMarket(purchase), note: purchase.number,
   })
 }
@@ -235,7 +246,7 @@ export const syncCashInvoiceTracking: CollectionAfterChangeHook<MoneyAccount> = 
 
 export const postCashPayment: CollectionAfterChangeHook<MoneyPayment> = async ({ doc, previousDoc, operation, req, context }) => {
   const amountChanged = operation === 'update' && previousDoc.amountMinor !== doc.amountMinor
-  if (doc.status === 'voided' || amountChanged) {
+  if (doc.status === 'voided' || amountChanged || doc.excludeFromCash) {
     const expense = await req.payload.count({
       collection: 'expenses', req, where: { cashPayment: { equals: doc.id } },
     })
@@ -260,7 +271,7 @@ export const postCashPayment: CollectionAfterChangeHook<MoneyPayment> = async ({
   }
   await syncCashPosting(req, 'payment', doc.id, {
     vatMinor,
-    account: doc.status === 'confirmed' ? cashAccountForPayment(doc.paymentMethod) : undefined,
+    account: doc.status === 'confirmed' && !doc.excludeFromCash ? cashAccountForPayment(doc.paymentMethod) : undefined,
     amount: doc.direction === 'owedToUs' ? doc.amountMinor : -doc.amountMinor,
     date: doc.paymentDate, market: getDocumentMarket(doc), note: doc.personSnapshot.name,
   })
@@ -274,7 +285,9 @@ export const postCashExpense: CollectionAfterChangeHook<Expense> = async ({ doc,
       throw new Error('Only a paid expense can be linked to a Money payment.')
     }
     const payment = await req.payload.findByID({ collection: 'money-payments', id: link, req, depth: 1 })
-    if (typeof payment.account !== 'string' && payment.account.stockPurchase) {
+    const { getDocumentPaymentAmounts } = await import('./money-document-payments')
+    const { stock } = await getDocumentPaymentAmounts(req.payload, typeof payment.account === 'string' ? [] : [payment.account], req)
+    if (stock.some(({ paymentId }) => paymentId === link)) {
       throw new Error('Stock purchases cannot be counted as operating expenses.')
     }
     const source = await getActiveCashPosting(req, `payment:${link}`)
@@ -288,7 +301,7 @@ export const postCashExpense: CollectionAfterChangeHook<Expense> = async ({ doc,
     }
   }
   await syncCashPosting(req, 'expense', doc.id, {
-    account: !link && doc.status === 'confirmed' && doc.paymentStatus === 'paid'
+    account: !link && !doc.excludeFromCash && doc.status === 'confirmed' && doc.paymentStatus === 'paid'
       ? cashAccountForPayment(doc.paymentMethod) : undefined,
     amount: -doc.totalMinor,
     date: doc.paidAt || doc.billDate,

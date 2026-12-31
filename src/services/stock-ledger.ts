@@ -9,7 +9,7 @@ import type { MoneyPerson, Product, StockMovement } from '@/payload-types'
 export type StockRequest = Pick<PayloadRequest, 'payload' | 'transactionID'>
 type PostedMovement = Omit<StockMovement, 'id' | 'createdAt' | 'updatedAt'>
 type PreferredPurchase = { id: string; usedPiecesByLot: Map<string, number> }
-type MovementContext = Pick<PostedMovement, 'kind' | 'note' | 'person' | 'personName' | 'purchase'> & {
+type MovementContext = Pick<PostedMovement, 'kind' | 'note' | 'person' | 'personName' | 'purchase' | 'purchaseItemId'> & {
   fallback?: ReturnType<typeof stockFallback>
   preferredPurchase?: PreferredPurchase
   retainedPurchasePieces?: number

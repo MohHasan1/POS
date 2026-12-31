@@ -1,6 +1,7 @@
 import {
   addedAmount, documentPaymentLimit, isVoidedMoneyRow, maxMoneyMinor, moneyEntryDetails, validateMoneyTimeline,
 } from '@/lib/money-ledger'
+import { allocateSupplierPayments } from '@/lib/supplier-payments'
 import { moneyEntryEditSchema } from '@/lib/money-record-details'
 import type { EditableMoneyRow, MoneyAccountView, MoneyEntryEdit } from '@/lib/money-types'
 
@@ -20,6 +21,9 @@ function validateAmount(view: MoneyAccountView, row: EditableMoneyRow, amountMin
   if (addedAmount(opening, updatedAdditions) > maxMoneyMinor) throw new Error('The total is too large.')
   validateMoneyTimeline({ recordDate: account.recordDate, originalAmountMinor: documentPaymentLimit(opening, credit) },
     updatedAdditions, updatedPayments)
+  if (account.kind === 'supplierCredit') {
+    allocateSupplierPayments({ ...account, originalAmountMinor: opening }, updatedAdditions, updatedPayments)
+  }
 }
 
 export async function updateMoneyEntry(input: MoneyEntryEdit) {
@@ -32,14 +36,33 @@ export async function updateMoneyEntry(input: MoneyEntryEdit) {
     if (account.status !== 'confirmed' || isVoidedMoneyRow(row, account.status)) {
       throw new Error('A voided entry cannot be edited.')
     }
+    if ((row.kind === 'opening' && account.stockPurchase) || (row.kind === 'addition' && row.addition.stockPurchase)) {
+      throw new Error('Edit this entry on the purchase page.')
+    }
     const current = moneyEntryDetails(row, account)
+    const cashChanged = row.kind === 'payment' && input.countInMoneyOut !== undefined &&
+      input.countInMoneyOut === Boolean(row.payment.excludeFromCash)
     const amountChanged = amountMinor !== current.amountMinor
-    if (!amountChanged && description === current.description) return
+    if (!amountChanged && !cashChanged && description === current.description) return
     if (current.updatedAt !== expectedUpdatedAt) throw new Error('This entry changed. Refresh and open it again.')
     if (amountChanged) validateAmount(record.view, row, amountMinor)
 
     if (row.kind === 'payment') {
-      await saveMoneyPaymentCorrection(req, account, row.payment, amountMinor, description || null)
+      if (cashChanged && (account.direction !== 'weOwe' || row.amountLock === 'expense')) {
+        throw new Error('Only unlinked outgoing payments can change money out.')
+      }
+      if (cashChanged && row.payment.paymentGroupId) {
+        const { docs } = await req.payload.find({
+          collection: 'money-payments', req, depth: 0, pagination: false,
+          where: { paymentGroupId: { equals: row.payment.paymentGroupId }, status: { equals: 'confirmed' } },
+        })
+        for (const payment of docs) {
+          if (payment.id !== id) await req.payload.update({
+            collection: 'money-payments', id: payment.id, req, depth: 0, data: { excludeFromCash: !input.countInMoneyOut },
+          })
+        }
+      }
+      await saveMoneyPaymentCorrection(req, account, row.payment, amountMinor, description || null, input.countInMoneyOut)
       return
     }
     if (row.kind === 'addition') {

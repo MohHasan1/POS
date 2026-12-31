@@ -21,7 +21,7 @@ export async function createSplitPayment(input: SplitPaymentInput) {
     })
     if (previous.length) {
       if (previous.length !== ids.length || previous.some((item) =>
-        item.direction !== direction || !allocations.some((row) =>
+        item.direction !== direction || Boolean(item.excludeFromCash) !== (details.countInMoneyOut === false) || !allocations.some((row) =>
           row.accountId === moneyRelationId(item.account) && row.amountMinor === item.amountMinor))) {
         throw new Error('This payment was already saved with different amounts.')
       }

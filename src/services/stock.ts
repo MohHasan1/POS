@@ -12,6 +12,8 @@ import { stockUnitDefinitionIdentity } from '@/lib/stock-unit-definitions'
 import { getTrackedProduct, prepareStockMovement, resolveStockUnit, saveStockMovement, withStockTransaction, type StockRequest } from './stock-ledger'
 import { stockRateSnapshot } from '@/lib/stock-cost-rate'
 import { countValue, resolveCountPrice, countPriceUnits } from '@/lib/stock-count-cost'
+import { getPurchaseCharges } from './stock-charges'
+import { getDocumentPaymentAmounts } from './money-document-payments'
 import { getProductBuyingEstimates } from './product-pricing'
 import { fillUnpricedCountStock } from './stock-count-cost'
 import { assertCountRequestAvailable } from './stock-count-purge'
@@ -283,26 +285,31 @@ function relationId(value: string | { id: string } | null | undefined) {
   return typeof value === 'string' ? value : value?.id
 }
 
-async function getPurchaseBalances(payload: Payload, records: StockPurchase[]) {
-  const { docs: accounts } = await payload.find({
-    collection: 'money-accounts', depth: 0, pagination: false,
-    where: { stockPurchase: { in: records.map(({ id }) => id) } },
-  })
-  const accountByPurchase = new Map(accounts.map((account) => [relationId(account.stockPurchase), account]))
-  const paidByAccount = new Map<string, number>()
-  if (accounts.length) {
-    const { docs: payments } = await payload.find({
-      collection: 'money-payments', depth: 0, pagination: false, select: { account: true, amountMinor: true },
-      where: { account: { in: accounts.map(({ id }) => id) }, status: { equals: 'confirmed' } },
-    })
-    for (const { account, amountMinor } of payments) {
-      const id = relationId(account)
-      if (id) paidByAccount.set(id, (paidByAccount.get(id) ?? 0) + amountMinor)
-    }
+export async function getPurchaseBalances(payload: Payload, records: StockPurchase[], req?: StockRequest) {
+  const ids = records.map(({ id }) => id)
+  const [{ docs: openings }, { docs: additions }] = await Promise.all([
+    payload.find({ collection: 'money-accounts', req, depth: 0, pagination: false, where: { stockPurchase: { in: ids } } }),
+    payload.find({ collection: 'money-additions', req, depth: 0, pagination: false,
+      where: { stockPurchase: { in: ids }, status: { equals: 'confirmed' } } }),
+  ])
+  const accountIds = [...new Set(additions.map(({ account }) => relationId(account)!).filter((id) => !openings.some((row) => row.id === id)))]
+  const linked = accountIds.length ? (await payload.find({
+    collection: 'money-accounts', req, depth: 0, pagination: false, where: { id: { in: accountIds } },
+  })).docs : []
+  const accounts = [...openings, ...linked]
+  const accountByPurchase = new Map(openings.map((account) => [relationId(account.stockPurchase), account]))
+  for (const addition of additions) {
+    const account = accounts.find(({ id }) => id === relationId(addition.account))
+    if (account) accountByPurchase.set(relationId(addition.stockPurchase), account)
+  }
+  const paidByPurchase = new Map<string, number>()
+  const { stock } = await getDocumentPaymentAmounts(payload, accounts, req)
+  for (const { purchaseId, amountMinor } of stock) {
+    paidByPurchase.set(purchaseId, (paidByPurchase.get(purchaseId) ?? 0) + amountMinor)
   }
   return records.map((record) => {
     const account = accountByPurchase.get(record.id)
-    const paid = account ? Math.min(record.totalMinor, paidByAccount.get(account.id) ?? 0) : record.totalMinor
+    const paid = account ? paidByPurchase.get(record.id) ?? 0 : record.totalMinor
     return { record, account, paid, remaining: record.totalMinor - paid }
   })
 }
@@ -316,8 +323,10 @@ export async function getStockPurchase(id: string) {
   const payload = await getPayload({ config })
   const record = await payload.findByID({ collection: 'stock-purchases', id, depth: 0, disableErrors: true })
   if (!record) return null
-  const [purchase] = await getPurchaseBalances(payload, [record])
-  return purchase
+  const [[purchase], charges] = await Promise.all([
+    getPurchaseBalances(payload, [record]), getPurchaseCharges({ payload }, record.id),
+  ])
+  return { ...purchase, charges }
 }
 
 export async function getCheckoutStockPurchase(invoiceId: string) {

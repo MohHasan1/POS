@@ -59,6 +59,7 @@ const paymentDetailsSchema = z
     bankName: optionalText(200),
     chequeDate: z.iso.date().optional(),
     chequeNumber: optionalText(200),
+    countInMoneyOut: z.boolean().optional(),
     createReceiptVoucher: z.boolean().optional(),
     idempotencyKey: z.uuid(),
     note: optionalText(500),

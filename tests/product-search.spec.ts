@@ -67,6 +67,9 @@ describe('Product search', () => {
     assert.equal(barcodes.get(entries[0].units[0].code)?.product, stocked)
     assert.equal(barcodes.has(entries[1].units[0].code), false)
     assert.equal(barcodes.has('000999'), false)
+    const restock = indexProducts([stocked], 'buy')
+    assert.equal(restock.barcodes.get('000999')?.unit.name, 'Crate')
+    assert.equal(searchProducts(restock.entries, 'crate cotton', allCategories).matches.length, 1)
     assert.equal(searchProducts(entries, 'BX-002', uncategorized).matches.length, 0)
   })
 

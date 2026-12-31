@@ -89,6 +89,7 @@ export interface Config {
     'savings-goals': SavingsGoal;
     'savings-entries': SavingsEntry;
     'stock-purchases': StockPurchase;
+    'stock-purchase-revisions': StockPurchaseRevision;
     'stock-movements': StockMovement;
     'stock-cost-corrections': StockCostCorrection;
     'stock-count-purges': StockCountPurge;
@@ -131,6 +132,7 @@ export interface Config {
     'savings-goals': SavingsGoalsSelect<false> | SavingsGoalsSelect<true>;
     'savings-entries': SavingsEntriesSelect<false> | SavingsEntriesSelect<true>;
     'stock-purchases': StockPurchasesSelect<false> | StockPurchasesSelect<true>;
+    'stock-purchase-revisions': StockPurchaseRevisionsSelect<false> | StockPurchaseRevisionsSelect<true>;
     'stock-movements': StockMovementsSelect<false> | StockMovementsSelect<true>;
     'stock-cost-corrections': StockCostCorrectionsSelect<false> | StockCostCorrectionsSelect<true>;
     'stock-count-purges': StockCountPurgesSelect<false> | StockCountPurgesSelect<true>;
@@ -695,6 +697,9 @@ export interface Expense {
   paymentStatus: 'unpaid' | 'paid';
   paidAt?: string | null;
   cashPayment?: (string | null) | MoneyPayment;
+  stockPurchase?: (string | null) | StockPurchase;
+  chargeProduct?: (string | null) | Product;
+  excludeFromCash?: boolean | null;
   paymentMethod?: ('cash' | 'bank' | 'other') | null;
   reference?: string | null;
   note?: string | null;
@@ -714,6 +719,8 @@ export interface MoneyPayment {
   id: string;
   idempotencyKey: string;
   paymentGroupId?: string | null;
+  stockPurchase?: (string | null) | StockPurchase;
+  excludeFromCash?: boolean | null;
   account: string | MoneyAccount;
   direction: 'owedToUs' | 'weOwe';
   personSnapshot: {
@@ -741,6 +748,45 @@ export interface MoneyPayment {
   timeZone: string;
   voidReason?: string | null;
   voidedAt?: string | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-purchases".
+ */
+export interface StockPurchase {
+  id: string;
+  number: string;
+  postedAt: string;
+  supplier?: (string | null) | MoneyPerson;
+  supplierName?: string | null;
+  supplierDate?: string | null;
+  reference?: string | null;
+  note?: string | null;
+  countryCode: string;
+  currencyCode: string;
+  currencyMinorUnitDigits: number;
+  timeZone: string;
+  totalMinor: number;
+  excludedVatMinor: number;
+  excludeFromCash?: boolean | null;
+  directPaymentAccount?: ('cash' | 'bank') | null;
+  checkoutInvoice?: (string | null) | Invoice;
+  items: {
+    product: string | Product;
+    productName: string;
+    sku?: string | null;
+    unitKey: string;
+    unitName: string;
+    piecesPerUnit: number;
+    quantity: number;
+    unitPriceMinor: number;
+    lineTotalMinor?: number | null;
+    excludedVatMinor: number;
+    chargeMinor?: number | null;
+    id?: string | null;
+  }[];
   updatedAt: string;
   createdAt: string;
 }
@@ -786,43 +832,6 @@ export interface MoneyAccount {
   timeZone: string;
   voidReason?: string | null;
   voidedAt?: string | null;
-  updatedAt: string;
-  createdAt: string;
-}
-/**
- * This interface was referenced by `Config`'s JSON-Schema
- * via the `definition` "stock-purchases".
- */
-export interface StockPurchase {
-  id: string;
-  number: string;
-  postedAt: string;
-  supplier?: (string | null) | MoneyPerson;
-  supplierName?: string | null;
-  supplierDate?: string | null;
-  reference?: string | null;
-  note?: string | null;
-  countryCode: string;
-  currencyCode: string;
-  currencyMinorUnitDigits: number;
-  timeZone: string;
-  totalMinor: number;
-  excludedVatMinor: number;
-  directPaymentAccount?: ('cash' | 'bank') | null;
-  checkoutInvoice?: (string | null) | Invoice;
-  items: {
-    product: string | Product;
-    productName: string;
-    sku?: string | null;
-    unitKey: string;
-    unitName: string;
-    piecesPerUnit: number;
-    quantity: number;
-    unitPriceMinor: number;
-    lineTotalMinor?: number | null;
-    excludedVatMinor: number;
-    id?: string | null;
-  }[];
   updatedAt: string;
   createdAt: string;
 }
@@ -901,6 +910,7 @@ export interface MoneyAddition {
   id: string;
   idempotencyKey: string;
   account: string | MoneyAccount;
+  stockPurchase?: (string | null) | StockPurchase;
   entryDate: string;
   description: string;
   amountMinor: number;
@@ -951,6 +961,34 @@ export interface SavingsEntry {
 }
 /**
  * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-purchase-revisions".
+ */
+export interface StockPurchaseRevision {
+  id: string;
+  purchase: string | StockPurchase;
+  before:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  after:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
+  updatedAt: string;
+  createdAt: string;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
  * via the `definition` "stock-movements".
  */
 export interface StockMovement {
@@ -972,6 +1010,7 @@ export interface StockMovement {
   person?: (string | null) | MoneyPerson;
   personName?: string | null;
   purchase?: (string | null) | StockPurchase;
+  purchaseItemId?: string | null;
   invoice?: (string | null) | Invoice;
   creditNote?: (string | null) | InvoiceCreditNote;
   allocations?:
@@ -1055,6 +1094,7 @@ export interface InvoiceCostOverride {
   product?: (string | null) | Product;
   unitCostMinor: number;
   totalCostMinor: number;
+  fromPurchaseCorrection?: boolean | null;
   note?: string | null;
   updatedAt: string;
   createdAt: string;
@@ -1234,6 +1274,10 @@ export interface PayloadLockedDocument {
     | ({
         relationTo: 'stock-purchases';
         value: string | StockPurchase;
+      } | null)
+    | ({
+        relationTo: 'stock-purchase-revisions';
+        value: string | StockPurchaseRevision;
       } | null)
     | ({
         relationTo: 'stock-movements';
@@ -1787,6 +1831,9 @@ export interface ExpensesSelect<T extends boolean = true> {
   paymentStatus?: T;
   paidAt?: T;
   cashPayment?: T;
+  stockPurchase?: T;
+  chargeProduct?: T;
+  excludeFromCash?: T;
   paymentMethod?: T;
   reference?: T;
   note?: T;
@@ -1870,6 +1917,7 @@ export interface MoneyAdditionsSelect<T extends boolean = true> {
   id?: T;
   idempotencyKey?: T;
   account?: T;
+  stockPurchase?: T;
   entryDate?: T;
   description?: T;
   amountMinor?: T;
@@ -1888,6 +1936,8 @@ export interface MoneyPaymentsSelect<T extends boolean = true> {
   id?: T;
   idempotencyKey?: T;
   paymentGroupId?: T;
+  stockPurchase?: T;
+  excludeFromCash?: T;
   account?: T;
   direction?: T;
   personSnapshot?:
@@ -1979,6 +2029,7 @@ export interface StockPurchasesSelect<T extends boolean = true> {
   timeZone?: T;
   totalMinor?: T;
   excludedVatMinor?: T;
+  excludeFromCash?: T;
   directPaymentAccount?: T;
   checkoutInvoice?: T;
   items?:
@@ -1994,8 +2045,21 @@ export interface StockPurchasesSelect<T extends boolean = true> {
         unitPriceMinor?: T;
         lineTotalMinor?: T;
         excludedVatMinor?: T;
+        chargeMinor?: T;
         id?: T;
       };
+  updatedAt?: T;
+  createdAt?: T;
+}
+/**
+ * This interface was referenced by `Config`'s JSON-Schema
+ * via the `definition` "stock-purchase-revisions_select".
+ */
+export interface StockPurchaseRevisionsSelect<T extends boolean = true> {
+  id?: T;
+  purchase?: T;
+  before?: T;
+  after?: T;
   updatedAt?: T;
   createdAt?: T;
 }
@@ -2022,6 +2086,7 @@ export interface StockMovementsSelect<T extends boolean = true> {
   person?: T;
   personName?: T;
   purchase?: T;
+  purchaseItemId?: T;
   invoice?: T;
   creditNote?: T;
   allocations?:
@@ -2132,6 +2197,7 @@ export interface InvoiceCostOverridesSelect<T extends boolean = true> {
   product?: T;
   unitCostMinor?: T;
   totalCostMinor?: T;
+  fromPurchaseCorrection?: T;
   note?: T;
   updatedAt?: T;
   createdAt?: T;

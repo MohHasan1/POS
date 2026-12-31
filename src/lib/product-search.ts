@@ -21,11 +21,11 @@ export function normalizeProductSearch(value: string) {
     .replace(/[\p{P}\p{S}\s]+/gu, ' ').trim()
 }
 
-export function indexProducts(products: readonly ProductSummary[]) {
+export function indexProducts(products: readonly ProductSummary[], purpose: 'sell' | 'buy' = 'sell') {
   const entries: ProductSearchEntry[] = []
   const barcodes = new Map<string, { product: ProductSummary; unit: SaleUnit }>()
   for (const product of products) {
-    const units = stockUnits(product).filter(({ sell }) => sell)
+    const units = stockUnits(product).filter((unit) => unit[purpose])
     const translations = normalizedTranslations(product.translations, { ar: product.nameArabic, bn: product.nameBangla })
     const names = [product.nameEnglish, ...translations.map(({ name }) => name)].map(normalizeProductSearch)
     const nameWords = names.flatMap((name) => name.split(' '))

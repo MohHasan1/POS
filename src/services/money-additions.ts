@@ -76,6 +76,7 @@ export async function voidMoneyAddition(id: string, reason: string) {
     const { payload } = req
     const entry = await payload.findByID({ collection: 'money-additions', id, req, depth: 0 })
     if (entry.status === 'voided') return entry
+    if (entry.stockPurchase) throw new Error('Edit this amount on the purchase page.')
     if (!reason.trim()) throw new Error('Enter a reason for voiding this amount.')
     const account = await confirmedAccount(req, moneyRelationId(entry.account)!)
     const { docs: payments } = await payload.find({

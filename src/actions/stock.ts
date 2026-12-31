@@ -13,6 +13,9 @@ import { correctCountCosts } from '@/services/stock-count-cost'
 import { purgeCountHistory, type CountPurgeInput } from '@/services/stock-count-purge'
 import type { CountCostCorrectionInput } from '@/lib/stock-count-cost'
 import { getProductBuyingEstimates } from '@/services/product-pricing'
+import { previewPurchaseCorrection, correctStockPurchase } from '@/services/purchase-corrections'
+import { getSupplierRecordOptions } from '@/services/supplier-records'
+import type { PurchaseCorrectionInput } from '@/lib/stock'
 import { getRestockPrices, postStockPurchase } from '@/services/stock-purchases'
 
 async function saveStock<T>(save: () => Promise<T>) {
@@ -28,6 +31,12 @@ async function saveStock<T>(save: () => Promise<T>) {
     revalidatePath('/products/[id]', 'page')
     revalidatePath('/service-board')
     revalidatePath('/money/we-owe')
+    revalidatePath('/money/records/[recordId]', 'page')
+    revalidatePath('/money/records/[recordId]/print', 'page')
+    revalidatePath('/money/people/[personId]', 'page')
+    revalidatePath('/money/goals')
+    revalidatePath('/reports/print')
+    revalidatePath('/payroll')
     revalidatePath('/expenses')
     revalidatePath('/expenses/stock-purchases')
     revalidatePath('/reports')
@@ -36,6 +45,24 @@ async function saveStock<T>(save: () => Promise<T>) {
   } catch (error) {
     return { ok: false as const, error: error instanceof Error ? error.message : 'Unable to save the stock change.' }
   }
+}
+
+export async function supplierRecordOptionsAction(personId: string) {
+  await requirePosAccess()
+  return getSupplierRecordOptions(z.uuid().parse(personId))
+}
+
+export async function previewPurchaseCorrectionAction(input: PurchaseCorrectionInput) {
+  await requirePosAccess()
+  try {
+    return { ok: true as const, data: await previewPurchaseCorrection(input) }
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : 'Unable to review the purchase.' }
+  }
+}
+
+export async function correctStockPurchaseAction(input: PurchaseCorrectionInput, fingerprint: string) {
+  return saveStock(() => correctStockPurchase(input, fingerprint))
 }
 
 export async function postStockPurchaseAction(input: StockPurchaseInput) {

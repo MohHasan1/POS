@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
 
 import { createMoneyPaymentAction, createSplitPaymentAction } from '@/actions/money'
+import { CountInMoneyOut } from '@/components/cash/CountInMoneyOut'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -44,6 +45,7 @@ export function MoneyPaymentDialog({
   const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
   const [idempotencyKey] = useState(() => crypto.randomUUID())
+  const [countInMoneyOut, setCountInMoneyOut] = useState(true)
   const [createVoucher, setCreateVoucher] = useState(false)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
@@ -58,7 +60,7 @@ export function MoneyPaymentDialog({
     .map(([id, value]) => [id, value === null || value === '' ? 0 : decimalToMinor(value!, market)]))
   const allocations = allocatePayment(ordered, amountMinor, manual)
   const selected = allocations.filter(({ amountMinor }) => amountMinor > 0)
-  const cashAndBankOnly = ordered.some(({ account }) => account.stockPurchase && draft[account.id] !== null)
+  const cashAndBankOnly = ordered.some(({ account, hasStockPurchases }) => (account.stockPurchase || hasStockPurchases) && draft[account.id] !== null)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -77,6 +79,7 @@ export function MoneyPaymentDialog({
         note: note || undefined,
         otherDescription: payment.otherDescription || undefined,
         otherReference: payment.otherReference || undefined,
+        countInMoneyOut: direction === 'weOwe' ? countInMoneyOut : undefined,
         paymentDate,
         paymentMethod: payment.paymentMethod,
         reference: reference || undefined,
@@ -128,6 +131,7 @@ export function MoneyPaymentDialog({
             cashAndBankOnly={cashAndBankOnly} />
           <div className="space-y-1.5"><Label htmlFor="payment-reference">{dictionary.reference}</Label><Input id="payment-reference" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} /></div>
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="payment-note">{dictionary.note}</Label><Textarea id="payment-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></div>
+          {direction === 'weOwe' && <CountInMoneyOut dictionary={dictionary} value={countInMoneyOut} onChange={setCountInMoneyOut} split={split} />}
           {direction === 'owedToUs' && <Label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={createVoucher} onCheckedChange={(checked) => setCreateVoucher(checked === true)} /><span className="text-sm">{split ? copy.voucherEach : dictionary.createIssuedVoucher}</span></Label>}
           {error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive sm:col-span-2" role="alert">{error}</p>}
           <DialogFooter className="sm:col-span-2">

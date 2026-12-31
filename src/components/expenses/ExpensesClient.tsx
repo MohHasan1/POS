@@ -392,10 +392,10 @@ export function ExpensesClient({
       .filter(({ recordType }) => recordType === 'capital')
       .reduce((sum, expense) => sum + expense.netMinor, 0),
     operating: confirmed
-      .filter(({ recordType }) => recordType !== 'capital')
+      .filter(({ recordType, stockPurchase }) => recordType !== 'capital' && !stockPurchase)
       .reduce((sum, expense) => sum + expense.netMinor, 0),
     paid: confirmed
-      .filter(({ paymentStatus }) => paymentStatus === 'paid')
+      .filter(({ paymentStatus, excludeFromCash }) => paymentStatus === 'paid' && !excludeFromCash)
       .reduce((sum, expense) => sum + expense.totalMinor, 0),
     unpaid: confirmed
       .filter(({ paymentStatus }) => paymentStatus === 'unpaid')
@@ -715,15 +715,19 @@ export function ExpensesClient({
                     <TableCell>{formatMarketDate(expense.billDate, market, dateLocale)}</TableCell>
                     <TableCell>
                       <span className="font-medium">{expense.name}</span>
+                      {expense.stockPurchase && <span className="block text-xs text-muted-foreground">
+                        {expense.chargeProduct ? dictionary.purchaseDetails.productCharges : dictionary.purchaseDetails.globalCharges}
+                        {expense.reference && ' · ' + expense.reference}
+                      </span>}
                       {expense.vendor && (
                         <span className="block text-xs text-muted-foreground">
                           {expense.vendor}
                         </span>
                       )}
                     </TableCell>
-                    <TableCell>{expense.categorySnapshot.name}</TableCell>
+                    <TableCell>{expense.stockPurchase ? dictionary.purchaseDetails.stockCharges : expense.categorySnapshot.name}</TableCell>
                     <TableCell>
-                      {expense.recordType === 'fixed'
+                      {expense.stockPurchase ? dictionary.purchaseDetails.stockCharges : expense.recordType === 'fixed'
                         ? dictionary.fixedExpenses
                         : expense.recordType === 'capital'
                           ? dictionary.capitalExpenses
@@ -741,6 +745,7 @@ export function ExpensesClient({
                       {expense.paymentStatus === 'paid' && expense.paymentMethod
                         ? dictionary[paymentMethodLabels[expense.paymentMethod]]
                         : '—'}
+                      {expense.excludeFromCash && <span className="block text-xs text-muted-foreground">{dictionary.purchaseDetails.outsideCash}</span>}
                     </TableCell>
                     <TableCell>
                       <Badge variant={expense.status === 'confirmed' ? 'secondary' : 'outline'}>
@@ -749,7 +754,12 @@ export function ExpensesClient({
                     </TableCell>
                     <TableCell>
                       <div className="flex justify-end gap-1">
-                        {expense.status === 'confirmed' && (
+                        {expense.stockPurchase ? (
+                          <Link className={buttonVariants({ variant: 'ghost', size: 'sm' })}
+                            href={`/stock/purchases/${typeof expense.stockPurchase === 'string' ? expense.stockPurchase : expense.stockPurchase.id}?edit=1`}>
+                            <Pencil />{dictionary.purchaseDetails.editPurchase}
+                          </Link>
+                        ) : expense.status === 'confirmed' && (
                           <>
                             <Button
                               size="sm"

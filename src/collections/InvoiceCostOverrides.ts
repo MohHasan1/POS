@@ -21,6 +21,7 @@ export const InvoiceCostOverrides: CollectionConfig = {
     { name: 'product', type: 'relationship', relationTo: 'products', index: true },
     { name: 'unitCostMinor', type: 'number', required: true, min: 0 },
     { name: 'totalCostMinor', type: 'number', required: true, min: 0 },
+    { name: 'fromPurchaseCorrection', type: 'checkbox' },
     { name: 'note', type: 'textarea', maxLength: 500 },
   ],
 }
