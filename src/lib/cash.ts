@@ -122,7 +122,10 @@ type SalesPaymentTotals = {
   remainingMinor: number
 }
 
-export type SalesPaymentsByAccount = Record<'total' | 'cash' | 'bank', SalesPaymentTotals>
+export type SalesPaymentsByAccount = Record<'total' | 'cash' | 'bank', SalesPaymentTotals> & {
+  moneyOut?: import('./money-out').MoneyOut
+  register?: { opening: CashBalances; closing: CashBalances; moneyIn: CashBalances; moneyOut: CashBalances } | null
+}
 
 export function salesReceivedAfterRefunds({ salesMinor, refundsMinor = 0 }: Pick<SalesPaymentTotals, 'salesMinor' | 'refundsMinor'>) {
   return salesMinor - refundsMinor
@@ -166,6 +169,8 @@ export type DailyCashOpeningInput = z.infer<typeof dailyCashOpeningSchema>
 const closingRevision = z.string().min(36).max(73)
 
 export const cashClosingSchema = z.object({
+  physicalCount: z.boolean().optional(),
+  personalWithdrawal: z.boolean().optional(),
   requestId: z.uuid(),
   revision: closingRevision.optional(),
   businessDate: z.iso.date(),

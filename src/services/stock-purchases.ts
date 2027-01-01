@@ -1,3 +1,4 @@
+import { paymentFunding } from '@/lib/payment-funding'
 import { fillUnpricedCountStock } from './stock-count-cost'
 import { assertCountRequestAvailable } from './stock-count-purge'
 import config from '@payload-config'
@@ -152,6 +153,7 @@ export async function postStockPurchaseInTransaction(
     (purchase.paymentMode === 'later' && (paid !== 0 || totalMinor === 0))) {
     throw new Error('Enter a valid payment amount for this purchase.')
   }
+  if (purchase.registerMinor != null) paymentFunding(paid, purchase.paymentAccount, purchase.registerMinor)
   if (paid && !purchase.paymentAccount) throw new Error('Choose Cash or Bank for this payment.')
   if (paid && supplier && purchase.paymentAccount === 'bank' && (!purchase.bankName || !purchase.transactionReference)) {
     throw new Error('Enter the bank name and transaction reference.')
@@ -165,7 +167,8 @@ export async function postStockPurchaseInTransaction(
       countryCode: profile.countryCode, currencyCode: profile.currencyCode,
       currencyMinorUnitDigits: profile.minorUnitDigits, timeZone: profile.timeZone,
       totalMinor, excludedVatMinor, items,
-      excludeFromCash: !supplier && purchase.countInMoneyOut === false,
+      registerMinor: !supplier && paid ? purchase.registerMinor : undefined,
+      excludeFromCash: !supplier && purchase.registerMinor == null && purchase.countInMoneyOut === false,
       directPaymentAccount: !supplier && paid ? purchase.paymentAccount : undefined,
     },
   })
@@ -193,7 +196,7 @@ export async function postStockPurchaseInTransaction(
     const account = await linkSupplierPurchase(req, record, purchase.supplierRecordId, purchase.dueDate)
     if (paid) {
       await createMoneyPaymentInTransaction({
-        accountId: account.id, amountMinor: paid, countInMoneyOut: purchase.countInMoneyOut, idempotencyKey: 'stock-payment:' + record.id,
+        accountId: account.id, amountMinor: paid, registerMinor: purchase.registerMinor, countInMoneyOut: purchase.countInMoneyOut, idempotencyKey: 'stock-payment:' + record.id,
         paymentDate: today, paymentMethod: purchase.paymentAccount === 'bank' ? 'bank_transfer' : 'cash',
         bankName: purchase.bankName, transactionReference: purchase.transactionReference, transferDate: today,
       }, req, undefined, undefined, record.id)

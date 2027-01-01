@@ -1,3 +1,5 @@
+import { emptyMoneyOut } from '@/lib/money-out'
+import { distributeRegister } from '@/lib/payment-funding'
 import type { CashBalances } from '@/lib/cash'
 import { invoiceCollectionAmount } from '@/lib/money-accounts'
 import type { CashLedger, Invoice } from '@/payload-types'
@@ -8,7 +10,17 @@ export type CashOpeningBalance = Pick<CashLedger, 'effectiveAt' | 'cashMinor' | 
 export type PaymentSource = (
   | { kind: 'salesReceived'; invoiceId: string; collectionAmountMinor: number }
   | { kind: 'expensesPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' }
-) & { extraMinor?: number }
+) & {
+  extraMinor?: number
+  affectsProfit?: boolean
+  method?: 'cash' | 'bank' | 'other'
+  recordId?: string
+  recordNumber?: string
+  purchaseId?: string
+  expenseName?: string
+  category?: string
+  note?: string
+}
 type InvoiceVat = Pick<Invoice, 'totalMinor' | 'vatMinor'>
 
 const accounts = ['cashMinor', 'bankMinor'] as const
@@ -20,12 +32,13 @@ export function usesRecordedBalance(row: CashLedger) {
 }
 
 export function groupCashMovements(rows: CashLedger[]) {
-  const groups = new Map<string, { amounts: CashBalances; row: CashLedger; entries: CashLedger[] }>()
+  const groups = new Map<string, { amounts: CashBalances; outsideMinor: number; row: CashLedger; entries: CashLedger[] }>()
   for (const row of rows) {
     const key = row.source ? row.source + ':' + row.effectiveAt : row.id
-    const group = groups.get(key) ?? { amounts: { cashMinor: 0, bankMinor: 0 }, row, entries: [] }
+    const group = groups.get(key) ?? { amounts: { cashMinor: 0, bankMinor: 0 }, outsideMinor: 0, row, entries: [] }
     group.amounts.cashMinor += row.cashMinor
     group.amounts.bankMinor += row.bankMinor
+    group.outsideMinor += row.outsideMinor ?? 0
     group.entries.push(row)
     groups.set(key, group)
   }
@@ -183,6 +196,57 @@ export function addBalances(target: CashBalances, amounts: CashBalances) {
 type ActivityKind = 'salesReceived' | 'expensesPaid' | 'payrollPaid' | 'moneyPaidToPeople' | 'stockPurchasesPaid' | 'otherIn' | 'otherOut' | 'ownerPickup' | 'transfers' | 'adjustments' | 'refundsPaid' | 'salesPaymentAdjustments'
 type PeriodCash = { history: CashLedger[]; net: CashBalances; moneyIn: CashBalances; moneyOut: CashBalances; moneyAdded: CashBalances }
 
+// A payment contributes to each breakdown once. Only the register and bank
+// shares are posted to business balances. Refunds use the actual amount returned.
+export function summarizeMoneyOut(rows: CashLedger[], paymentSources: ReadonlyMap<string, PaymentSource>) {
+  const result = emptyMoneyOut()
+  for (const { amounts, outsideMinor, row } of groupCashMovements(rows)) {
+    const source = row.source ?? ''
+    const kind = source.split(':', 1)[0] || row.kind
+    const payment = paymentSources.get(source)
+    const cash = Math.max(0, -amounts.cashMinor)
+    const bank = Math.max(0, -amounts.bankMinor)
+    const outside = Math.max(0, -outsideMinor)
+    const amount = cash + bank + outside
+    if (!amount) continue
+    if (kind === 'transfer') {
+      result.cashToBankMinor += cash
+      result.bankToCashMinor += bank
+      continue
+    }
+    if (kind === 'ownerPickup' && !row.personalWithdrawal) {
+      result.heldByOwnerMinor += amount
+      continue
+    }
+    if (['reconcile', 'correction', 'opening', 'creditVat', 'refundVat'].includes(kind)) continue
+    result.registerMinor += cash
+    result.bankMinor += bank
+    result.outsideMinor += outside
+    switch (payment?.kind ?? kind) {
+      case 'expense':
+      case 'expensesPaid':
+        if (payment?.affectsProfit === false) result.otherExpensesMinor += amount
+        else result.profitExpensesMinor += amount
+        break
+      case 'payment':
+      case 'moneyPaidToPeople':
+      case 'moneyAdvance': result.recordPaymentsMinor += amount; break
+      case 'stockPurchase':
+      case 'stockPurchasesPaid':
+        result.purchasesMinor += amount - (payment?.extraMinor ?? 0)
+        result.recordPaymentsMinor += payment?.extraMinor ?? 0
+        break
+      case 'payroll': result.payrollMinor += amount; break
+      case 'refund': result.refundsMinor += amount; break
+      case 'ownerPickup': result.withdrawalsMinor += amount; break
+      default: result.otherMinor += amount
+    }
+  }
+  result.otherFundsMinor = result.bankMinor + result.outsideMinor
+  result.totalMinor = result.registerMinor + result.otherFundsMinor
+  return result
+}
+
 export function summarizeCashActivity(rows: CashLedger[], paymentSources = new Map<string, PaymentSource>()) {
   const activity: PeriodCash = {
     history: rows, net: { cashMinor: 0, bankMinor: 0 },
@@ -199,7 +263,7 @@ export function summarizeCashActivity(rows: CashLedger[], paymentSources = new M
     adjustments: { cashMinor: 0, bankMinor: 0 },
     salesPaymentAdjustments: { cashMinor: 0, bankMinor: 0 },
   }
-  for (const { amounts, row } of groupCashMovements(rows)) {
+  for (const { amounts, row, outsideMinor } of groupCashMovements(rows)) {
     addBalances(activity.net, amounts)
     const { cashMinor, bankMinor } = amounts
     activity.moneyIn.cashMinor += Math.max(0, cashMinor)
@@ -210,10 +274,12 @@ export function summarizeCashActivity(rows: CashLedger[], paymentSources = new M
     if (kind === 'income') addBalances(activity.moneyAdded, amounts)
     const payment = kind === 'payment' ? paymentSources.get(row.source ?? '') : undefined
     const subject = payment?.kind
-    if (payment?.extraMinor) {
+    if (payment?.extraMinor && (cashMinor || bankMinor || outsideMinor)) {
       // A single receipt or payout can cover both the document and an added balance.
       const account = cashMinor ? 'cashMinor' : 'bankMinor'
-      const extra = Math.sign(amounts[account]) * payment.extraMinor
+      const extra = subject === 'salesReceived' ? payment.extraMinor
+        : -distributeRegister([-(cashMinor + bankMinor + outsideMinor) - payment.extraMinor, payment.extraMinor],
+          -(cashMinor + bankMinor))[1]
       amounts[account] -= extra
       breakdown[subject === 'salesReceived' ? 'otherIn' : 'moneyPaidToPeople'][account] += extra
     }

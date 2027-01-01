@@ -2,11 +2,13 @@ import { randomUUID } from 'node:crypto'
 import type { CollectionConfig } from 'payload'
 import { postCashPayment } from '@/services/cash-postings'
 
+import { retainFinancialHistory } from './financial-history'
+
 const authenticated = ({ req }: { req: { user: unknown } }) => Boolean(req.user)
 
 export const MoneyPayments: CollectionConfig = {
   slug: 'money-payments',
-  hooks: { afterChange: [postCashPayment] },
+  hooks: { beforeChange: [retainFinancialHistory], afterChange: [postCashPayment] },
   admin: {
     defaultColumns: ['account', 'direction', 'paymentDate', 'amountMinor', 'status'],
   },
@@ -21,6 +23,8 @@ export const MoneyPayments: CollectionConfig = {
     { name: 'idempotencyKey', type: 'text', required: true, unique: true, index: true },
     { name: 'paymentGroupId', type: 'text', index: true, admin: { readOnly: true } },
     { name: 'stockPurchase', type: 'relationship', relationTo: 'stock-purchases', index: true, admin: { readOnly: true } },
+    { name: 'registerMinor', type: 'number', min: 0 },
+    { name: 'correctionHistory', type: 'json', admin: { readOnly: true } },
     { name: 'excludeFromCash', type: 'checkbox' },
     {
       name: 'account',

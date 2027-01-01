@@ -109,6 +109,8 @@ function StatementEntryDescription({ row, dictionary, includeNotes, money }: {
   return (
     <>
       {dictionary[`payment_${payment.paymentMethod}`]}{payment.paymentGroupId && ` · ${copy.splitPayment}`}
+      {includeNotes && payment.paymentMethod === 'cash' && payment.registerMinor != null && payment.registerMinor < payment.amountMinor &&
+        <p>{dictionary.funding.registerAmount} {money(payment.registerMinor)} · {dictionary.funding.outside} {money(payment.amountMinor - payment.registerMinor)}</p>}
       {includeNotes && payment.note && <p className="whitespace-pre-wrap">{payment.note}</p>}
       {includeNotes && payment.reference && <p className="whitespace-pre-wrap">{copy.reference} · {payment.reference}</p>}
     </>

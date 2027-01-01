@@ -6,6 +6,7 @@ export type ExpensePaymentStatus = 'paid' | 'unpaid'
 export type ManualExpenseRecordType = 'capital' | 'variable'
 
 export type ExpenseTemplateInput = {
+  affectsProfit?: boolean
   active: boolean
   categoryId: string
   defaultTotalMinor: number
@@ -23,6 +24,8 @@ export type ExpenseTemplateInput = {
 }
 
 export type ExpenseRecordInput = {
+  affectsProfit?: boolean
+  registerMinor?: number
   billDate: string
   cashPaymentId?: string | null
   categoryId: string
@@ -43,6 +46,7 @@ export type ManualExpenseRecordInput = ExpenseRecordInput & {
 }
 
 export type DueExpenseOccurrence = {
+  affectsProfit?: boolean
   categoryId: string
   categoryName: string
   dueDate: string

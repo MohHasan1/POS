@@ -6,7 +6,7 @@ import type { CashClosing } from '@/payload-types'
 import { dailyOpeningId } from './cash-opening'
 import type { CashRequest } from './cash-postings'
 
-type ClosingMovement = CashBalances & { kind: 'reconcile' | 'ownerPickup'; note?: string }
+type ClosingMovement = CashBalances & { kind: 'reconcile' | 'ownerPickup'; note?: string; personalWithdrawal?: boolean | null }
 
 export function cashClosingMovementSources(dayId: string) {
   return ['reconcile', 'ownerPickup'].flatMap((kind) => [`${kind}:close:${dayId}`, `${kind}:net:close:${dayId}`])

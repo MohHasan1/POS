@@ -1,13 +1,15 @@
+import { MoneyOutBreakdown, RegisterBreakdown } from '@/components/cash/MoneyOutBreakdown'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { Dictionary } from '@/lib/localization'
 import { salesReceivedAfterRefunds, type CashBalances, type SalesPaymentsByAccount } from '@/lib/cash'
 
-export function ReportSalesPayments({ payments, dictionary, money, excludesVat, moneyAdded }: {
+export function ReportSalesPayments({ payments, dictionary, money, excludesVat, moneyAdded, print }: {
   payments: SalesPaymentsByAccount
   dictionary: Dictionary
   money: (value: number) => string
   excludesVat: boolean
   moneyAdded?: CashBalances
+  print?: boolean
 }) {
   const copy = dictionary.cashSummary
   const salesLabel = excludesVat ? dictionary.reportSalesReceivedExcludingVat : dictionary.cashSummary.salesReceived
@@ -21,6 +23,17 @@ export function ReportSalesPayments({ payments, dictionary, money, excludesVat, 
   return (
     <section className="space-y-3 professional-report-section" aria-labelledby="report-sales-payments-heading">
       <h2 id="report-sales-payments-heading" className="font-semibold">{dictionary.reportSalesPayments}</h2>
+      {payments.moneyOut && <>
+        <p className="flex flex-wrap justify-between gap-2 rounded-lg bg-muted/50 p-3 font-semibold">
+          {dictionary.funding.moneyOut}
+          <span className="tabular-nums">{money(payments.moneyOut.totalMinor)}</span>
+        </p>
+        <MoneyOutBreakdown out={payments.moneyOut} dictionary={dictionary} money={money} print={print}>
+          {payments.register && <RegisterBreakdown register={payments.register} withVat={excludesVat}
+            dictionary={dictionary} money={money} />}
+        </MoneyOutBreakdown>
+        <h3 className="text-sm font-medium">{dictionary.funding.cashOnly}</h3>
+      </>}
       <div className="grid gap-3 sm:grid-cols-3 print:grid-cols-3">
         {groups.map(({ title, totals, added }) => (
           <Card key={title} className="report-avoid-break">

@@ -63,7 +63,7 @@ async function balancesBeforeClosing(req: CashRequest, market: MarketProfile, cl
   const dayId = closingId(market, businessDate)
   const sources = new Set(cashClosingMovementSources(dayId))
   const report = await getCashReport(closingFilter(businessDate), market, 'all', new Date(closedAt), req)
-  const balances = { ...(report.balances?.closing ?? report.activity.net) }
+  const balances = { ...(closing.physicalCount ? report.physicalDayClosing : report.dayClosing) ?? report.activity.net }
   for (const row of report.activity.history) {
     if (!row.source || !sources.has(row.source)) continue
     balances.cashMinor -= row.cashMinor
@@ -95,13 +95,13 @@ export async function reconcileClosingAfterReceiptChange<T>(
   await saveClosingMovements(req, market, dayId, closing.closedAt, [
     { kind: 'reconcile', cashMinor: actualCashMinor - expectedCashMinor,
       bankMinor: actualBankMinor == null ? 0 : actualBankMinor - expectedBankMinor, note: note ?? undefined },
-    { kind: 'ownerPickup', cashMinor: -ownerPickupMinor, bankMinor: -(bankPickupMinor ?? 0) },
+    { kind: 'ownerPickup', personalWithdrawal: previous?.personalWithdrawal, cashMinor: -ownerPickupMinor, bankMinor: -(bankPickupMinor ?? 0) },
   ], true)
   return result
 }
 
 export async function getCashClosingForReport(
-  filter: BusinessReportFilter, market: MarketProfile, now: Date, currentBalances?: CashBalances | null,
+  filter: BusinessReportFilter, market: MarketProfile, now: Date, currentBalances?: CashBalances | null, physicalBalances?: CashBalances | null,
 ) {
   if (filter.period !== 'today' && filter.period !== 'yesterday' && filter.period !== 'custom') return null
   const { start, end } = resolveBusinessReportPeriod(filter, market, now).selected
@@ -113,9 +113,10 @@ export async function getCashClosingForReport(
   const rawClosing = await readCashClosing(payload, closingId(market, businessDate))
   if (!rawClosing) return { businessDate, closing: null, needsReview: null }
 
+  const current = rawClosing.physicalCount ? physicalBalances : currentBalances
   const [closing, expected] = await Promise.all([
     closingForDisplay(rawClosing, market),
-    currentBalances === undefined ? getCashMovementBalances(market, businessDate, now) : currentBalances,
+    current === undefined ? closingBalances(market, businessDate, now, rawClosing.physicalCount) : current,
   ])
   const confirmed = cashClosingConfirmedBalances(closing)
   const needsReview: CashClosingReview | null = expected &&
@@ -132,6 +133,11 @@ export async function getPreviousClosingCash(date: string, market: MarketProfile
   const closing = await readCashClosing(payload, closingId(market, previousDate))
   if (!closing) return null
   return closing.nextDayCashMinor ?? Math.max(0, cashClosingConfirmedBalances(await closingForDisplay(closing, market)).cashMinor)
+}
+
+async function closingBalances(market: MarketProfile, day: string, now: Date, physical?: boolean | null, req?: CashRequest) {
+  if (!physical) return getCashMovementBalances(market, day, now, req)
+  return (await getCashReport(closingFilter(day), market, 1, now, req)).physicalDayClosing
 }
 
 export async function confirmCashClosingReview(input: CashClosingReviewInput, nowOverride?: Date) {
@@ -151,7 +157,7 @@ export async function confirmCashClosingReview(input: CashClosingReviewInput, no
     const now = nowOverride ?? new Date()
     const closedAt = new Date(closing.closedAt)
     if (now < closedAt) return { status: 'closingChanged' as const }
-    const balances = await getCashMovementBalances(profile, businessDate, now, req)
+    const balances = await closingBalances(profile, businessDate, now, closing.physicalCount, req)
     if (!balances) return { status: 'notTracking' as const }
     if (balances.cashMinor !== expectedCashMinor || balances.bankMinor !== expectedBankMinor) {
       return { status: 'drawerChanged' as const, balances }
@@ -183,7 +189,7 @@ export async function confirmCashClosingReview(input: CashClosingReviewInput, no
 export async function closeCashDay(input: CashClosingInput, nowOverride?: Date) {
   const {
     businessDate, requestId, revision, expectedCashMinor, actualCashMinor, ownerPickupMinor, nextDayCashMinor,
-    expectedBankMinor, actualBankMinor, bankPickupMinor, note,
+    expectedBankMinor, actualBankMinor, bankPickupMinor, note, physicalCount, personalWithdrawal,
   } = cashClosingSchema.parse(input)
 
   return cashTransaction(async (req) => {
@@ -208,7 +214,7 @@ export async function closeCashDay(input: CashClosingInput, nowOverride?: Date) 
     const previous = existing && await closingForDisplay(existing, profile, req)
     const balances = previous
       ? { cashMinor: previous.expectedCashMinor, bankMinor: previous.expectedBankMinor ?? 0 }
-      : await getCashMovementBalances(profile, businessDate, closedAt, req)
+      : await closingBalances(profile, businessDate, closedAt, physicalCount, req)
     if (!balances) return { status: 'notTracking' as const }
     if (balances.cashMinor !== expectedCashMinor || (expectedBankMinor !== undefined && balances.bankMinor !== expectedBankMinor)) {
       return { status: 'drawerChanged' as const, balances }
@@ -226,6 +232,8 @@ export async function closeCashDay(input: CashClosingInput, nowOverride?: Date) 
     if (!openingSaved && businessDate === today) return { status: 'openingAlreadySet' as const }
 
     const data = {
+      physicalCount: existing ? existing.physicalCount : physicalCount,
+      personalWithdrawal: personalWithdrawal ?? existing?.personalWithdrawal,
       note, expectedCashMinor, actualCashMinor, ownerPickupMinor,
       expectedBankMinor: balances.bankMinor, actualBankMinor: actualBankMinor ?? null, bankPickupMinor: bankPickupMinor ?? null,
       nextDayCashMinor: retainedCash,
@@ -245,7 +253,7 @@ export async function closeCashDay(input: CashClosingInput, nowOverride?: Date) 
 
     await saveClosingMovements(req, profile, dayId, closedAt.toISOString(), [
       { kind: 'reconcile', cashMinor: cashDifference, bankMinor: bankDifference, note },
-      { kind: 'ownerPickup', cashMinor: -ownerPickupMinor, bankMinor: -(bankPickupMinor ?? 0) },
+      { kind: 'ownerPickup', personalWithdrawal: data.personalWithdrawal, cashMinor: -ownerPickupMinor, bankMinor: -(bankPickupMinor ?? 0) },
     ], Boolean(existing))
     return { status: 'saved' as const }
   })

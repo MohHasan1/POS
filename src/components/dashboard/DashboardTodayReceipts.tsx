@@ -1,3 +1,4 @@
+import { MoneyOutBreakdown } from '@/components/cash/MoneyOutBreakdown'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { CashBalances } from '@/lib/cash'
 import type { Dictionary } from '@/lib/localization'
@@ -7,9 +8,10 @@ import type { SalesDashboard } from '@/lib/service-board-types'
 
 import { SalesOverviewValue } from './SalesOverviewSection'
 
-export function DashboardTodayReceipts({ receipts, payments, dictionary, market, locale }: {
+export function DashboardTodayReceipts({ receipts, payments, moneyOut, dictionary, market, locale }: {
   receipts: CashBalances
   payments: SalesDashboard['todayPayments']
+  moneyOut?: SalesDashboard['todayMoneyOut']
   dictionary: Dictionary
   market: MarketProfile
   locale: string
@@ -49,6 +51,11 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
   return (
     <section aria-labelledby="today-receipts-heading" className="space-y-2">
       <h3 id="today-receipts-heading" className="text-sm font-medium">{dictionary.todaySalesReceipts}</h3>
+      {moneyOut && <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm tabular-nums">
+        <strong>{dictionary.funding.moneyOut} {amount(moneyOut.totalMinor)}</strong>
+        <span>{dictionary.funding.registerAmount} {amount(moneyOut.registerMinor)}</span>
+        <span>{dictionary.funding.otherFunds} {amount(moneyOut.otherFundsMinor)}</span>
+      </div>}
       <div className="grid gap-3 md:grid-cols-3">
         {groups.map(({ title, receivedLabel, received, paid, adjustment, expenses, refund }) => (
           <Card key={title}>
@@ -60,7 +67,7 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
                   <dd className="shrink-0 tabular-nums">{amount(received)}</dd>
                 </div>
                 <div className="flex justify-between gap-2">
-                  <dt className="text-muted-foreground">{copy.outflow}</dt>
+                  <dt className="text-muted-foreground">{dictionary.funding.cashOnly}</dt>
                   <dd className="shrink-0 tabular-nums">{amount(paid)}</dd>
                 </div>
                 {refund !== undefined && (
@@ -90,6 +97,7 @@ export function DashboardTodayReceipts({ receipts, payments, dictionary, market,
           </Card>
         ))}
       </div>
+      {moneyOut && <MoneyOutBreakdown out={moneyOut} money={amount} dictionary={dictionary} />}
     </section>
   )
 }

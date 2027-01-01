@@ -70,6 +70,7 @@ export type MoneyAccountUpdateInput = Omit<
 >
 
 export type MoneyPaymentInput = {
+  registerMinor?: number
   countInMoneyOut?: boolean
   accountId: string
   amountMinor: number
@@ -95,6 +96,7 @@ export type MoneyPaymentAmountInput = {
 }
 
 export type MoneyEntryEdit = {
+  registerMinor?: number
   countInMoneyOut?: boolean
   kind: EditableMoneyRow['kind']
   accountId: string

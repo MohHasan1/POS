@@ -14,6 +14,8 @@ export const CashClosings: CollectionConfig = {
     { name: 'closedAt', type: 'date', required: true },
     { name: 'expectedCashMinor', type: 'number', required: true },
     { name: 'actualCashMinor', type: 'number', required: true, min: 0 },
+    { name: 'physicalCount', type: 'checkbox' },
+    { name: 'personalWithdrawal', type: 'checkbox' },
     { name: 'ownerPickupMinor', type: 'number', required: true, min: 0 },
     { name: 'nextDayCashMinor', type: 'number', min: 0 },
     { name: 'expectedBankMinor', type: 'number' },

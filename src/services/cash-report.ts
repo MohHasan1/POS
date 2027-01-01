@@ -13,7 +13,7 @@ import type { CashLedger } from '@/payload-types'
 import { getCashOpening, type CashRequest } from './cash-postings'
 import { getPaymentSources } from './cash-payment-sources'
 import { cashOpeningOnDay, cashReportDay, dailyOpeningId, dailyOpeningSource, openingForFullDay, openingSnapshotSource, originalOpeningAmounts } from './cash-opening'
-import { addBalances, groupCashMovements, cashLedgerExcludingSalesVat, cashShiftTimes, receiptInvoiceId, summarizeCashActivity, usesRecordedBalance, type CashOpeningBalance, type PaymentSource } from './cash-report-ledger'
+import { addBalances, groupCashMovements, cashLedgerExcludingSalesVat, cashShiftTimes, receiptInvoiceId, summarizeCashActivity, summarizeMoneyOut, usesRecordedBalance, type CashOpeningBalance, type PaymentSource } from './cash-report-ledger'
 import { areShopSettingsComplete, marketContextFromSettings } from './settings'
 
 const pageSize = 20
@@ -358,9 +358,9 @@ export async function getCashReport(
     : storedRows
   const periodRows = rowsInRange(through, range, rangeTime)
   const inactive = new Set<string>()
-  for (const { amounts, row, entries } of groupCashMovements(periodRows)) {
+  for (const { amounts, row, entries, outsideMinor } of groupCashMovements(periodRows)) {
     if (row.source && /^(payment|stockPurchase|expense):/.test(row.source) &&
-        !amounts.cashMinor && !amounts.bankMinor && entries.some((entry) => entry.kind === 'correction')) {
+        !amounts.cashMinor && !amounts.bankMinor && !outsideMinor && entries.some((entry) => entry.kind === 'correction')) {
       for (const entry of entries) inactive.add(entry.id)
     }
   }
@@ -371,6 +371,13 @@ export async function getCashReport(
   const reportOpening = opening && openingForFullDay(opening, through, dayStart, date, market)
   const balancesFor = (period: BusinessReportRange) =>
     reportOpening && summarizeCash(reportOpening, through, period, now, paymentSources, rangeTime)
+  const physicalRows = rowsInRange(storedRows, range, rangeTime)
+  const moneyOut = summarizeMoneyOut(physicalRows, paymentSources)
+  const physicalOpening = opening && openingForFullDay(opening, storedRows, dayStart, date, market)
+  const physicalFor = (period: BusinessReportRange) =>
+    physicalOpening && summarizeCash(physicalOpening, storedRows, period, now, paymentSources, rangeTime)
+  const physical = physicalFor(balanceRange)
+  const physicalDay = view.shift === 'total' && singleDay ? physical : physicalFor({ ...selected, start: dayStart })
   const balances = balancesFor(balanceRange)
   const dayBalances = view.shift !== 'total' || (balances && balanceRange.start !== dayStart)
     ? balancesFor({ ...selected, start: dayStart })
@@ -411,6 +418,7 @@ export async function getCashReport(
   }
   const history = historyPage.map((row) => ({
     ...row,
+    payment: paymentSources.get(row.source ?? ''),
     creditNoteId: refunds.get(row.source ?? '')?.noteId,
     invoiceId: refunds.get(row.source ?? '')?.invoiceId ?? receiptInvoiceId(row.source, paymentSources),
     shift: handoverAt ? (rangeTime(row) < handoverAt ? 'morning' : 'evening') as CashWorkShift : null,
@@ -421,11 +429,17 @@ export async function getCashReport(
   return {
     view,
     shiftSummaries,
+    moneyOut,
+    physical: physical ? {
+      opening: physical.carried, closing: physical.closing, moneyIn: physical.moneyIn, moneyOut: physical.moneyOut,
+    } : null,
+    physicalDayClosing: physicalDay?.closing ?? null,
     dayClosing: dayBalances?.closing ?? null,
     openingOwnerPickup,
     startedAt: initial?.effectiveAt ?? null,
     singleDay,
     openingEditor: { date, balances: dayBalances?.carried ?? emptyOpening },
+    physicalOpening: physicalDay?.carried ?? emptyOpening,
     balances: balances ? { carried: balances.carried, closing: balances.closing,
       moneyIn: balances.moneyIn, moneyOut: balances.moneyOut, breakdown: balances.breakdown,
       current: !(view.shift === 'morning' && handoverAt) && (!range.end || range.end >= now.toISOString()) } : null,
@@ -438,7 +452,7 @@ export type CashReport = Awaited<ReturnType<typeof getCashReport>>
 
 export async function getExpenseCashLinks(market: MarketProfile, match?: {
   date: string
-  method: 'cash' | 'bank'
+  method: 'cash' | 'bank' | 'other'
   amountMinor: number
 }) {
   const payload = await getPayload({ config })
@@ -448,31 +462,33 @@ export async function getExpenseCashLinks(market: MarketProfile, match?: {
       greater_than_equal: dateInputToISOString(match.date, market),
       less_than: dateInputToISOString(shiftCalendarDate(match.date, 1), market),
     },
-    cashMinor: { equals: match.method === 'cash' ? -match.amountMinor : 0 },
-    bankMinor: { equals: match.method === 'bank' ? -match.amountMinor : 0 },
+    ...(match.method === 'bank' ? { bankMinor: { equals: -match.amountMinor } } : { bankMinor: { equals: 0 } }),
   }
   const [{ docs }, { docs: linkedExpenses }] = await Promise.all([
     payload.find({
       collection: 'cash-ledger', depth: 0, pagination: false, sort: '-effectiveAt',
       where: { kind: { equals: 'payment' }, activeSource: { exists: true }, ...matchingPayment },
     }),
-    match ? { docs: [] } : payload.find({
+    payload.find({
       collection: 'expenses', depth: 0, pagination: false, select: { cashPayment: true },
       where: { cashPayment: { exists: true } },
     }),
   ])
   const claims = new Map(linkedExpenses.map(({ id, cashPayment }) => [cashPayment, id]))
   const sources = await getPaymentSources(payload, docs)
-  return docs.filter(({ cashMinor, bankMinor, activeSource }) => {
+  return docs.filter(({ cashMinor, bankMinor, outsideMinor, activeSource }) => {
     const kind = sources.get(activeSource ?? '')?.kind
-    return (cashMinor < 0 || bankMinor < 0) && kind !== 'stockPurchasesPaid' && (!match || kind === 'moneyPaidToPeople')
+    const amount = -(cashMinor + bankMinor + (outsideMinor ?? 0))
+    return amount > 0 && kind !== 'stockPurchasesPaid' && (!match ||
+      (kind === 'moneyPaidToPeople' && amount === match.amountMinor && sources.get(activeSource ?? '')?.method === match.method))
   })
-    .map(({ activeSource, cashMinor, bankMinor, note, effectiveAt }) => {
+    .map(({ activeSource, cashMinor, bankMinor, outsideMinor, note, effectiveAt }) => {
       const id = activeSource!.slice('payment:'.length)
       return {
         id, claimedBy: claims.get(id),
-        method: cashMinor < 0 ? 'cash' as const : 'bank' as const,
-        amountMinor: -(cashMinor + bankMinor),
+        method: sources.get(activeSource!)?.method ?? (cashMinor < 0 ? 'cash' as const : 'bank' as const),
+        registerMinor: -cashMinor,
+        amountMinor: -(cashMinor + bankMinor + (outsideMinor ?? 0)),
         date: toMarketDateInput(effectiveAt, market),
         label: note || '',
       }

@@ -1,7 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 
-import { CountInMoneyOut } from '@/components/cash/CountInMoneyOut'
+import { PaymentFundingFields, fundingDraft, registerAmount } from '@/components/cash/PaymentFundingFields'
 import { Button } from '@/components/ui/button'
 import { Accordion, AccordionItem, AccordionContent, AccordionTrigger } from '@/components/ui/accordion'
 import { Input } from '@/components/ui/input'
@@ -12,16 +12,17 @@ import type { MarketProfile } from '@/lib/market'
 import { decimalToMinor, formatMoney, minorToDecimal } from '@/lib/money'
 import { maxStockCharges, stockChargeSchema, type StockChargeInput } from '@/lib/stock'
 
-export type ChargeDraft = Omit<StockChargeInput, 'amountMinor' | 'method'> & { amount: string; method: StockChargeInput['method'] | null }
+export type ChargeDraft = Omit<StockChargeInput, 'amountMinor' | 'method'> & { funding: string; amount: string; method: StockChargeInput['method'] | null }
 const methods = ['cash', 'bank', 'unpaid'] as const
 
 export function chargeDrafts(charges: StockChargeInput[], market: MarketProfile): ChargeDraft[] {
-  return charges.map(({ amountMinor, ...row }) => ({ ...row, amount: minorToDecimal(amountMinor, market) }))
+  return charges.map(({ amountMinor, ...row }) => ({ ...row, funding: fundingDraft(market, amountMinor, row.registerMinor, row.countInMoneyOut === false), amount: minorToDecimal(amountMinor, market) }))
 }
 
 export function parseCharges(charges: ChargeDraft[], market: MarketProfile) {
-  return stockChargeSchema.array().max(maxStockCharges).safeParse(charges.map(({ amount, ...row }) => ({
-    ...row, amountMinor: decimalToMinor(amount, market),
+  return stockChargeSchema.array().max(maxStockCharges).safeParse(charges.map(({ amount, funding, ...row }) => ({
+    ...row, amountMinor: decimalToMinor(amount, market), countInMoneyOut: funding === 'pending' ? false : undefined,
+    registerMinor: row.method === 'unpaid' || funding === 'pending' ? undefined : registerAmount(funding, row.method, decimalToMinor(amount, market) ?? 0, market),
   })))
 }
 
@@ -78,14 +79,15 @@ export function StockChargeFields({ charges, onChange, dictionary, market, today
                   <Label className="grid gap-1.5">{copy.paidOn}
                     <Input type="date" max={today} value={row.paidOn ?? ''} onChange={(event) => update(row.id, { paidOn: event.target.value })} />
                   </Label>
-                  <CountInMoneyOut dictionary={dictionary} value={row.countInMoneyOut !== false}
-                    onChange={(countInMoneyOut) => update(row.id, { countInMoneyOut })} />
+                  <PaymentFundingFields dictionary={dictionary} market={market} method={row.method}
+                    total={decimalToMinor(row.amount, market) ?? 0} draft={row.funding}
+                    onChange={(funding) => update(row.id, { funding })} />
                 </>}
               </div>
             </div>
           ))}
           <Button variant="add" type="button" disabled={charges.length >= maxStockCharges} onClick={() => onChange([
-            ...charges, { id: crypto.randomUUID(), productId, amount: '', description: '', method: null, countInMoneyOut: true },
+            ...charges, { id: crypto.randomUUID(), productId, amount: '', description: '', method: null, funding: 'register' },
           ])}>
             <Plus aria-hidden="true" />{copy.addCharge}
           </Button>

@@ -35,6 +35,8 @@ import { createPayrollPayout, updatePayrollEntry } from '@/services/payroll'
 import { createProduct } from '@/services/products'
 import { getReportSalesPayments } from '@/services/report-sales-payments'
 import { finalizeInvoiceWithSettlement } from '@/services/sale-settlement'
+import { createSplitPayment } from '@/services/money-split-payments'
+import { confirmFunding, getFundingReview } from '@/services/funding-review'
 import { getSalesDashboard } from '@/services/sales-reporting'
 import { isCountryLocked, updateShopSettings } from '@/services/settings'
 import { decodeZatcaQr } from '@/lib/zatca-qr'
@@ -431,6 +433,141 @@ describe('cash tracking with real source records', () => {
     assert.deepEqual(nextDay.openingEditor.balances, { cashMinor: 38_000, bankMinor: 0 })
   })
 
+  it('reconciles the SAR 5,115 example across the register, reports, dashboard and PDF', async () => {
+    await updateShopSettings({
+      countryCode: 'SA', businessAddress: 'Riyadh', sellerNameEnglish: 'Funding Fixture',
+      sellerNameArabic: 'متجر الاختبار', vatNumber: '310000000000003',
+    })
+    const today = todayDateInput(market)
+    const filter = { period: 'today' as const }
+    await startCashTracking({ basis: 'startOfDay', cashMinor: 50_000, bankMinor: 0 })
+    const product = keep('products', await createProduct({
+      nameEnglish: 'Fixture', priceMinor: 200_000, priceIncludesVat: true, unitCostMinor: 0, vatCategory: 'standard',
+    }))
+    const sale = await finalizeInvoiceWithSettlement({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, quantityMilliunits: 1_000, unitPriceMinor: 200_000 }],
+    }, { cashAccount: 'cash' })
+    keep('invoices', sale.invoice)
+    const person = keep('money-people', await createMoneyPerson({ name: 'Funding customer' }))
+    const record = async (direction: 'owedToUs' | 'weOwe', originalAmountMinor: number) =>
+      keep('money-accounts', await createMoneyAccount({
+        idempotencyKey: randomUUID(), direction, kind: 'other', recordDate: today, personId: person.id, originalAmountMinor,
+      }))
+    const payment = { idempotencyKey: randomUUID(), paymentDate: today, paymentMethod: 'cash' as const }
+    const receivable = await record('owedToUs', 30_000)
+    keep('money-payments', await createMoneyPayment({ ...payment, accountId: receivable.id, amountMinor: 30_000 }))
+    const category = keep('expense-categories', await createExpenseCategory('Funding costs'))
+    const bill = {
+      billDate: today, categoryId: category.id, vatMinor: 0, paymentStatus: 'paid' as const,
+      paidAt: today, paymentMethod: 'cash' as const,
+    }
+    keep('expenses', await createVariableExpense({
+      ...bill, idempotencyKey: randomUUID(), name: 'Operating expense', totalMinor: 10_000, registerMinor: 10_000,
+    }))
+    keep('expenses', await createVariableExpense({
+      ...bill, idempotencyKey: randomUUID(), name: 'Trolley', affectsProfit: false, totalMinor: 1_500, registerMinor: 1_500,
+    }))
+    const supplier = await record('weOwe', 510_000)
+    const mixed = { ...payment, idempotencyKey: randomUUID(), accountId: supplier.id, amountMinor: 500_000, registerMinor: 100_000 }
+    await assert.rejects(createMoneyPayment({ ...mixed, registerMinor: 500_001 }), /register amount/)
+    const paid = keep('money-payments', await createMoneyPayment(mixed))
+    assert.equal((await createMoneyPayment(mixed)).id, paid.id)
+    const now = new Date()
+    const cash = await getCashReport(filter, market, 'all', now)
+    assert.equal(cash.moneyOut.totalMinor, 511_500)
+    assert.equal(cash.moneyOut.registerMinor, 111_500)
+    assert.equal(cash.moneyOut.otherFundsMinor, 400_000)
+    assert.equal(cash.moneyOut.profitExpensesMinor, 10_000)
+    assert.equal(cash.moneyOut.otherExpensesMinor, 1_500)
+    assert.equal(cash.moneyOut.recordPaymentsMinor, 500_000)
+    assert.equal(cash.physical?.closing.cashMinor, 168_500)
+    assert.equal(cash.balances?.closing.cashMinor, 168_500 - sale.invoice.vatMinor)
+    const report = await getBusinessReport(filter, 'en', false, now)
+    assert.equal(report.summary.expenseMinor, 10_000)
+    assert.equal(report.summary.operatingProfitMinor, sale.invoice.subtotalMinor - 10_000)
+    assert.equal(report.summary.moneyPaidMinor, 500_000)
+    assert.deepEqual((await getSalesDashboard()).todayMoneyOut, cash.moneyOut)
+    assert.deepEqual((await getReportSalesPayments(report)).moneyOut, cash.moneyOut)
+    const week = { period: 'custom' as const, startDate: shiftCalendarDate(today, -6), endDate: today }
+    assert.deepEqual((await getCashReport(week, market, 1, now)).moneyOut, cash.moneyOut)
+    const html = renderToStaticMarkup(createElement(CashSummaryDocument, {
+      cash, closing: null, dictionary: dictionaryForLocale('en'), locale: 'en', report,
+    }))
+    for (const value of ['5,115.00', '1,115.00', '4,000.00', '1,685.00']) assert(html.includes(value))
+    const saved = await closeCashDay({
+      businessDate: today, requestId: randomUUID(), physicalCount: true, personalWithdrawal: true,
+      expectedCashMinor: 168_500, actualCashMinor: 168_500, ownerPickupMinor: 5_000, note: '',
+    })
+    assert.equal(saved.status, 'saved')
+    keep('cash-closings', { id: 'SA:' + today + ':net' })
+    const closed = await getCashReport(filter, market, 1)
+    assert.equal(closed.moneyOut.withdrawalsMinor, 5_000)
+    assert.equal(closed.physicalDayClosing?.cashMinor, 163_500)
+    await updateMoneyEntry({
+      kind: 'payment', accountId: supplier.id, id: paid.id, expectedUpdatedAt: paid.updatedAt,
+      amountMinor: 500_000, registerMinor: 80_000, description: 'Corrected source',
+    })
+    const corrected = await getCashReport(filter, market, 1)
+    assert.equal(corrected.moneyOut.totalMinor, 516_500)
+    assert.equal(corrected.moneyOut.registerMinor, 96_500)
+    assert.equal(corrected.physicalDayClosing?.cashMinor, 163_500)
+    const closing = await getCashClosingForReport(filter, market, new Date())
+    assert.equal(closing?.closing?.expectedCashMinor, 188_500)
+    assert.equal(closing?.needsReview, null)
+    await voidMoneyPayment(paid.id, 'Duplicate')
+    assert.equal((await getCashReport(filter, market, 1)).moneyOut.totalMinor, 16_500)
+  })
+
+  it('allocates split funding exactly, links an expense once and keeps excluded payments pending review', async () => {
+    const today = todayDateInput(market)
+    const person = keep('money-people', await createMoneyPerson({ name: 'Split fixture' }))
+    const records = []
+    for (const originalAmountMinor of [101, 202]) {
+      records.push(
+      keep('money-accounts', await createMoneyAccount({
+        idempotencyKey: randomUUID(), kind: 'other', direction: 'weOwe', recordDate: today,
+        personId: person.id, originalAmountMinor,
+      })))
+    }
+    const split = {
+      idempotencyKey: randomUUID(), paymentDate: today, paymentMethod: 'cash' as const, direction: 'weOwe' as const,
+      personId: person.id, amountMinor: 300, registerMinor: 101,
+      allocations: records.map((row, index) => ({ accountId: row.id, amountMinor: index ? 200 : 100 })),
+    }
+    const payments = await createSplitPayment(split)
+    for (const payment of payments) keep('money-payments', payment)
+    assert.equal(payments.reduce((total, row) => total + (row.registerMinor ?? 0), 0), 101)
+    assert.equal((await createSplitPayment(split)).length, 2)
+    const filter = { period: 'today' as const }
+    const total = async () => (await getCashReport(filter, market, 1)).moneyOut
+    assert.equal((await total()).totalMinor, 300)
+    const category = keep('expense-categories', await createExpenseCategory('Linked fixture'))
+    const expense = keep('expenses', await createVariableExpense({
+      idempotencyKey: randomUUID(), name: 'Linked', categoryId: category.id, totalMinor: 100, vatMinor: 0,
+      paymentStatus: 'paid', paymentMethod: 'cash', paidAt: today, billDate: today,
+      cashPaymentId: payments[0].id, registerMinor: payments[0].registerMinor ?? undefined,
+    }))
+    assert.equal((await total()).totalMinor, 300)
+    assert.equal((await total()).profitExpensesMinor, 100)
+    assert.equal((await total()).recordPaymentsMinor, 200)
+    await voidExpense(expense.id, 'Unlink')
+    await voidMoneyPayment(payments[0].id, 'Incorrect allocation')
+    assert.equal((await total()).totalMinor, 0)
+    const old = keep('money-payments', await createMoneyPayment({
+      accountId: records[0].id, paymentDate: today, paymentMethod: 'cash', amountMinor: 100,
+      countInMoneyOut: false, idempotencyKey: randomUUID(),
+    }))
+    assert.equal((await total()).totalMinor, 0)
+    const review = (await getFundingReview(filter, market, new Date())).find(({ id }) => id === old.id)
+    assert(review)
+    await confirmFunding(review)
+    await assert.rejects(confirmFunding(review), /changed/)
+    assert.equal((await total()).totalMinor, 100)
+    assert.equal((await total()).outsideMinor, 100)
+    assert.equal((await total()).registerMinor, 0)
+  })
+
   it('captures paid amounts, updates linked records once, and reconciles both accounts', async () => {
     await updateShopSettings({
       businessAddress: 'Riyadh, Saudi Arabia',
@@ -601,7 +738,13 @@ describe('cash tracking with real source records', () => {
     assert.deepEqual(cash.breakdown.payrollPaid, { cashMinor: 0, bankMinor: -600 })
     assert.deepEqual(cash.breakdown.transfers, { cashMinor: -1_500, bankMinor: 1_500 })
     assert.deepEqual(cash.breakdown.adjustments, { cashMinor: -100, bankMinor: 0 })
-    assert.deepEqual(await reportPayments(), {
+    const { moneyOut, register, ...salesPayments } = await reportPayments()
+    assert(register)
+    assert.equal(moneyOut.totalMinor, 600)
+    assert.equal(moneyOut.bankMinor, 600)
+    assert.equal(moneyOut.payrollMinor, 600)
+    assert.equal(moneyOut.cashToBankMinor, 1_500)
+    assert.deepEqual(salesPayments, {
       total: { salesMinor: 30_000, expensesMinor: 600, peopleMinor: 0, paidMinor: 600, remainingMinor: 29_400 },
       cash: { salesMinor: 21_739, expensesMinor: 0, peopleMinor: 0, paidMinor: 0, remainingMinor: 21_739 },
       bank: { salesMinor: 8_261, expensesMinor: 600, peopleMinor: 0, paidMinor: 600, remainingMinor: 7_661 },

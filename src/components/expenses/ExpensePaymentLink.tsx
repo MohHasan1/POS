@@ -13,11 +13,11 @@ type PaymentLookup = { key: string; links: ExpenseCashLink[]; error?: string }
 
 export function useQuickExpensePayments(enabled: boolean, date: string, method: ExpensePaymentMethod, amountMinor: number | null, genericError: string) {
   const [lookup, setLookup] = useState<PaymentLookup>()
-  const key = enabled && date && amountMinor && amountMinor > 0 && (method === 'cash' || method === 'bank')
+  const key = enabled && date && amountMinor && amountMinor > 0
     ? [date, method, amountMinor].join('/') : ''
 
   useEffect(() => {
-    if (!key || !amountMinor || method === 'other' || lookup?.key === key) return
+    if (!key || !amountMinor || lookup?.key === key) return
     let active = true
     const timer = setTimeout(async () => {
       try {

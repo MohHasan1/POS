@@ -54,7 +54,11 @@ function RowDescription({ row, account, dictionary, money }: {
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {dictionary[`payment_${payment.paymentMethod}`]}
         {payment.note && payment.reference && <span>{payment.reference}</span>}
-        {payment.excludeFromCash && <span>{dictionary.purchaseDetails.outsideCash}</span>}
+        {payment.excludeFromCash && <span>{dictionary.funding.pendingAmount}</span>}
+        {account.direction === 'weOwe' && payment.paymentMethod === 'cash' && !payment.excludeFromCash && payment.registerMinor != null &&
+          payment.registerMinor < payment.amountMinor && <span>
+            {dictionary.funding.registerAmount} {money(payment.registerMinor)} · {dictionary.funding.outside} {money(payment.amountMinor - payment.registerMinor)}
+          </span>}
         {payment.paymentGroupId && <span>{copy.splitPayment}</span>}
         {receipt && <Link className="text-primary underline-offset-4 hover:underline" href={`/receipt-vouchers/${receipt}`}>
           {dictionary.receiptVouchers}

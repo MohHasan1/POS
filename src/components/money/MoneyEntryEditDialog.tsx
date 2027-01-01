@@ -2,7 +2,7 @@ import { useRouter } from 'next/navigation'
 import { useState, useTransition, type FormEvent } from 'react'
 
 import { updateMoneyEntryAction } from '@/actions/money'
-import { CountInMoneyOut } from '@/components/cash/CountInMoneyOut'
+import { fundingDraft, PaymentFundingFields, registerAmount } from '@/components/cash/PaymentFundingFields'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -30,16 +30,18 @@ export function MoneyEntryEditDialog({ view, row, number, dictionary, market, mo
   const current = moneyEntryDetails(row, account)
   const [amount, setAmount] = useState(() => minorToDecimal(current.amountMinor, market))
   const canExclude = row.kind === 'payment' && account.direction === 'weOwe' && row.amountLock !== 'expense'
-  const initialCount = row.kind !== 'payment' || !row.payment.excludeFromCash
-  const [countInMoneyOut, setCountInMoneyOut] = useState(initialCount)
+  const initialFunding = row.kind === 'payment'
+    ? fundingDraft(market, row.payment.amountMinor, row.payment.registerMinor, row.payment.excludeFromCash) : 'register'
+  const [funding, setFunding] = useState(initialFunding)
   const [description, setDescription] = useState(current.description)
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState('')
   const amountMinor = decimalToMinor(amount, market)
-  const changed = countInMoneyOut !== initialCount || amountMinor !== current.amountMinor || description.trim() !== current.description
+  const registerMinor = row.kind === 'payment' ? registerAmount(funding, row.payment.paymentMethod, amountMinor ?? 0, market) : 0
+  const changed = funding !== initialFunding || amountMinor !== current.amountMinor || description.trim() !== current.description
   const difference = (amountMinor ?? current.amountMinor) - current.amountMinor
   const nextBalance = remainingMinor + (row.kind === 'payment' ? -difference : difference)
-  const invalid = !amountMinor || amountMinor > maxMoneyMinor || nextBalance < 0 ||
+  const invalid = (canExclude && registerMinor === null) || !amountMinor || amountMinor > maxMoneyMinor || nextBalance < 0 ||
     (row.kind !== 'payment' && view.totalAddedMinor + difference > maxMoneyMinor)
   const needsDescription = row.kind === 'addition' && !row.addition.stockPurchase
   const canSave = changed && !invalid && !pending && (!needsDescription || !!description.trim())
@@ -51,7 +53,7 @@ export function MoneyEntryEditDialog({ view, row, number, dictionary, market, mo
     setError('')
     startTransition(async () => {
       const result = await updateMoneyEntryAction({
-        countInMoneyOut: canExclude ? countInMoneyOut : undefined,
+        registerMinor: canExclude && funding !== 'pending' && (funding !== initialFunding || amountMinor !== current.amountMinor) ? registerMinor ?? undefined : undefined,
         accountId: account.id, id: row.id, kind: row.kind, expectedUpdatedAt: current.updatedAt, amountMinor, description,
       })
       if (!result.ok) return setError(result.error)
@@ -84,8 +86,8 @@ export function MoneyEntryEditDialog({ view, row, number, dictionary, market, mo
           <p className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted/50 p-3 text-sm" aria-live="polite">
             {copy.newBalance} <strong className="tabular-nums">{invalid ? '—' : money(nextBalance)}</strong>
           </p>
-          {canExclude && <CountInMoneyOut dictionary={dictionary} value={countInMoneyOut} onChange={setCountInMoneyOut}
-            split={row.kind === 'payment' && !!row.payment.paymentGroupId} />}
+          {canExclude && row.kind === 'payment' && <PaymentFundingFields dictionary={dictionary} market={market}
+            method={row.payment.paymentMethod} total={amountMinor ?? 0} draft={funding} onChange={setFunding} disabled={pending} />}
           {row.kind === 'payment' && row.payment.paymentGroupId && <p className="text-sm text-muted-foreground">{copy.splitEditHelp}</p>}
           {row.kind === 'payment' && row.payment.receiptVoucher && changed && <p className="text-sm text-muted-foreground">
             {copy.replaceReceipt}

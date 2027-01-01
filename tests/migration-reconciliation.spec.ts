@@ -43,6 +43,7 @@ import { up as addCategoryDetails } from '@/migrations/20261222_092017_category_
 import { up as addEmployeePayroll } from '@/lib/payroll-migration'
 import { up as addBusinessReports } from '@/lib/business-reports-migration'
 import { up as addProductCharges } from '@/migrations/20261231_074927_product_charges'
+import { up as addFinancialOutflows } from '@/migrations/20270101_104708_financial_outflows'
 import { up as addUnitPriceRanges } from '@/migrations/20261231_110452_unit_price_ranges'
 import { up as addPurchaseCorrections } from '@/migrations/20261230_220640_purchase_corrections'
 import { up as addMoneyOwed } from '@/lib/money-migration'
@@ -113,7 +114,9 @@ describe('SQLite migration reconciliation', () => {
     await addProductCharges(args)
     await addProductCharges(args)
     await addUnitPriceRanges(args)
+    await addFinancialOutflows(args)
     await addUnitPriceRanges(args)
+    await addFinancialOutflows(args)
     assert((await db.run(sql`PRAGMA table_info(products_stock_units);`)).rows.some(({ name }) => name === 'use_fallback_cost'))
     assert((await db.run(sql`PRAGMA table_info(invoices_items);`)).rows.some(({ name }) => name === 'cost_stock_cost_minor'))
     assert((await db.run(sql`PRAGMA table_info('expenses');`)).rows.some(({ name }) => name === 'charge_product_id'))

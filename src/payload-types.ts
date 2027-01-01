@@ -237,6 +237,8 @@ export interface CashLedger {
     | 'ownerPickup'
     | 'refund';
   effectiveAt: string;
+  outsideMinor?: number | null;
+  personalWithdrawal?: boolean | null;
   cashMinor: number;
   bankMinor: number;
   cashVatMinor?: number | null;
@@ -262,6 +264,8 @@ export interface CashClosing {
   closedAt: string;
   expectedCashMinor: number;
   actualCashMinor: number;
+  physicalCount?: boolean | null;
+  personalWithdrawal?: boolean | null;
   ownerPickupMinor: number;
   nextDayCashMinor?: number | null;
   expectedBankMinor?: number | null;
@@ -668,6 +672,7 @@ export interface ExpenseTemplate {
   name: string;
   category: string | ExpenseCategory;
   vendor?: string | null;
+  affectsProfit?: boolean | null;
   defaultTotalMinor: number;
   defaultVatMinor: number;
   frequency: 'weekly' | 'monthly' | 'yearly';
@@ -708,6 +713,17 @@ export interface Expense {
   cashPayment?: (string | null) | MoneyPayment;
   stockPurchase?: (string | null) | StockPurchase;
   chargeProduct?: (string | null) | Product;
+  registerMinor?: number | null;
+  affectsProfit?: boolean | null;
+  correctionHistory?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   excludeFromCash?: boolean | null;
   paymentMethod?: ('cash' | 'bank' | 'other') | null;
   reference?: string | null;
@@ -729,6 +745,16 @@ export interface MoneyPayment {
   idempotencyKey: string;
   paymentGroupId?: string | null;
   stockPurchase?: (string | null) | StockPurchase;
+  registerMinor?: number | null;
+  correctionHistory?:
+    | {
+        [k: string]: unknown;
+      }
+    | unknown[]
+    | string
+    | number
+    | boolean
+    | null;
   excludeFromCash?: boolean | null;
   account: string | MoneyAccount;
   direction: 'owedToUs' | 'weOwe';
@@ -779,6 +805,7 @@ export interface StockPurchase {
   timeZone: string;
   totalMinor: number;
   excludedVatMinor: number;
+  registerMinor?: number | null;
   excludeFromCash?: boolean | null;
   directPaymentAccount?: ('cash' | 'bank') | null;
   checkoutInvoice?: (string | null) | Invoice;
@@ -1415,6 +1442,8 @@ export interface CashLedgerSelect<T extends boolean = true> {
   id?: T;
   kind?: T;
   effectiveAt?: T;
+  outsideMinor?: T;
+  personalWithdrawal?: T;
   cashMinor?: T;
   bankMinor?: T;
   cashVatMinor?: T;
@@ -1440,6 +1469,8 @@ export interface CashClosingsSelect<T extends boolean = true> {
   closedAt?: T;
   expectedCashMinor?: T;
   actualCashMinor?: T;
+  physicalCount?: T;
+  personalWithdrawal?: T;
   ownerPickupMinor?: T;
   nextDayCashMinor?: T;
   expectedBankMinor?: T;
@@ -1811,6 +1842,7 @@ export interface ExpenseTemplatesSelect<T extends boolean = true> {
   name?: T;
   category?: T;
   vendor?: T;
+  affectsProfit?: T;
   defaultTotalMinor?: T;
   defaultVatMinor?: T;
   frequency?: T;
@@ -1853,6 +1885,9 @@ export interface ExpensesSelect<T extends boolean = true> {
   cashPayment?: T;
   stockPurchase?: T;
   chargeProduct?: T;
+  registerMinor?: T;
+  affectsProfit?: T;
+  correctionHistory?: T;
   excludeFromCash?: T;
   paymentMethod?: T;
   reference?: T;
@@ -1957,6 +1992,8 @@ export interface MoneyPaymentsSelect<T extends boolean = true> {
   idempotencyKey?: T;
   paymentGroupId?: T;
   stockPurchase?: T;
+  registerMinor?: T;
+  correctionHistory?: T;
   excludeFromCash?: T;
   account?: T;
   direction?: T;
@@ -2049,6 +2086,7 @@ export interface StockPurchasesSelect<T extends boolean = true> {
   timeZone?: T;
   totalMinor?: T;
   excludedVatMinor?: T;
+  registerMinor?: T;
   excludeFromCash?: T;
   directPaymentAccount?: T;
   checkoutInvoice?: T;

@@ -1,5 +1,6 @@
 'use client'
 
+import { fundingDraft, registerAmount } from '@/components/cash/PaymentFundingFields'
 import { notifySuccess } from '@/components/ui/sonner'
 import Link from 'next/link'
 import { unstable_rethrow, useRouter } from 'next/navigation'
@@ -133,7 +134,8 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
   const [mode, setMode] = useState<PurchasePaymentMode | null>(saved?.paymentMode ?? null)
   const [supplierId, setSupplierId] = useState(saved?.supplierId ?? moneyRelationId(existing?.supplier) ?? '')
   const [recordId, setRecordId] = useState(saved?.supplierRecordId ?? edit?.accountId ?? '')
-  const [countInMoneyOut, setCountInMoneyOut] = useState(saved?.countInMoneyOut ?? !existing?.excludeFromCash)
+  const [funding, setFunding] = useState(() => fundingDraft(market, saved?.paidMinor ?? existing?.totalMinor ?? 0,
+    saved?.registerMinor ?? existing?.registerMinor, saved?.countInMoneyOut === false || existing?.excludeFromCash))
   const [charges, setCharges] = useState(() => chargeDrafts(saved?.charges ?? edit?.charges ?? [], market))
   const [review, setReview] = useState<{ input: PurchaseCorrectionInput; preview: PurchasePreview } | null>(null)
   const [account, setAccount] = useState<CashAccount | null>(saved?.paymentAccount ?? null)
@@ -237,12 +239,17 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
     }
     const items = parsedRows.filter((row) => row !== null)
     if (!items.length || items.length !== selectedRows.length) { setError(copy.invalidRows); return }
+    if (existing?.directPaymentAccount && registerAmount(funding, existing.directPaymentAccount, total, market) === null) {
+      setError(dictionary.funding.invalidSplit)
+      return
+    }
     if (charges.some(({ method }) => !method)) { setError(dictionary.purchaseDetails.selectChargePayment); return }
     if (!parsedCharges.success || feeTotal + cost > maxStockAmount) { setError(dictionary.purchaseDetails.feesInvalid); return }
     if (existing) {
       const input: PurchaseCorrectionInput = {
         purchaseId: existing.id, expectedUpdatedAt: existing.updatedAt, requestId: id,
-        supplierId: supplierId || undefined, supplierRecordId: recordId || undefined, countInMoneyOut,
+        supplierId: supplierId || undefined, supplierRecordId: recordId || undefined,
+        registerMinor: existing?.directPaymentAccount && funding !== 'pending' ? registerAmount(funding, existing.directPaymentAccount, total, market) ?? undefined : undefined,
         charges: parsedCharges.data, supplierDate: text('supplierDate'), reference: text('reference'), note: text('note'),
         items: items.map(({ line, priceMinor }, index) => ({
           id: selectedRows[index].itemId, ...line, unitPriceMinor: exactTotal ? Math.round(priceMinor / line.quantity) : priceMinor,
@@ -262,8 +269,10 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
     const paidMinor = mode === 'partial' ? decimalToMinor(text('paid') ?? '', market) : undefined
     if (paidMinor === null) { setError(copy.invalidRows); return }
     if (mode !== 'later' && total && !account) { setError(dictionary.purchaseDetails.selectAccount); return }
+    const registerMinor = mode === 'later' ? undefined : registerAmount(funding, account, paidMinor ?? total, market)
+    if (registerMinor === null) { setError(dictionary.funding.invalidSplit); return }
     const payment = {
-      id, paymentMode: mode, paidMinor, countInMoneyOut, charges: parsedCharges.data, supplierRecordId: recordId || undefined, paymentAccount: mode === 'later' ? undefined : account ?? undefined,
+      id, paymentMode: mode, paidMinor, registerMinor, charges: parsedCharges.data, supplierRecordId: recordId || undefined, paymentAccount: mode === 'later' ? undefined : account ?? undefined,
       supplierId: supplierId || undefined, dueDate: text('dueDate'), bankName: text('bankName'),
       transactionReference: text('transactionReference'),
     }
@@ -340,7 +349,7 @@ export function StockPurchaseForm({ dictionary, market, people, prices, products
       </section>
       {!stockOnly && !!selectedRows.length && <StockChargeFields dictionary={dictionary} market={market} charges={charges} today={today} onChange={changeCharges} />}
       {!stockOnly && <StockPurchasePayment account={account} market={market} recordId={recordId} onRecordChange={setRecordId}
-        countInMoneyOut={countInMoneyOut} onCountChange={setCountInMoneyOut} editing={!!edit} direct={!!existing?.directPaymentAccount} dictionary={dictionary} mode={mode} onAccountChange={setAccount}
+        funding={funding} onFundingChange={setFunding} directAccount={existing?.directPaymentAccount} editing={!!edit} direct={!!existing?.directPaymentAccount} dictionary={dictionary} mode={mode} onAccountChange={setAccount}
         onModeChange={setMode} people={people} supplierId={supplierId} onSupplierChange={(id) => { setSupplierId(id); setRecordId('') }} today={today} total={total}
         defaults={saved ? {
           paid: saved.paidMinor == null ? undefined : minorToDecimal(saved.paidMinor, market),

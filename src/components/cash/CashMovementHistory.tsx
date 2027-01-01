@@ -7,8 +7,9 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { BusinessReportFilter } from '@/lib/business-report-types'
-import { cashMovementLabels, cashSummaryHref } from '@/lib/cash-summary-view'
+import { cashSummaryHref } from '@/lib/cash-summary-view'
 import type { Dictionary } from '@/lib/localization'
+import { CashMovementDetails, cashMovementTitle } from './CashMovementDetails'
 import type { CashReport } from '@/services/cash-report'
 
 import { CashInvoiceLink } from './CashInvoiceLink'
@@ -25,7 +26,6 @@ export function CashMovementHistory({ cash, filter, dictionary, moneyLocale, dat
 }) {
   const { activity, view } = cash
   const copy = dictionary.cashSummary
-  const labels = cashMovementLabels(copy)
   const shiftNames = { morning: copy.shiftMorning, evening: copy.shiftEvening }
   const showActions = activity.history.some(({ canChangeShift }) => canChangeShift)
   const [movement, setMovement] = useState<CashReport['activity']['history'][number] | null>(null)
@@ -43,6 +43,7 @@ export function CashMovementHistory({ cash, filter, dictionary, moneyLocale, dat
                 {view.handoverAt && <TableHead>{copy.cashShift}</TableHead>}
                 <TableHead className="text-right">{copy.hand}</TableHead>
                 <TableHead className="text-right">{dictionary.payrollBank}</TableHead>
+                <TableHead className="text-right">{dictionary.funding.outside}</TableHead>
                 {showActions && <TableHead className="text-right">{dictionary.actions}</TableHead>}
               </TableRow>
             </TableHeader>
@@ -53,7 +54,8 @@ export function CashMovementHistory({ cash, filter, dictionary, moneyLocale, dat
                   <TableRow key={row.id}>
                     <TableCell>{date(row.effectiveAt)}</TableCell>
                     <TableCell>
-                      <div>{row.stockPurchasePayment ? copy.stockPurchasesPaid : labels[row.kind]}</div>
+                      <div>{cashMovementTitle(row, dictionary)}</div>
+                      <CashMovementDetails row={row} dictionary={dictionary} />
                       {(row.note || row.invoiceId) && (
                         <p className="flex max-w-sm flex-wrap gap-x-2 text-xs text-muted-foreground wrap-anywhere whitespace-normal">
                           {row.creditNoteId
@@ -69,6 +71,7 @@ export function CashMovementHistory({ cash, filter, dictionary, moneyLocale, dat
                     {view.handoverAt && <TableCell>{row.shift ? shiftNames[row.shift] : '—'}</TableCell>}
                     <TableCell className="text-right tabular-nums">{row.cashMinor ? money(row.cashMinor) : '—'}</TableCell>
                     <TableCell className="text-right tabular-nums">{row.bankMinor ? money(row.bankMinor) : '—'}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.outsideMinor ? money(row.outsideMinor) : '—'}</TableCell>
                     {showActions && (
                       <TableCell className="text-right">
                         {row.canChangeShift && (

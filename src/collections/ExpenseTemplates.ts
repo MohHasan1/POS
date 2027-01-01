@@ -26,6 +26,7 @@ export const ExpenseTemplates: CollectionConfig = {
       index: true,
     },
     { name: 'vendor', type: 'text', maxLength: 160 },
+    { name: 'affectsProfit', type: 'checkbox' },
     { name: 'defaultTotalMinor', type: 'number', required: true, min: 1 },
     { name: 'defaultVatMinor', type: 'number', defaultValue: 0, required: true, min: 0 },
     {

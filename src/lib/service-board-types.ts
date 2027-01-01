@@ -84,6 +84,7 @@ export type SalesDashboard = {
   moneyToReceiveMinor: number
   today: DashboardSalesPeriod
   todayReceipts: CashBalances
+  todayMoneyOut?: import('./money-out').MoneyOut
   todayPayments: {
     expensesMinor: number
     totalMinor: number

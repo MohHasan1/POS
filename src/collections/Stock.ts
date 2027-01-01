@@ -23,6 +23,7 @@ export const StockPurchases: CollectionConfig = {
     { name: 'timeZone', type: 'text', required: true },
     { name: 'totalMinor', type: 'number', required: true },
     { name: 'excludedVatMinor', type: 'number', required: true },
+    { name: 'registerMinor', type: 'number', min: 0 },
     { name: 'excludeFromCash', type: 'checkbox' },
     { name: 'directPaymentAccount', type: 'select', options: ['cash', 'bank'] },
     { name: 'checkoutInvoice', type: 'relationship', relationTo: 'invoices', unique: true },

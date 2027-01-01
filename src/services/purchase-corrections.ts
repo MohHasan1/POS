@@ -31,7 +31,8 @@ async function prepareCorrection(req: StockRequest, input: PurchaseCorrectionInp
     supplierName: supplier?.name ?? (supplierId ? purchase.supplierName : null),
     supplierDate: input.supplierDate ? dateInputToISOString(input.supplierDate, market) : purchase.supplierDate,
     reference: input.reference || null, note: input.note || null,
-    excludeFromCash: purchase.directPaymentAccount && input.countInMoneyOut !== undefined
+    registerMinor: purchase.directPaymentAccount ? input.registerMinor ?? purchase.registerMinor : null,
+    excludeFromCash: input.registerMinor != null ? false : purchase.directPaymentAccount && input.countInMoneyOut !== undefined
       ? !input.countInMoneyOut : purchase.excludeFromCash,
     items: values.items.map((row) => ({ ...row, id: row.id ?? randomUUID() })),
   }
@@ -42,7 +43,7 @@ async function prepareCorrection(req: StockRequest, input: PurchaseCorrectionInp
   const stock = await planPurchaseStock(req, purchase, updated)
   const direct = purchase.directPaymentAccount
   const paidFees = (fees: typeof newCharges) => fees.reduce((sum, fee) =>
-    sum + (fee.method !== 'unpaid' && fee.countInMoneyOut !== false ? fee.amountMinor : 0), 0)
+    sum + (fee.method !== 'unpaid' && (fee.countInMoneyOut !== false || fee.registerMinor != null) ? fee.amountMinor : 0), 0)
   const beforeCash = direct && !purchase.excludeFromCash ? purchase.totalMinor : 0
   const afterCash = direct && !updated.excludeFromCash ? updated.totalMinor : 0
   const oldBalance = record.current?.view.remainingMinor ?? 0
@@ -54,7 +55,7 @@ async function prepareCorrection(req: StockRequest, input: PurchaseCorrectionInp
     balanceBefore: oldBalance, balanceAfter: newBalance, recordChanged: record.moving,
     paidBefore: record.paid, paidAfter: direct ? updated.totalMinor : record.paid,
     moneyOutChange: afterCash - beforeCash + paidFees(newCharges) - paidFees(oldCharges),
-    direct, confirmDirectPayment: !!direct && (beforeCash !== afterCash || purchase.totalMinor !== updated.totalMinor),
+    direct, confirmDirectPayment: !!direct && (beforeCash !== afterCash || purchase.totalMinor !== updated.totalMinor || purchase.registerMinor !== updated.registerMinor),
     profitChange: stock.reduce((sum, plan) => sum + plan.profitChange, 0),
     stock: stock.map(({ product, before, onHand, oldValue, value }) => ({
       name: product.nameEnglish, before, onHand, oldValue, value,
@@ -92,7 +93,7 @@ export async function correctStockPurchase(input: PurchaseCorrectionInput, finge
       data: {
         items: updated.items, totalMinor: updated.totalMinor, excludedVatMinor: updated.excludedVatMinor,
         supplier: updated.supplier, supplierName: updated.supplierName, supplierDate: updated.supplierDate,
-        reference: updated.reference, note: updated.note, excludeFromCash: updated.excludeFromCash,
+        reference: updated.reference, note: updated.note, registerMinor: updated.registerMinor, excludeFromCash: updated.excludeFromCash,
       },
     })
     await applyPurchaseStock(req, stock, saved.number)

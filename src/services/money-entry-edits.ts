@@ -37,8 +37,12 @@ export async function updateMoneyEntry(input: MoneyEntryEdit) {
       throw new Error('A voided entry cannot be edited.')
     }
     const current = moneyEntryDetails(row, account)
-    const cashChanged = row.kind === 'payment' && input.countInMoneyOut !== undefined &&
-      input.countInMoneyOut === Boolean(row.payment.excludeFromCash)
+    if (input.registerMinor != null && (row.kind !== 'payment' || account.direction !== 'weOwe')) {
+      throw new Error('Choose an outgoing payment.')
+    }
+    const cashChanged = row.kind === 'payment' && (input.registerMinor != null
+      ? input.registerMinor !== row.payment.registerMinor || !!row.payment.excludeFromCash
+      : input.countInMoneyOut !== undefined && input.countInMoneyOut === Boolean(row.payment.excludeFromCash))
     const amountChanged = amountMinor !== current.amountMinor
     if (row.kind === 'addition' && !row.addition.stockPurchase && !description) throw new Error('Enter a description.')
     if (amountChanged && ((row.kind === 'opening' && account.stockPurchase) || (row.kind === 'addition' && row.addition.stockPurchase))) {
@@ -52,7 +56,7 @@ export async function updateMoneyEntry(input: MoneyEntryEdit) {
       if (cashChanged && (account.direction !== 'weOwe' || row.amountLock === 'expense')) {
         throw new Error('Only unlinked outgoing payments can change money out.')
       }
-      if (cashChanged && row.payment.paymentGroupId) {
+      if (cashChanged && row.payment.paymentGroupId && input.registerMinor == null) {
         const { docs } = await req.payload.find({
           collection: 'money-payments', req, depth: 0, pagination: false,
           where: { paymentGroupId: { equals: row.payment.paymentGroupId }, status: { equals: 'confirmed' } },
@@ -63,7 +67,7 @@ export async function updateMoneyEntry(input: MoneyEntryEdit) {
           })
         }
       }
-      await saveMoneyPaymentCorrection(req, account, row.payment, amountMinor, description || null, input.countInMoneyOut)
+      await saveMoneyPaymentCorrection(req, account, row.payment, amountMinor, description || null, input.countInMoneyOut, input.registerMinor)
       return
     }
     if (row.kind === 'addition') {

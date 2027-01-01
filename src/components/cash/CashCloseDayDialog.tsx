@@ -4,6 +4,7 @@ import { notifySuccess } from '@/components/ui/sonner'
 import { useId, useState, useTransition, type FormEvent } from 'react'
 
 import { closeCashDayAction } from '@/actions/cash'
+import { ChoiceGroup } from '@/components/ui/choice-group'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
@@ -35,6 +36,7 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
   const id = useId()
   const amountInput = (amount?: number | null) => amount == null ? '' : minorToDecimal(amount, market)
   const [requestId] = useState(() => crypto.randomUUID())
+  const [personal, setPersonal] = useState(!!closing?.personalWithdrawal)
   const [expected, setExpected] = useState(balances)
   const [cash, setCash] = useState<ClosingAccountInput>(() => closing
     ? { counted: amountInput(closing.actualCashMinor), withdrawal: amountInput(closing.ownerPickupMinor) }
@@ -61,6 +63,7 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const parsed = cashClosingSchema.safeParse({
+      physicalCount: closing ? !!closing.physicalCount : true, personalWithdrawal: personal,
       businessDate, requestId, expectedCashMinor: expected.cashMinor, actualCashMinor, ownerPickupMinor, nextDayCashMinor,
       revision: closing ? cashClosingReviewRevision(closing) : undefined,
       expectedBankMinor: countsBank ? expected.bankMinor : undefined,
@@ -96,6 +99,9 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" aria-busy={loading}>
           <fieldset disabled={loading} className="space-y-4">
+            {market.taxMode === 'saudiVat' && <p className="text-sm text-muted-foreground">
+              {closing && !closing.physicalCount ? dictionary.funding.legacyHelp : dictionary.funding.cashHelp}
+            </p>}
             <div className="grid gap-3 sm:grid-cols-2">
               <CashClosingAccountFields account="cash" id={id + 'cash'} expected={expected.cashMinor}
                 actual={actualCashMinor} withdrawal={ownerPickupMinor} reserved={nextDayCashMinor ?? 0} values={cash}
@@ -104,6 +110,15 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
                 actual={actualBankMinor} withdrawal={bankPickupMinor} values={bank}
                 onChange={setBank} market={market} money={money} dictionary={dictionary} />
             </div>
+            {((ownerPickupMinor ?? 0) > 0 || (bankPickupMinor ?? 0) > 0) && <div className="space-y-2">
+              <Label>{dictionary.funding.withdrawalPurpose}</Label>
+              <ChoiceGroup label={dictionary.funding.withdrawalPurpose} value={personal ? 'personal' : 'held'}
+                onChange={(value) => setPersonal(value === 'personal')} className="grid gap-2 sm:grid-cols-2"
+                options={[
+                  { value: 'held', label: dictionary.funding.held },
+                  { value: 'personal', label: dictionary.funding.withdrawals },
+                ]} />
+            </div>}
             {!editOriginal && <CashForTomorrowField dictionary={dictionary} id={id + 'cashForTomorrow'} market={market}
               remainingCash={remainingCash} onChange={setCashForTomorrow} value={cashForTomorrow} />}
             <div className="space-y-1.5">

@@ -39,7 +39,14 @@ export function StockPaymentsTable({ dictionary, locale, market, payments }: {
               </Link>
             </TableCell>
             <TableCell>{payment.supplier || '—'}</TableCell>
-            <TableCell>{dictionary[`payment_${payment.method}`]}</TableCell>
+            <TableCell>
+              {dictionary[`payment_${payment.method}`]}
+              {payment.method === 'cash' && payment.registerMinor < payment.amountMinor &&
+                <span className="block text-xs text-muted-foreground">
+                  {dictionary.funding.registerAmount} {formatMoney(payment.registerMinor, market, displayLocale)}
+                  {' · '}{dictionary.funding.outside} {formatMoney(payment.amountMinor - payment.registerMinor, market, displayLocale)}
+                </span>}
+            </TableCell>
             <TableCell>{payment.reference || payment.purchaseReference || '—'}</TableCell>
             <TableCell className="text-right font-semibold tabular-nums">{formatMoney(payment.amountMinor, market, displayLocale)}</TableCell>
           </TableRow>

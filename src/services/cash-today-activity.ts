@@ -5,7 +5,7 @@ import type { MarketProfile } from '@/lib/market'
 import type { CashLedger } from '@/payload-types'
 
 import { getPaymentSources } from './cash-payment-sources'
-import { cashLedgerExcludingSalesVat, receiptInvoiceId, summarizeCashActivity } from './cash-report-ledger'
+import { cashLedgerExcludingSalesVat, receiptInvoiceId, summarizeCashActivity, summarizeMoneyOut } from './cash-report-ledger'
 import type { CashRequest } from './cash-postings'
 
 const batchSize = 200
@@ -65,5 +65,5 @@ export async function getTodayCashActivity(payload: Payload, market: MarketProfi
     rows = (await cashLedgerExcludingSalesVat(payload, [...history, ...docs], paymentSources, () => null, req))
       .filter(({ effectiveAt }) => effectiveAt >= start)
   }
-  return summarizeCashActivity(rows, paymentSources).breakdown
+  return { ...summarizeCashActivity(rows, paymentSources).breakdown, moneyOut: summarizeMoneyOut(docs, paymentSources) }
 }

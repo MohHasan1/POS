@@ -13,6 +13,8 @@ export const CashLedger: CollectionConfig = {
     { name: 'id', type: 'text', required: true, defaultValue: randomUUID },
     { name: 'kind', type: 'select', required: true, options: [...cashKinds] },
     { name: 'effectiveAt', type: 'date', required: true, index: true },
+    { name: 'outsideMinor', type: 'number' },
+    { name: 'personalWithdrawal', type: 'checkbox' },
     { name: 'cashMinor', type: 'number', required: true },
     { name: 'bankMinor', type: 'number', required: true },
     { name: 'cashVatMinor', type: 'number' },

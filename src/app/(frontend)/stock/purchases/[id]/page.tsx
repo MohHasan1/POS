@@ -106,7 +106,7 @@ export default async function PurchasePage({ params, searchParams }: {
               </span>
               <span className="ml-2 text-xs text-muted-foreground">
                 {row.paymentStatus === 'paid' ? (row.paymentMethod === 'bank' ? dictionary.payment_bank_transfer : dictionary.payment_cash) : dictionary.unpaid}
-                {row.paidAt && ' · ' + date(row.paidAt)}{row.excludeFromCash && ' · ' + details.outsideCash}
+                {row.paidAt && ' · ' + date(row.paidAt)}{row.excludeFromCash && ' · ' + dictionary.funding.pendingAmount}
               </span>
             </div>
             <span className="tabular-nums">{money(row.totalMinor)}</span>
@@ -117,7 +117,11 @@ export default async function PurchasePage({ params, searchParams }: {
           {record.excludedVatMinor > 0 && <><dt>{copy.excludedVat}</dt><dd className="text-right">{money(record.excludedVatMinor)}</dd></>}
           {fees > 0 && <><dt>{details.charges}</dt><dd className="text-right">{money(fees)}</dd></>}
           <dt>{details.stockCost}</dt><dd className="text-right">{money(record.totalMinor - record.excludedVatMinor + fees)}</dd>
-          <dt>{dictionary.amountPaid}{record.excludeFromCash && <span className="block text-xs text-muted-foreground">{details.outsideCash}</span>}</dt><dd className="text-right">{money(paid)}</dd>
+          <dt>{dictionary.amountPaid}{record.excludeFromCash && <span className="block text-xs text-muted-foreground">{dictionary.funding.pendingAmount}</span>}</dt><dd className="text-right">{money(paid)}</dd>
+          {record.directPaymentAccount === 'cash' && record.registerMinor != null && record.registerMinor < paid && <>
+            <dt>{dictionary.funding.registerAmount}</dt><dd className="text-right">{money(record.registerMinor)}</dd>
+            <dt>{dictionary.funding.outside}</dt><dd className="text-right">{money(paid - record.registerMinor)}</dd>
+          </>}
           <dt>{dictionary.amountRemaining}</dt><dd className="text-right">{money(remaining)}</dd>
         </dl>
         {record.note && <p className="whitespace-pre-wrap border-t pt-3 text-sm">{record.note}</p>}

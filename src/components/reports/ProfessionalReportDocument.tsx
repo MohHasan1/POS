@@ -158,7 +158,7 @@ export function ProfessionalReportDocument({
         <p>{dictionary.invoiceCredit.credits} · {money(report.summary.creditsMinor)}</p>
       </div> : null}
 
-      <ReportSalesPayments dictionary={dictionary} payments={salesPayments} money={money}
+      <ReportSalesPayments print dictionary={dictionary} payments={salesPayments} money={money}
         excludesVat={report.market.taxMode === 'saudiVat'} />
 
       <section className="professional-report-section">

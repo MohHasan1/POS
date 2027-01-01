@@ -1,3 +1,4 @@
+import { affectsOperatingProfit } from '@/lib/payment-funding'
 import config from '@payload-config'
 import { salesWithCredits, type CreditSale } from '@/lib/credit-sales'
 import { soldStockQuantity } from '@/lib/stock'
@@ -323,7 +324,7 @@ function calculatePeriod(
 
   for (const expense of data.expenses) {
     if (expense.status !== 'confirmed' || !dateInBusinessRange(expense.billDate, range)) continue
-    if (expense.stockPurchase) continue
+    if (expense.stockPurchase || (expense.recordType !== 'capital' && !affectsOperatingProfit(expense))) continue
     const categoryName = expense.categorySnapshot.name
     const metric = expenseMetrics.get(categoryName) || {
       capitalMinor: 0,

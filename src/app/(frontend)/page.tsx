@@ -79,7 +79,7 @@ export default async function HomePage() {
         hideLabel={dictionary.hideSalesOverview}
         showLabel={dictionary.showSalesOverview}
       >
-        <DashboardTodayReceipts receipts={dashboard.todayReceipts} payments={dashboard.todayPayments}
+        <DashboardTodayReceipts receipts={dashboard.todayReceipts} payments={dashboard.todayPayments} moneyOut={dashboard.todayMoneyOut}
           dictionary={dictionary} market={dashboard.market} locale={dateLocale} />
         <DashboardQuickActions dictionary={dictionary} market={dashboard.market} />
         <DashboardSalesTotals dashboard={dashboard} dictionary={dictionary} locale={dateLocale} />

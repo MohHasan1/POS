@@ -25,7 +25,7 @@ export default async function CashSummaryPrintPage({ searchParams }: {
   const now = new Date(report.generatedAt)
   const cash = await getCashReport(filter, report.market, 'all', now, undefined, cashShiftFilter(params.shift))
   const { shift } = cash.view
-  const closing = cash.singleDay ? await getCashClosingForReport(filter, report.market, now, cash.dayClosing) : null
+  const closing = cash.singleDay ? await getCashClosingForReport(filter, report.market, now, cash.dayClosing, cash.physicalDayClosing) : null
   const periodLabel = cashReportPeriodLabels(dictionary)[filter.period]
   const documentTitle = [report.businessName, periodLabel, cash.view.available && cashShiftLabel(shift, dictionary), dictionary.cashSummaryTitle]
     .filter(Boolean).join(' - ')

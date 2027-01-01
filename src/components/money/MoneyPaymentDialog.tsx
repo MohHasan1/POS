@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
 
 import { createMoneyPaymentAction, createSplitPaymentAction } from '@/actions/money'
-import { CountInMoneyOut } from '@/components/cash/CountInMoneyOut'
+import { PaymentFundingFields, registerAmount } from '@/components/cash/PaymentFundingFields'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -45,7 +45,7 @@ export function MoneyPaymentDialog({
   const [reference, setReference] = useState('')
   const [note, setNote] = useState('')
   const [idempotencyKey] = useState(() => crypto.randomUUID())
-  const [countInMoneyOut, setCountInMoneyOut] = useState(true)
+  const [funding, setFunding] = useState('register')
   const [createVoucher, setCreateVoucher] = useState(false)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
@@ -64,6 +64,8 @@ export function MoneyPaymentDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const registerMinor = registerAmount(funding, payment.paymentMethod, amountMinor, market)
+    if (direction === 'weOwe' && registerMinor === null) return setError(dictionary.funding.invalidSplit)
     if (!amountMinor || amountMinor > totalRemaining) return setError(dictionary.moneyAmountError)
     if (split && (selected.length < 2 || allocations.some(({ valid }) => !valid) ||
       selected.reduce((sum, row) => sum + row.amountMinor, 0) !== amountMinor)) return setError(copy.splitError)
@@ -79,7 +81,7 @@ export function MoneyPaymentDialog({
         note: note || undefined,
         otherDescription: payment.otherDescription || undefined,
         otherReference: payment.otherReference || undefined,
-        countInMoneyOut: direction === 'weOwe' ? countInMoneyOut : undefined,
+        registerMinor: direction === 'weOwe' ? registerMinor ?? undefined : undefined,
         paymentDate,
         paymentMethod: payment.paymentMethod,
         reference: reference || undefined,
@@ -129,9 +131,11 @@ export function MoneyPaymentDialog({
             </p>}
           <PaymentMethodFields dictionary={dictionary} idPrefix="payment" today={today} value={payment} onChange={setPayment}
             cashAndBankOnly={cashAndBankOnly} />
+          {direction === 'weOwe' && <PaymentFundingFields dictionary={dictionary} market={market}
+            method={payment.paymentMethod} total={amountMinor} draft={funding} onChange={setFunding} disabled={pending} />}
           <div className="space-y-1.5"><Label htmlFor="payment-reference">{dictionary.reference}</Label><Input id="payment-reference" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} /></div>
           <div className="space-y-1.5 sm:col-span-2"><Label htmlFor="payment-note">{dictionary.note}</Label><Textarea id="payment-note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} /></div>
-          {direction === 'weOwe' && <CountInMoneyOut dictionary={dictionary} value={countInMoneyOut} onChange={setCountInMoneyOut} split={split} />}
+
           {direction === 'owedToUs' && <Label className="flex items-center gap-2 sm:col-span-2"><Checkbox checked={createVoucher} onCheckedChange={(checked) => setCreateVoucher(checked === true)} /><span className="text-sm">{split ? copy.voucherEach : dictionary.createIssuedVoucher}</span></Label>}
           {error && <p className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive sm:col-span-2" role="alert">{error}</p>}
           <DialogFooter className="sm:col-span-2">

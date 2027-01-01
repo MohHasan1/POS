@@ -1,6 +1,7 @@
 import config from '@payload-config'
 import { getPayload } from 'payload'
 
+import { distributeRegister, paymentFunding } from '@/lib/payment-funding'
 import { dateInputToISOString, getPeriodBounds } from '@/lib/calendar'
 import type { MarketProfile } from '@/lib/market'
 import type { MoneyPayment } from '@/payload-types'
@@ -13,6 +14,7 @@ export type StockPayment = {
   paidOn: string
   recordedAt: string
   amountMinor: number
+  registerMinor: number
   method: MoneyPayment['paymentMethod']
   supplier?: string | null
   reference?: string | null
@@ -30,7 +32,7 @@ export async function getDailyStockPayments(market: MarketProfile, date: string)
       depth: 0,
       pagination: false,
       where: { countryCode, postedAt: withinDay, directPaymentAccount: { exists: true }, totalMinor: { greater_than: 0 } },
-      select: { number: true, postedAt: true, createdAt: true, totalMinor: true, directPaymentAccount: true, supplierName: true, reference: true, excludeFromCash: true },
+      select: { number: true, postedAt: true, createdAt: true, totalMinor: true, directPaymentAccount: true, supplierName: true, reference: true, excludeFromCash: true, registerMinor: true },
     }),
     payload.find({
       collection: 'money-payments',
@@ -40,7 +42,7 @@ export async function getDailyStockPayments(market: MarketProfile, date: string)
         countryCode, paymentDate: withinDay, status: { equals: 'confirmed' }, direction: { equals: 'weOwe' },
         'account.kind': { equals: 'supplierCredit' },
       },
-      select: { account: true, paymentDate: true, createdAt: true, amountMinor: true, paymentMethod: true, reference: true, excludeFromCash: true },
+      select: { account: true, paymentDate: true, createdAt: true, amountMinor: true, paymentMethod: true, reference: true, excludeFromCash: true, registerMinor: true },
       populate: { 'money-accounts': { stockPurchase: true, originalAmountMinor: true, kind: true, recordDate: true } },
     }),
   ])
@@ -51,6 +53,7 @@ export async function getDailyStockPayments(market: MarketProfile, date: string)
     paidOn: purchase.postedAt,
     recordedAt: purchase.createdAt,
     amountMinor: purchase.totalMinor,
+    registerMinor: paymentFunding(purchase.totalMinor, purchase.directPaymentAccount, purchase.registerMinor).register,
     method: purchase.directPaymentAccount === 'bank' ? 'bank_transfer' : 'cash',
     supplier: purchase.supplierName,
     purchaseReference: purchase.reference,
@@ -66,19 +69,35 @@ export async function getDailyStockPayments(market: MarketProfile, date: string)
     })
     for (const purchase of docs) purchases.set(purchase.id, purchase)
   }
-  const counts = new Map<string, number>()
-  for (const { paymentId } of stock) counts.set(paymentId, (counts.get(paymentId) ?? 0) + 1)
-  for (const { paymentId, purchaseId, amountMinor } of stock) {
+  const groups = new Map<string, typeof stock>()
+  for (const allocation of stock) {
+    const group = groups.get(allocation.paymentId) ?? []
+    group.push(allocation)
+    groups.set(allocation.paymentId, group)
+  }
+  const shares = new Map<typeof stock[number], number>()
+  for (const [paymentId, group] of groups) {
+    const payment = byId.get(paymentId)
+    if (!payment) continue
+    const register = paymentFunding(payment.amountMinor, payment.paymentMethod, payment.registerMinor).register
+    const parts = group.map(({ amountMinor }) => amountMinor)
+    const other = payment.amountMinor - parts.reduce((sum, part) => sum + part, 0)
+    const split = distributeRegister([...parts, other], register)
+    group.forEach((allocation, index) => shares.set(allocation, split[index]))
+  }
+  for (const allocation of stock) {
+    const { paymentId, purchaseId, amountMinor } = allocation
     const payment = byId.get(paymentId)
     const purchase = purchases.get(purchaseId)
     if (!purchase || !payment) continue
     payments.push({
-      id: 'payment:' + payment.id + (counts.get(paymentId) === 1 ? '' : ':' + purchaseId),
+      id: 'payment:' + payment.id + (groups.get(paymentId)?.length === 1 ? '' : ':' + purchaseId),
       purchaseId,
       purchaseNumber: purchase.number,
       paidOn: payment.paymentDate,
       recordedAt: payment.createdAt,
       amountMinor,
+      registerMinor: shares.get(allocation) ?? 0,
       method: payment.paymentMethod,
       supplier: purchase.supplierName,
       reference: payment.reference,

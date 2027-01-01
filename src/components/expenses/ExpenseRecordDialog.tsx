@@ -5,6 +5,8 @@ import { type FormEvent, useState, useTransition } from 'react'
 
 import { confirmExpenseOccurrenceAction, createManualExpenseAction, updateExpenseAction } from '@/actions/expenses'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
+import { fundingDraft, PaymentFundingFields, registerAmount } from '@/components/cash/PaymentFundingFields'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Button } from '@/components/ui/button'
 import { ChoiceGroup } from '@/components/ui/choice-group'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -101,6 +103,9 @@ export function ExpenseRecordDialog({
   const [paymentMethod, setPaymentMethod] = useState<'bank' | 'cash' | 'other'>(
     existing?.paymentMethod || 'cash',
   )
+  const [affectsProfit, setAffectsProfit] = useState(existing?.affectsProfit ?? occurrence?.affectsProfit ?? true)
+  const [funding, setFunding] = useState(() =>
+    fundingDraft(market, existing?.totalMinor ?? 0, existing?.registerMinor, existing?.excludeFromCash))
   const [cashPaymentId, setCashPaymentId] = useState(relationId(existing?.cashPayment) ?? '')
   const [idempotencyKey] = useState(() => crypto.randomUUID())
   const amountMinor = decimalToMinor(total, market)
@@ -114,6 +119,8 @@ export function ExpenseRecordDialog({
       payment.amountMinor === amountMinor),
   )
 
+  const linked = matchingPayments.find((payment) => payment.id === cashPaymentId)
+  const registerMinor = linked?.registerMinor ?? registerAmount(funding, paymentMethod, amountMinor ?? 0, market)
   const [reference, setReference] = useState(existing?.reference || '')
   const [note, setNote] = useState(existing?.note || occurrence?.note || '')
   const [error, setError] = useState('')
@@ -132,6 +139,7 @@ export function ExpenseRecordDialog({
       setError(dictionary.chooseExpensePayment)
       return
     }
+    if (paymentStatus === 'paid' && registerMinor === null) return setError(dictionary.funding.invalidSplit)
     const vatMinor = market.taxMode === 'none' ? 0 : decimalToMinor(vat, market)
     if (totalMinor === null || totalMinor < 1 || vatMinor === null || vatMinor > totalMinor) {
       setError(dictionary.expenseAmountError)
@@ -140,6 +148,8 @@ export function ExpenseRecordDialog({
     setError('')
     const common = {
       idempotencyKey,
+      affectsProfit: recordType !== 'capital' && affectsProfit,
+      registerMinor: paymentStatus === 'paid' && !existing?.excludeFromCash ? registerMinor ?? undefined : undefined,
       cashPaymentId: paymentStatus === 'paid' && cashPaymentId !== 'separate' ? cashPaymentId || null : null,
       note: note || undefined,
       paidAt: paymentStatus === 'paid' ? paidAt : undefined,
@@ -338,6 +348,18 @@ export function ExpenseRecordDialog({
             <ExpensePaymentLink dictionary={dictionary} payments={matchingPayments} value={cashPaymentId}
               onChange={(id) => { setCashPaymentId(id); setError('') }} required={quick} />
           )}
+          {paymentStatus === 'paid' && <PaymentFundingFields dictionary={dictionary} market={market}
+            method={paymentMethod} total={amountMinor ?? 0} disabled={pending || !!linked}
+            draft={linked ? fundingDraft(market, linked.amountMinor, linked.registerMinor) : funding} onChange={setFunding} />}
+          <Label className="flex items-start gap-2 sm:col-span-2">
+            <Checkbox checked={recordType !== 'capital' && affectsProfit} disabled={pending || recordType === 'capital'}
+              onCheckedChange={(checked) => setAffectsProfit(checked === true)} />
+            <span>{dictionary.funding.affectsProfit}
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                {recordType === 'capital' ? dictionary.capitalExpenseDescription : dictionary.funding.profitHelp}
+              </span>
+            </span>
+          </Label>
           <ExpenseDetails quick={quick} dictionary={dictionary}>
             {market.taxMode === 'saudiVat' && (
               <div className="space-y-1.5">

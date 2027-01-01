@@ -17,6 +17,9 @@ import type { CashReport } from '@/services/cash-report'
 import type { CashSaleReview } from '@/services/cash-sale-review'
 import type { CashClosingReport } from '@/services/cash-closing'
 
+import type { FundingReview } from '@/services/funding-review'
+import { FundingReviewList } from './FundingReviewList'
+import { FinancialOverview } from './FinancialOverview'
 import { CashBalanceBreakdown, CashBalanceEquations } from './CashBalanceBreakdown'
 import { CashClosingPanel } from './CashClosingPanel'
 import { CashDrawerSummary } from './CashDrawerSummary'
@@ -32,8 +35,9 @@ import { CashShiftSummaries } from './CashShiftSummaries'
 import { MetricCards, SubtractionCards } from './CashSummaryCards'
 import { CashSummaryFilters } from './CashSummaryFilters'
 
-export function CashSummaryClient({ cash, closing, dictionary, filter, locale, market, review, summary, today, warnings }: {
+export function CashSummaryClient({ cash, closing, dictionary, filter, locale, market, review, summary, today, warnings, fundingReview }: {
   cash: CashReport
+  fundingReview: FundingReview
   closing: CashClosingReport | null
   dictionary: Dictionary
   filter: BusinessReportFilter
@@ -73,6 +77,9 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
 
       <CashShiftNavigation view={view} filter={filter} dictionary={dictionary} formatDate={date} />
 
+      <FinancialOverview cash={cash} dictionary={dictionary} money={money} withVat={saudiVat}
+        profit={figures?.profit.at(-1)?.value} />
+      <FundingReviewList entries={fundingReview} dictionary={dictionary} money={money} date={date} onSaved={() => router.refresh()} />
       {cash.singleDay
         ? <CashDrawerSummary report={cash} allocation={allocation} nextDayCash={nextDayCash}
             dictionary={dictionary} money={money} excludeVat={saudiVat} />
@@ -92,7 +99,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
           </section>
 
           <section className="space-y-3">
-            <h2 className="font-semibold">{dictionary.expenses}</h2>
+            <h2 className="font-semibold">{dictionary.funding.cashOnly}</h2>
             <MetricCards money={money} columns="sm:grid-cols-2 lg:grid-cols-4" values={figures.payments} />
             <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
               <span>{copy.salesAfterPayments}</span>
@@ -152,7 +159,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
       {isTotal && closing && (
         <CashClosingPanel report={closing} allocation={allocation} dictionary={dictionary} market={market} money={money} date={date}
           pastDayLabel={closing.businessDate < today ? dayLabel(closing.businessDate) : undefined}
-          balances={balances?.closing}
+          balances={closing.closing && !closing.closing.physicalCount ? balances?.closing : cash.physical?.closing}
           onSaved={() => router.refresh()} />
       )}
 
@@ -185,7 +192,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
       <CashMovementHistory cash={cash} filter={filter} dictionary={dictionary} moneyLocale={moneyLocale}
         date={date} money={money} onSaved={() => router.refresh()} />
 
-      {dialog === 'opening' && <CashOpeningDialog date={cash.openingEditor.date} today={today} balances={cash.openingEditor.balances} dictionary={dictionary} market={market}
+      {dialog === 'opening' && <CashOpeningDialog date={cash.openingEditor.date} today={today} balances={cash.physicalOpening} dictionary={dictionary} market={market}
         onClose={() => setDialog(null)} onSaved={() => { setDialog(null); router.refresh() }} />}
       {dialog === 'movement' && <CashMovementDialog canReconcile={canReconcile} dictionary={dictionary} market={market} money={money} today={today}
         defaultDate={movementDate} shift={view.shift === 'total' ? undefined : view.shift}

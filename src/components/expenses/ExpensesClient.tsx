@@ -15,6 +15,8 @@ import {
   voidExpenseAction,
 } from '@/actions/expenses'
 import { Badge } from '@/components/ui/badge'
+import { Checkbox } from '@/components/ui/checkbox'
+import { affectsOperatingProfit } from '@/lib/payment-funding'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { ConfirmationDialog } from '@/components/ui/confirmation-dialog'
@@ -80,6 +82,7 @@ function TemplateDialog({
   today: string
 }) {
   const router = useRouter()
+  const [affectsProfit, setAffectsProfit] = useState(template?.affectsProfit ?? true)
   const [name, setName] = useState(template?.name || '')
   const [categoryId, setCategoryId] = useState(
     relationId(template?.category) || categories.find(({ active }) => active)?.id || '',
@@ -119,6 +122,7 @@ function TemplateDialog({
       return
     }
     const input = {
+      affectsProfit,
       active: template?.active ?? true,
       categoryId,
       defaultTotalMinor,
@@ -327,6 +331,10 @@ function TemplateDialog({
             />
           </div>
           {error && <p className="text-sm text-destructive sm:col-span-2">{error}</p>}
+          <Label className="flex items-center gap-2 sm:col-span-2">
+            <Checkbox checked={affectsProfit} onCheckedChange={(checked) => setAffectsProfit(checked === true)} />
+            {dictionary.funding.affectsProfit}
+          </Label>
           <DialogFooter className="sm:col-span-2">
             <Button type="button" variant="cancel" onClick={onClose}>
               {dictionary.cancel}
@@ -392,7 +400,7 @@ export function ExpensesClient({
       .filter(({ recordType }) => recordType === 'capital')
       .reduce((sum, expense) => sum + expense.netMinor, 0),
     operating: confirmed
-      .filter(({ recordType, stockPurchase }) => recordType !== 'capital' && !stockPurchase)
+      .filter(affectsOperatingProfit)
       .reduce((sum, expense) => sum + expense.netMinor, 0),
     paid: confirmed
       .filter(({ paymentStatus, excludeFromCash }) => paymentStatus === 'paid' && !excludeFromCash)
@@ -712,7 +720,12 @@ export function ExpensesClient({
               <TableBody>
                 {visible.map((expense) => (
                   <TableRow key={expense.id}>
-                    <TableCell>{formatMarketDate(expense.billDate, market, dateLocale)}</TableCell>
+                    <TableCell>
+                      {formatMarketDate(expense.billDate, market, dateLocale)}
+                      {expense.paidAt && expense.paidAt !== expense.billDate && <span className="block text-xs text-muted-foreground">
+                        {dictionary.paid} {formatMarketDate(expense.paidAt, market, dateLocale)}
+                      </span>}
+                    </TableCell>
                     <TableCell>
                       <span className="font-medium">{expense.name}</span>
                       {expense.stockPurchase && <span className="block text-xs text-muted-foreground">
@@ -732,6 +745,7 @@ export function ExpensesClient({
                         : expense.recordType === 'capital'
                           ? dictionary.capitalExpenses
                           : dictionary.variableExpenses}
+                      {!affectsOperatingProfit(expense) && <span className="block text-xs text-muted-foreground">{dictionary.funding.noProfit}</span>}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
                       {money(expense.netMinor)}
@@ -745,7 +759,12 @@ export function ExpensesClient({
                       {expense.paymentStatus === 'paid' && expense.paymentMethod
                         ? dictionary[paymentMethodLabels[expense.paymentMethod]]
                         : '—'}
-                      {expense.excludeFromCash && <span className="block text-xs text-muted-foreground">{dictionary.purchaseDetails.outsideCash}</span>}
+                      {expense.paymentStatus === 'paid' && expense.paymentMethod === 'cash' && expense.registerMinor != null && expense.registerMinor < expense.totalMinor &&
+                        <span className="block text-xs text-muted-foreground">
+                          {dictionary.funding.registerAmount} {money(expense.registerMinor)} · {dictionary.funding.outside} {money(expense.totalMinor - expense.registerMinor)}
+                        </span>}
+                      {expense.paymentStatus === 'paid' && expense.paymentMethod === 'other' && <span className="block text-xs text-muted-foreground">{dictionary.funding.outside}</span>}
+                      {expense.excludeFromCash && <span className="block text-xs text-muted-foreground">{dictionary.funding.pendingAmount}</span>}
                     </TableCell>
                     <TableCell>
                       <Badge variant={expense.status === 'confirmed' ? 'secondary' : 'outline'}>

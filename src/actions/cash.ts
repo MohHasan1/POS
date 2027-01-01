@@ -13,6 +13,7 @@ import { requirePosAccess } from '@/lib/require-pos-access'
 import { closeCashDay, confirmCashClosingReview, getCashClosingForReport, getPreviousClosingCash } from '@/services/cash-closing'
 import { changeCashMovementShift, getCashMovementContext, recordCashMovement, saveDailyCashOpening, startCashTracking, startEveningShift } from '@/services/cash-report'
 import { classifyCashSales, confirmBankReceipt, correctSalePaymentMethod } from '@/services/cash-sale-review'
+import { confirmFunding, fundingReviewSchema } from '@/services/funding-review'
 import { getMarketContext } from '@/services/settings'
 
 const openingSchema = z.object({
@@ -79,7 +80,7 @@ export async function getCashMovementPreviewAction(date: string, shift?: CashWor
     if (shift !== 'evening') return { ok: true, data: { available } }
 
     const filter = { period: 'custom', startDate: date, endDate: date } as const
-    const closing = (await getCashClosingForReport(filter, profile, now, report.dayClosing))?.closing
+    const closing = (await getCashClosingForReport(filter, profile, now, report.dayClosing, report.physicalDayClosing))?.closing
     const closingReserve = closing?.nextDayCashMinor != null && report.shiftSummaries?.morning.closing
       ? { change: closing.nextDayCashMinor - report.openingEditor.balances.cashMinor, confirmed: cashClosingConfirmedBalances(closing) }
       : undefined
@@ -198,6 +199,23 @@ export async function correctSalePaymentMethodAction(input: SalePaymentCorrectio
     revalidatePath(`/invoices/${parsed.data.invoiceId}`)
     revalidatePath('/reports/cash')
     revalidatePath('/reports/cash/print')
+    return { ok: true }
+  } catch (error) {
+    return errorMessage(error)
+  }
+}
+
+
+export async function confirmFundingAction(input: z.infer<typeof fundingReviewSchema>): Promise<ActionResult> {
+  await requirePosAccess('/reports/cash')
+  try {
+    await confirmFunding(input)
+    revalidatePath('/reports')
+    revalidatePath('/reports/cash')
+    revalidatePath('/money', 'layout')
+    revalidatePath('/expenses')
+    revalidatePath('/stock', 'layout')
+    revalidatePath('/')
     return { ok: true }
   } catch (error) {
     return errorMessage(error)

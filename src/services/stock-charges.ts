@@ -24,6 +24,7 @@ export function chargeInputs(purchase: StockPurchase, expenses: Expense[]): Stoc
     method: expense.paymentStatus === 'paid' && expense.paymentMethod === 'bank' ? 'bank'
       : expense.paymentStatus === 'paid' ? 'cash' : 'unpaid',
     paidOn: expense.paidAt ? todayDateInput(market, new Date(expense.paidAt)) : undefined,
+    registerMinor: expense.registerMinor ?? undefined,
     countInMoneyOut: !expense.excludeFromCash,
   }))
 }
@@ -37,6 +38,7 @@ export async function savePurchaseCharges(req: StockRequest, purchase: StockPurc
     if (ids.has(charge.id)) throw new Error('Each extra charge must be entered once.')
     ids.add(charge.id)
     const current = previous.get(charge.id)
+    if (charge.method === 'unpaid' && charge.registerMinor != null) throw new Error('An unpaid charge cannot use register cash.')
     if (charge.paidOn && charge.paidOn > day) throw new Error('The charge payment date cannot be in the future.')
     if (current && moneyRelationId(current.stockPurchase) !== purchase.id) throw new Error('Choose a charge for this purchase.')
     const data = {
@@ -46,7 +48,9 @@ export async function savePurchaseCharges(req: StockRequest, purchase: StockPurc
       paymentStatus: charge.method === 'unpaid' ? 'unpaid' as const : 'paid' as const,
       paymentMethod: charge.method === 'unpaid' ? null : charge.method,
       paidAt: charge.paidOn ? dateInputToISOString(charge.paidOn, market) : null,
-      excludeFromCash: charge.method !== 'unpaid' && charge.countInMoneyOut === false,
+      affectsProfit: false,
+      registerMinor: charge.method === 'unpaid' ? null : charge.registerMinor ?? null,
+      excludeFromCash: charge.method !== 'unpaid' && charge.registerMinor == null && charge.countInMoneyOut === false,
     }
     if (current) {
       await req.payload.update({ collection: 'expenses', req, depth: 0, id: current.id, data })

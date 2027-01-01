@@ -1,3 +1,4 @@
+import { distributeRegister } from '@/lib/payment-funding'
 import { randomUUID } from 'node:crypto'
 
 import { moneyRelationId } from '@/lib/money-accounts'
@@ -13,6 +14,8 @@ export async function createSplitPayment(input: SplitPaymentInput) {
   if (ids.length < 2 || new Set(ids).size !== ids.length) throw new Error('Choose at least two different records.')
   const total = allocations.reduce((sum, row) => sum + row.amountMinor, 0)
   if (!Number.isSafeInteger(total) || total !== input.amountMinor) throw new Error('The amounts must match the payment total.')
+  const shares = details.registerMinor == null ? undefined :
+    distributeRegister(allocations.map(({ amountMinor }) => amountMinor), details.registerMinor)
   return cashTransaction(async (req) => {
     const { payload } = req
     const { docs: previous } = await payload.find({
@@ -22,7 +25,8 @@ export async function createSplitPayment(input: SplitPaymentInput) {
     if (previous.length) {
       if (previous.length !== ids.length || previous.some((item) =>
         item.direction !== direction || Boolean(item.excludeFromCash) !== (details.countInMoneyOut === false) || !allocations.some((row) =>
-          row.accountId === moneyRelationId(item.account) && row.amountMinor === item.amountMinor))) {
+          row.accountId === moneyRelationId(item.account) && row.amountMinor === item.amountMinor &&
+          (shares == null || shares[allocations.indexOf(row)] === item.registerMinor)))) {
         throw new Error('This payment was already saved with different amounts.')
       }
       return previous
@@ -34,7 +38,7 @@ export async function createSplitPayment(input: SplitPaymentInput) {
         throw new Error('Choose records for the same person and direction.')
       }
       const payment = await createMoneyPaymentInTransaction({
-        ...details, ...allocation, idempotencyKey: index === 0 ? idempotencyKey : randomUUID(),
+        ...details, ...allocation, registerMinor: shares?.[index], idempotencyKey: index === 0 ? idempotencyKey : randomUUID(),
       }, req, undefined, idempotencyKey)
       if (payment.paymentGroupId !== idempotencyKey) throw new Error('This payment key is already in use.')
       payments.push(payment)

@@ -74,6 +74,7 @@ export const stockChargeSchema = z.object({
   amountMinor: z.int().positive().max(maxStockAmount),
   method: z.enum(['cash', 'bank', 'unpaid']),
   paidOn: z.iso.date().optional(),
+  registerMinor: z.int().nonnegative().optional(),
   countInMoneyOut: z.boolean().optional(),
 }).refine((entry) => entry.method === 'unpaid' ? !entry.paidOn : !!entry.paidOn, 'Choose a payment date for each paid charge.')
 
@@ -84,6 +85,7 @@ export const stockPurchaseSchema = z.object({
   id: z.uuid(),
   supplierId: z.uuid().optional(),
   supplierRecordId: z.uuid().optional(),
+  registerMinor: z.int().nonnegative().optional(),
   countInMoneyOut: z.boolean().optional(),
   charges: z.array(stockChargeSchema).max(maxStockCharges).optional(),
   supplierDate: z.iso.date().optional(),
@@ -105,7 +107,7 @@ export const checkoutPurchaseSchema = stockPurchaseSchema.extend({
 
 export const purchaseCorrectionSchema = stockPurchaseSchema.pick({
   supplierId: true, supplierRecordId: true, supplierDate: true, reference: true, note: true,
-  charges: true, countInMoneyOut: true,
+  charges: true, countInMoneyOut: true, registerMinor: true,
 }).extend({
   purchaseId: z.uuid(),
   requestId: z.uuid(),

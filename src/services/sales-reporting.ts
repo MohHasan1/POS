@@ -159,6 +159,7 @@ export async function getSalesDashboard(now = new Date()): Promise<SalesDashboar
     moneyPaidMinor: moneyToPay.paidMinor,
     moneyToPayMinor: moneyToPay.remainingMinor,
     todayReceipts: todayActivity.salesReceived,
+    todayMoneyOut: todayActivity.moneyOut,
     todayPayments: {
       expensesMinor,
       ...(todayActivity.refundsPaid.cashMinor || todayActivity.refundsPaid.bankMinor ? {

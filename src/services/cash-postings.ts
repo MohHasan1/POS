@@ -1,5 +1,6 @@
 import type { CollectionAfterChangeHook, Payload, PayloadRequest } from 'payload'
 
+import { paymentFunding } from '@/lib/payment-funding'
 import { proratedMinor } from '@/lib/invoice-credit'
 import { moneyRelationId } from '@/lib/money-accounts'
 import { toMarketDateInput } from '@/lib/calendar'
@@ -30,7 +31,7 @@ export function cashPaymentTime(
 }
 
 type Posting =
-  Pick<CashLedger, 'effectiveAt' | 'kind' | 'note' | 'countryCode' | 'currencyCode' | 'cashMinor' | 'bankMinor' | 'cashVatMinor' | 'bankVatMinor'>
+  Pick<CashLedger, 'effectiveAt' | 'kind' | 'note' | 'countryCode' | 'currencyCode' | 'cashMinor' | 'bankMinor' | 'cashVatMinor' | 'bankVatMinor' | 'outsideMinor'>
 
 async function getActiveCashPosting(req: CashRequest, source: string) {
   const { docs } = await req.payload.find({
@@ -50,6 +51,7 @@ async function replaceCashPosting(req: CashRequest, source: string, previous: Ca
   if (
     previous && next && previous.effectiveAt === next.effectiveAt &&
     previous.cashMinor === next.cashMinor && previous.bankMinor === next.bankMinor &&
+    (previous.outsideMinor ?? 0) === (next.outsideMinor ?? 0) &&
     previous.cashVatMinor === next.cashVatMinor && previous.bankVatMinor === next.bankVatMinor
   ) return
 
@@ -61,6 +63,7 @@ async function replaceCashPosting(req: CashRequest, source: string, previous: Ca
     await req.payload.create({
       collection: 'cash-ledger', req, depth: 0,
       data: {
+        outsideMinor: previous.outsideMinor == null ? undefined : -previous.outsideMinor,
         cashMinor: -previous.cashMinor,
         bankMinor: -previous.bankMinor,
         kind: 'correction',
@@ -83,6 +86,8 @@ async function replaceCashPosting(req: CashRequest, source: string, previous: Ca
 
 type AutomaticPosting = {
   account?: CashAccount
+  registerMinor?: number | null
+  outgoing?: boolean
   amount: number
   date: string
   market: MarketProfile
@@ -102,8 +107,10 @@ async function syncCashPosting(
   const { market, account } = input
   const effectiveAt = input.exactTime ? input.date
     : cashPaymentTime(input.date, market, new Date(), current?.effectiveAt)
-  const next = account && input.amount ? {
-    ...cashDeltas(account, input.amount),
+  const funding = input.outgoing ? paymentFunding(-input.amount, account, input.registerMinor) : undefined
+  const next = (account || funding) && input.amount ? {
+    ...(funding ? { cashMinor: -funding.register, bankMinor: -funding.bank, outsideMinor: -funding.outside }
+      : cashDeltas(account!, input.amount)),
     ...(input.vatMinor != null && { cashVatMinor: account === 'cash' ? input.vatMinor : 0, bankVatMinor: account === 'bank' ? input.vatMinor : 0 }),
     kind: kind === 'moneyAdvance' ? (input.amount > 0 ? 'income' as const : 'outflow' as const)
       : kind === 'stockPurchase' ? 'outflow' as const : kind,
@@ -113,7 +120,7 @@ async function syncCashPosting(
     currencyCode: market.currencyCode,
   } : undefined
   const apply = () => replaceCashPosting(req, source, current, next)
-  if (!current || (kind !== 'stockPurchase' && kind !== 'expense' && kind !== 'payment') ||
+  if (!current || !['stockPurchase', 'expense', 'payment', 'payroll'].includes(kind) ||
       (kind === 'payment' && input.amount > 0)) return apply()
 
   // An edited payment can affect two days. Keep the counted amounts and adjust
@@ -190,6 +197,7 @@ export async function rescheduleInvoiceReceipt(req: CashRequest, invoice: Invoic
 
 export function postDirectStockPayment(req: CashRequest, purchase: StockPurchase, account: CashAccount) {
   return syncCashPosting(req, 'stockPurchase', purchase.id, {
+    outgoing: !purchase.excludeFromCash, registerMinor: purchase.registerMinor,
     account: purchase.excludeFromCash ? undefined : account, amount: -purchase.totalMinor, date: purchase.postedAt, exactTime: true,
     market: getDocumentMarket(purchase), note: purchase.number,
   })
@@ -246,7 +254,8 @@ export const syncCashInvoiceTracking: CollectionAfterChangeHook<MoneyAccount> = 
 
 export const postCashPayment: CollectionAfterChangeHook<MoneyPayment> = async ({ doc, previousDoc, operation, req, context }) => {
   const amountChanged = operation === 'update' && previousDoc.amountMinor !== doc.amountMinor
-  if (doc.status === 'voided' || amountChanged || doc.excludeFromCash) {
+  const fundingChanged = operation === 'update' && previousDoc.registerMinor !== doc.registerMinor
+  if (doc.status === 'voided' || amountChanged || doc.excludeFromCash || fundingChanged) {
     const expense = await req.payload.count({
       collection: 'expenses', req, where: { cashPayment: { equals: doc.id } },
     })
@@ -271,6 +280,8 @@ export const postCashPayment: CollectionAfterChangeHook<MoneyPayment> = async ({
   }
   await syncCashPosting(req, 'payment', doc.id, {
     vatMinor,
+    outgoing: doc.direction === 'weOwe' && doc.status === 'confirmed' && !doc.excludeFromCash,
+    registerMinor: doc.registerMinor,
     account: doc.status === 'confirmed' && !doc.excludeFromCash ? cashAccountForPayment(doc.paymentMethod) : undefined,
     amount: doc.direction === 'owedToUs' ? doc.amountMinor : -doc.amountMinor,
     date: doc.paymentDate, market: getDocumentMarket(doc), note: doc.personSnapshot.name,
@@ -292,15 +303,19 @@ export const postCashExpense: CollectionAfterChangeHook<Expense> = async ({ doc,
     }
     const source = await getActiveCashPosting(req, `payment:${link}`)
     const account = cashAccountForPayment(doc.paymentMethod)
-    const expected = account ? cashDeltas(account, -doc.totalMinor) : null
-    if (!source || !expected || source.cashMinor !== expected.cashMinor ||
-        source.bankMinor !== expected.bankMinor || source.countryCode !== doc.countryCode ||
+    const expected = paymentFunding(doc.totalMinor, doc.paymentMethod, doc.registerMinor)
+    if (!source || payment.direction !== 'weOwe' || payment.status !== 'confirmed' ||
+        account !== cashAccountForPayment(payment.paymentMethod) || source.cashMinor !== -expected.register ||
+        source.bankMinor !== -expected.bank || (source.outsideMinor ?? 0) !== -expected.outside ||
+        source.countryCode !== doc.countryCode ||
         toMarketDateInput(source.effectiveAt, getDocumentMarket(doc)) !==
         toMarketDateInput(doc.paidAt || doc.billDate, getDocumentMarket(doc))) {
       throw new Error('Choose a Money payment with the same date, amount, and payment method.')
     }
   }
   await syncCashPosting(req, 'expense', doc.id, {
+    outgoing: !link && !doc.excludeFromCash && doc.status === 'confirmed' && doc.paymentStatus === 'paid',
+    registerMinor: doc.registerMinor,
     account: !link && !doc.excludeFromCash && doc.status === 'confirmed' && doc.paymentStatus === 'paid'
       ? cashAccountForPayment(doc.paymentMethod) : undefined,
     amount: -doc.totalMinor,
@@ -314,7 +329,7 @@ export const postCashExpense: CollectionAfterChangeHook<Expense> = async ({ doc,
 export const postCashPayroll: CollectionAfterChangeHook<EmployeePayrollEntry> = async ({ doc, req }) => {
   if (doc.entryType !== 'payout') return doc
   await syncCashPosting(req, 'payroll', doc.id, {
-    account: cashAccountForPayment(doc.paymentMethod), amount: -doc.amountMinor,
+    outgoing: true, account: cashAccountForPayment(doc.paymentMethod), amount: -doc.amountMinor,
     date: doc.entryDate, market: getDocumentMarket(doc), note: doc.employeeSnapshot.name,
   })
   return doc

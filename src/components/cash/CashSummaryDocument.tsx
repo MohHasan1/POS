@@ -4,13 +4,15 @@ import { ReportSalesPayments } from '@/components/reports/ReportSalesPayments'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { BusinessReport } from '@/lib/business-report-types'
 import { formatMarketDate, formatMarketDateTime, todayDateInput } from '@/lib/calendar'
+import { FinancialOverview } from './FinancialOverview'
 import { summarizeSalesPayments } from '@/lib/cash'
 import type { CashClosingReview } from '@/lib/cash-closing-review'
-import { bankClosingFigures, cashBalanceRows, cashClosingFigures, cashDrawerFigures, cashForTomorrowAllocation, cashMovementLabels, cashReportPeriodLabels, cashShiftLabel, cashSummaryFigures, combinedAmount, eveningCashCarryoverFigures, eveningCashResultFigures, openingBalanceRows, ownerWithdrawalSections } from '@/lib/cash-summary-view'
+import { bankClosingFigures, cashBalanceRows, cashClosingFigures, cashDrawerFigures, cashForTomorrowAllocation, cashReportPeriodLabels, cashShiftLabel, cashSummaryFigures, combinedAmount, eveningCashCarryoverFigures, eveningCashResultFigures, openingBalanceRows, ownerWithdrawalSections } from '@/lib/cash-summary-view'
 import type { Dictionary, Locale } from '@/lib/localization'
 import { marketLocale } from '@/lib/market'
 import { formatMoney } from '@/lib/money'
 import type { CashClosingReport } from '@/services/cash-closing'
+import { CashMovementDetails, cashMovementTitle } from './CashMovementDetails'
 import type { CashReport } from '@/services/cash-report'
 
 import { CashClosingReviewDetails } from './CashClosingReviewDetails'
@@ -39,7 +41,6 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
     ? `${rangeStart} – ${rangeEnd}` : rangeStart || dictionary.allTime
   const { sales, productCosts, payments, salesAfterPayments, profitAfterProductCosts,
     profit, totalProfitExpenses, profitExpenses, profitNote } = cashSummaryFigures(cash, summary, filter.period, dictionary, market)
-  const movementLabels = cashMovementLabels(copy)
   const { activity, shiftSummaries, view } = cash
   const isTotal = view.shift === 'total'
   const isEvening = view.shift === 'evening'
@@ -56,6 +57,8 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
       headerDetail={view.available ? cashShiftLabel(view.shift, dictionary) : undefined}>
       <section className="professional-report-section space-y-3">
         <h2 className="text-base font-bold">{dictionary.reportSummary}</h2>
+        <FinancialOverview cash={cash} dictionary={dictionary} money={money} withVat={excludesVat}
+          profit={isTotal ? profit.at(-1)?.value : undefined} print />
         {drawer ? (
           <>
             {drawer.cashOpening && <ProfessionalReportMetrics title={copy.cashCarryover} columns={2} items={metricValues(drawer.cashOpening)} />}
@@ -71,7 +74,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
         {isTotal && (
           <>
             <ProfessionalReportMetrics title={copy.sales} items={metricValues([...sales, ...productCosts])} />
-            <ProfessionalReportMetrics title={dictionary.expenses} items={metricValues([
+            <ProfessionalReportMetrics title={dictionary.funding.cashOnly} items={metricValues([
               ...payments, { label: copy.salesAfterPayments, value: salesAfterPayments },
             ])} />
             <ProfessionalReportMetrics title={copy.profit} items={metricValues([...profitAfterProductCosts, ...profit.slice(1)])} />
@@ -145,6 +148,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
       {closing && isTotal && (
         <section className="professional-report-section report-avoid-break">
           <h2 className="mb-2 text-base font-bold">{copy.dailyClosing}</h2>
+          {excludesVat && <p className="text-xs">{closing.physicalCount ? dictionary.funding.cashHelp : dictionary.funding.legacyHelp}</p>}
           {closingReview || closing.review?.confirmedAt ? (
             <>
               <p className="mb-2 text-xs text-muted-foreground">{copy.closingSavedAt.replace('{date}', date(closing.createdAt))}</p>
@@ -181,19 +185,22 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
                 <TableHead className="h-auto p-1.5">{dictionary.note}</TableHead>
                 <TableHead className="h-auto p-1.5 text-right">{copy.hand}</TableHead>
                 <TableHead className="h-auto p-1.5 text-right">{dictionary.payrollBank}</TableHead>
+                <TableHead className="h-auto p-1.5 text-right">{dictionary.funding.outside}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {activity.history.map((movement) => (
                 <TableRow key={movement.id} className="professional-report-row border-b border-black/20">
                   <TableCell className="p-1.5 whitespace-nowrap">{date(movement.effectiveAt)}</TableCell>
-                  <TableCell className="p-1.5 font-medium">{movement.stockPurchasePayment ? copy.stockPurchasesPaid : movementLabels[movement.kind]}</TableCell>
+                  <TableCell className="p-1.5 font-medium">{cashMovementTitle(movement, dictionary)}</TableCell>
                   {movement.shift && <TableCell className="p-1.5">{movement.shift === 'morning' ? copy.shiftMorning : copy.shiftEvening}</TableCell>}
                   <TableCell className="p-1.5 wrap-anywhere whitespace-normal">
+                    <CashMovementDetails row={movement} dictionary={dictionary} />
                     {movement.creditNoteId ? <Link href={`/credit-notes/${movement.creditNoteId}`}>{movement.note}</Link> : movement.note}
                   </TableCell>
                   <TableCell className="p-1.5 text-right tabular-nums">{money(movement.cashMinor || null)}</TableCell>
                   <TableCell className="p-1.5 text-right tabular-nums">{money(movement.bankMinor || null)}</TableCell>
+                  <TableCell className="p-1.5 text-right tabular-nums">{money(movement.outsideMinor || null)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

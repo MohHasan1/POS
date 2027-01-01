@@ -548,7 +548,7 @@ export async function createMoneyPaymentInTransaction(
   const payload = await getPayload({ config })
   const account = await payload.findByID({ collection: 'money-accounts', id: input.accountId, req })
   if (account.status !== 'confirmed') throw new Error('Payments cannot be added to a voided record.')
-  if (input.countInMoneyOut === false && account.direction !== 'weOwe') {
+  if ((input.countInMoneyOut === false || input.registerMinor != null) && account.direction !== 'weOwe') {
     throw new Error('Only outgoing payments can be excluded from money out.')
   }
   const additions = await getRecordAdditions(payload, account, req)
@@ -601,7 +601,10 @@ export async function createMoneyPaymentInTransaction(
       paymentDetails: paymentDetails(input, profile),
       paymentGroupId,
       stockPurchase: stockPurchaseId,
-      excludeFromCash: input.countInMoneyOut === false,
+      registerMinor: input.registerMinor ?? (account.direction === 'weOwe' && input.countInMoneyOut !== false
+        ? input.paymentMethod === 'cash' ? input.amountMinor : 0
+        : undefined),
+      excludeFromCash: input.registerMinor == null && input.countInMoneyOut === false,
       paymentMethod: input.paymentMethod,
       personSnapshot: { name: account.personSnapshot.name },
       receiptVoucher: voucher?.id,
@@ -663,14 +666,19 @@ export async function updateReceivedMoneyPaymentAmount({ paymentId, expectedAmou
 }
 
 export async function saveMoneyPaymentCorrection(
-  req: CashRequest, account: MoneyAccount, payment: MoneyPayment, amountMinor: number, note: string | null, countInMoneyOut?: boolean,
+  req: CashRequest, account: MoneyAccount, payment: MoneyPayment, amountMinor: number, note: string | null, countInMoneyOut?: boolean, registerMinor?: number,
 ) {
   const voucherId = relationshipId(payment.receiptVoucher)
   const replacement = voucherId
     ? await replacePaymentReceipt({ ...payment, note }, account, amountMinor, voucherId, req)
     : undefined
+  const wasFullyCash = payment.paymentMethod === 'cash' && payment.registerMinor === payment.amountMinor
+  if (registerMinor == null && countInMoneyOut == null && wasFullyCash) registerMinor = amountMinor
   return req.payload.update({ collection: 'money-payments', id: payment.id, req, depth: 0, data: {
-    amountMinor, note, ...(countInMoneyOut !== undefined && { excludeFromCash: !countInMoneyOut }), ...(replacement && { receiptVoucher: replacement.id }),
+    amountMinor, note,
+    ...(registerMinor != null ? { registerMinor, excludeFromCash: false }
+      : countInMoneyOut !== undefined ? { excludeFromCash: !countInMoneyOut, registerMinor: null } : {}),
+    ...(replacement && { receiptVoucher: replacement.id }),
   } })
 }
 

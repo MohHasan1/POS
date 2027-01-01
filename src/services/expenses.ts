@@ -129,6 +129,7 @@ async function templateData(input: ExpenseTemplateInput) {
     throw new Error('VAT cannot exceed the bill total.')
   }
   return {
+    affectsProfit: input.affectsProfit ?? true,
     active: input.active,
     category: input.categoryId,
     defaultTotalMinor: input.defaultTotalMinor,
@@ -179,6 +180,9 @@ function validateRecordAmounts(input: ExpenseRecordInput, taxMode: string) {
   if (!Number.isSafeInteger(vatMinor) || vatMinor < 0 || vatMinor > input.totalMinor) {
     throw new Error('VAT cannot exceed the bill total.')
   }
+  if (input.paymentStatus === 'unpaid' && (input.registerMinor != null || input.cashPaymentId)) {
+    throw new Error('Choose a paid expense before entering a payment source.')
+  }
   if (input.paymentStatus === 'paid' && !input.paidAt) {
     throw new Error('Choose the payment date for a paid bill.')
   }
@@ -189,9 +193,19 @@ async function recordData(input: ExpenseRecordInput, req?: Partial<PayloadReques
   const profile = await expenseMarket(req)
   const category = await activeCategory(input.categoryId, req)
   const amounts = validateRecordAmounts(input, profile.taxMode)
+  if (input.paymentStatus === 'paid' && input.paidAt && input.paidAt > todayDateInput(profile)) {
+    throw new Error('The payment date cannot be in the future.')
+  }
+  const payment = input.cashPaymentId ? await (req?.payload ?? await getPayload({ config })).findByID({
+    collection: 'money-payments', id: input.cashPaymentId, req, depth: 0,
+  }) : null
   return {
     ...amounts,
     billDate: dateInputToISOString(input.billDate, profile),
+    affectsProfit: input.affectsProfit ?? true,
+    registerMinor: input.paymentStatus === 'paid'
+      ? input.registerMinor ?? payment?.registerMinor ?? (input.paymentMethod && input.paymentMethod !== 'cash' ? 0 : input.totalMinor)
+      : null,
     cashPayment: input.paymentStatus === 'paid' ? input.cashPaymentId ?? null : null,
     category: category.id,
     categorySnapshot: { name: category.name },
@@ -264,6 +278,7 @@ export async function getDueExpenseOccurrences(): Promise<DueExpenseOccurrence[]
             categoryName,
             dueDate,
             market: profile,
+            affectsProfit: template.affectsProfit ?? true,
             name: template.name,
             note: normalizeOptional(template.note),
             templateId: template.id,
@@ -312,6 +327,7 @@ export async function confirmExpenseOccurrence(
         billDate: dueDate,
         categoryId,
         name: template.name,
+        affectsProfit: input.affectsProfit ?? template.affectsProfit ?? true,
         vendor: input.vendor || template.vendor || undefined,
       })),
       occurrenceKey: expenseOccurrenceKey(template.id, dueDate),
@@ -367,7 +383,10 @@ export async function updateExpense(
   const current = await payload.findByID({ collection: 'expenses', id })
   if (current.stockPurchase) throw new Error('Edit this charge on the purchase page.')
   if (current.status !== 'confirmed') throw new Error('Only confirmed expenses can be edited.')
-  const data = await recordData({ ...input, idempotencyKey: current.idempotencyKey })
+  const data = await recordData({
+    ...input, affectsProfit: input.affectsProfit ?? current.affectsProfit ?? true, idempotencyKey: current.idempotencyKey,
+  })
+  if (current.excludeFromCash) data.registerMinor = null
   return payload.update({
     collection: 'expenses',
     id,

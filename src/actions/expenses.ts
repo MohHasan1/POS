@@ -30,6 +30,7 @@ import {
 const optionalText = (maxLength: number) => z.string().trim().max(maxLength).optional()
 
 const templateSchema = z.object({
+  affectsProfit: z.boolean().optional(),
   active: z.boolean(),
   categoryId: z.uuid(),
   defaultTotalMinor: z.number().int().positive(),
@@ -47,6 +48,8 @@ const templateSchema = z.object({
 })
 
 const recordSchema = z.object({
+  affectsProfit: z.boolean().optional(),
+  registerMinor: z.int().nonnegative().optional(),
   billDate: z.iso.date(),
   cashPaymentId: z.uuid().nullable().optional(),
   categoryId: z.uuid(),
@@ -97,12 +100,12 @@ export async function getQuickExpenseOptionsAction(): Promise<ActionResult<{
 
 export async function getQuickExpensePaymentsAction(input: {
   date: string
-  method: 'cash' | 'bank'
+  method: 'cash' | 'bank' | 'other'
   amountMinor: number
 }): Promise<ActionResult<ExpenseCashLink[]>> {
   await requirePosAccess()
   const parsed = z.object({
-    date: z.iso.date(), method: z.enum(['cash', 'bank']), amountMinor: z.int().positive(),
+    date: z.iso.date(), method: z.enum(['cash', 'bank', 'other']), amountMinor: z.int().positive(),
   }).safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
   try {
