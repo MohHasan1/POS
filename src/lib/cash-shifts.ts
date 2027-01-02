@@ -5,6 +5,10 @@ import type { CashLedger } from '@/payload-types'
 export const cashWorkShifts = ['morning', 'evening'] as const
 export type CashWorkShift = (typeof cashWorkShifts)[number]
 export type CashShift = 'total' | CashWorkShift
+export type CashProfitWindow = {
+  range: BusinessReportRange
+  postingTimes: ReadonlyMap<string, string>
+}
 
 export function cashMovementShift(row: Pick<CashLedger, 'effectiveAt' | 'shiftOverride'>, handoverAt: string): CashWorkShift {
   return row.shiftOverride ?? (row.effectiveAt < handoverAt ? 'morning' : 'evening')

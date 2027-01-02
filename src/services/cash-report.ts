@@ -349,6 +349,13 @@ export async function getCashReport(
   const { range, ...view } = cashShiftView(requestedShift ?? 'total', viewDay, today, handoverAt, selected)
   const storedRows = rowsThrough(docs, selected, now)
   const rangeTime = cashShiftTimes(storedRows, dayStart, handoverAt)
+  // Use the full day, including postings outside the current history page.
+  const profitWindow = view.shift === 'total' ? undefined : {
+    range,
+    postingTimes: new Map(storedRows.flatMap((row) =>
+      row.effectiveAt >= dayStart && row.activeSource && (row.kind === 'payment' || row.kind === 'expense')
+        ? [[row.activeSource, rangeTime(row)] as const] : [])),
+  }
   const openings = docs.filter(({ kind }) => kind === 'opening')
     .map((row) => snapshot && row.updatedAt > snapshot.recordedThrough ? originalOpeningAmounts(row) : row)
   const usesVat = market.taxMode === 'saudiVat'
@@ -427,6 +434,7 @@ export async function getCashReport(
   }))
   return {
     view,
+    profitWindow,
     shiftSummaries,
     moneyOut,
     physical: physical ? {

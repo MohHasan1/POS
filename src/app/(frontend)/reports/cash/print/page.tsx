@@ -8,9 +8,8 @@ import { cashShiftFilter } from '@/lib/cash-shifts'
 import { cashReportFilter, cashReportPeriodLabels, cashShiftLabel, cashSummaryHref, cashSummaryPath } from '@/lib/cash-summary-view'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
-import { getBusinessReport } from '@/services/business-reporting'
 import { getCashClosingForReport } from '@/services/cash-closing'
-import { getCashReport } from '@/services/cash-report'
+import { getCashSummary } from '@/services/cash-summary'
 
 export const metadata: Metadata = { title: 'Cash Summary PDF' }
 
@@ -21,9 +20,8 @@ export default async function CashSummaryPrintPage({ searchParams }: {
   await requirePosAccess(`${cashSummaryPath}/print`, params)
   const filter = cashReportFilter(params)
   const { dictionary, locale } = await getDictionary()
-  const report = await getBusinessReport(filter, locale)
+  const { cash, business: report } = await getCashSummary(filter, locale, 'all', cashShiftFilter(params.shift))
   const now = new Date(report.generatedAt)
-  const cash = await getCashReport(filter, report.market, 'all', now, undefined, cashShiftFilter(params.shift))
   const { shift } = cash.view
   const closing = cash.singleDay ? await getCashClosingForReport(filter, report.market, now, cash.dayClosing, cash.physicalDayClosing) : null
   const periodLabel = cashReportPeriodLabels(dictionary)[filter.period]

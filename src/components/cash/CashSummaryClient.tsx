@@ -38,7 +38,7 @@ import { CashSummaryFilters } from './CashSummaryFilters'
 
 export function CashSummaryClient({ cash, closing, dictionary, filter, locale, market, review, summary, today, warnings, fundingReview, profitBySource }: {
   cash: CashReport
-  profitBySource?: import('@/lib/profit-by-source').ProfitBySource
+  profitBySource: import('@/lib/profit-by-source').ProfitBySource
   fundingReview: FundingReview
   closing: CashClosingReport | null
   dictionary: Dictionary
@@ -46,9 +46,9 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
   locale: Locale
   market: MarketProfile
   review: CashSaleReview | null
-  summary?: BusinessReportSummary
+  summary: BusinessReportSummary
   today: string
-  warnings?: BusinessReportWarnings
+  warnings: BusinessReportWarnings
 }) {
   const copy = dictionary.cashSummary
   const router = useRouter()
@@ -69,7 +69,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
   const movementDate = view.day ?? today
   const canReconcile = Boolean(cash.startedAt) && movementDate === today && (view.shift !== 'morning' || !view.handoverAt)
   const openingBalances = isEvening ? [] : openingBalanceRows(cash, dictionary, allocation)
-  const figures = summary && cashSummaryFigures(cash, summary, filter.period, dictionary, market)
+  const figures = cashSummaryFigures(cash, summary, filter.period, dictionary, market)
 
   const unclassified = review?.legacy.reduce((sum, invoice) => sum + invoice.totalMinor, 0) ?? 0
   return (
@@ -80,8 +80,8 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
       <CashShiftNavigation view={view} filter={filter} dictionary={dictionary} formatDate={date} />
 
       <FinancialOverview cash={cash} dictionary={dictionary} money={money} withVat={saudiVat}
-        profit={figures?.profit.at(-1)?.value} />
-      {summary && profitBySource && <ProfitBySource report={{ summary, filter, profitBySource }} dictionary={dictionary} money={money} />}
+        profit={figures.profit.at(-1)?.value} />
+      <ProfitBySource report={{ summary, filter, profitBySource }} beforeSalary={!isTotal} dictionary={dictionary} money={money} />
       <FundingReviewList entries={fundingReview} dictionary={dictionary} money={money} date={date} onSaved={() => router.refresh()} />
       {cash.singleDay
         ? <CashDrawerSummary report={cash} allocation={allocation} nextDayCash={nextDayCash}
@@ -93,7 +93,7 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
         <CashShiftSummaries {...shiftSummaries} allocation={allocation} isToday={view.day === today} dictionary={dictionary} money={money} />
       )}
 
-      {figures && (
+      {isTotal && (
         <>
           <section className="space-y-3">
             <h2 className="font-semibold">{copy.sales}</h2>
@@ -166,31 +166,29 @@ export function CashSummaryClient({ cash, closing, dictionary, filter, locale, m
           onSaved={() => router.refresh()} />
       )}
 
-      {figures && (
-        <section className="space-y-3">
-          <h2 className="font-semibold">{copy.profit}</h2>
-          <SubtractionCards values={figures.profitAfterProductCosts} money={money} formula={copy.productCostFormula} />
-          <SubtractionCards values={figures.profit} money={money} formula={copy.profitFormula} />
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-            <span>{dictionary.totalExpenses}</span>
-            <strong className="tabular-nums">{money(figures.totalProfitExpenses)}</strong>
-          </div>
-          {figures.profitNote && <p className="text-sm text-muted-foreground">{figures.profitNote}</p>}
-          {figures.profitExpenses.length > 0 && (
-            <SettingsSection title={dictionary.expenseBreakdown}>
-              <dl className="space-y-2 text-sm">
-                {figures.profitExpenses.map(({ label, value }) => (
-                  <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <dt>{label}</dt>
-                    <dd className="font-medium tabular-nums">{money(value)}</dd>
-                  </div>
-                ))}
-              </dl>
-            </SettingsSection>
-          )}
-          {warnings && warnings.missingCostLines > 0 && <p className="text-sm text-muted-foreground">{copy.costWarning}</p>}
-        </section>
-      )}
+      <section className="space-y-3">
+        <h2 className="font-semibold">{copy.profit}</h2>
+        <SubtractionCards values={figures.profitAfterProductCosts} money={money} formula={copy.productCostFormula} />
+        <SubtractionCards values={figures.profit} money={money} formula={copy.profitFormula} />
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+          <span>{dictionary.totalExpenses}</span>
+          <strong className="tabular-nums">{money(figures.totalProfitExpenses)}</strong>
+        </div>
+        {figures.profitNote && <p className="text-sm text-muted-foreground">{figures.profitNote}</p>}
+        {figures.profitExpenses.length > 0 && (
+          <SettingsSection title={dictionary.expenseBreakdown}>
+            <dl className="space-y-2 text-sm">
+              {figures.profitExpenses.map(({ label, value }) => (
+                <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <dt>{label}</dt>
+                  <dd className="font-medium tabular-nums">{money(value)}</dd>
+                </div>
+              ))}
+            </dl>
+          </SettingsSection>
+        )}
+        {warnings.missingCostLines > 0 && <p className="text-sm text-muted-foreground">{copy.costWarning}</p>}
+      </section>
 
       <CashMovementHistory cash={cash} filter={filter} dictionary={dictionary} moneyLocale={moneyLocale}
         date={date} money={money} onSaved={() => router.refresh()} />

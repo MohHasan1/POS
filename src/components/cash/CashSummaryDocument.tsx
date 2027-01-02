@@ -59,8 +59,8 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
       <section className="professional-report-section space-y-3">
         <h2 className="text-base font-bold">{dictionary.reportSummary}</h2>
         <FinancialOverview cash={cash} dictionary={dictionary} money={money} withVat={excludesVat}
-          profit={isTotal ? profit.at(-1)?.value : undefined} print />
-        {isTotal && <ProfitBySource report={report} dictionary={dictionary} money={money} />}
+          profit={profit.at(-1)?.value} print />
+        <ProfitBySource report={report} beforeSalary={!isTotal} dictionary={dictionary} money={money} />
         {drawer ? (
           <>
             {drawer.cashOpening && <ProfessionalReportMetrics title={copy.cashCarryover} columns={2} items={metricValues(drawer.cashOpening)} />}
@@ -79,15 +79,15 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
             <ProfessionalReportMetrics title={dictionary.funding.cashOnly} items={metricValues([
               ...payments, { label: copy.salesAfterPayments, value: salesAfterPayments },
             ])} />
-            <ProfessionalReportMetrics title={copy.profit} items={metricValues([...profitAfterProductCosts, ...profit.slice(1)])} />
-            <p className="text-[8pt] text-muted-foreground">
-              <strong>{dictionary.totalExpenses} {money(totalProfitExpenses)}</strong>
-              {profitExpenses.map(({ label, value }) => ` · ${label} ${money(value)}`)}
-            </p>
-            {profitNote && <p className="text-[8pt] text-muted-foreground">{profitNote}</p>}
-            {report.warnings.missingCostLines > 0 && <p className="text-[8pt] text-muted-foreground">{copy.costWarning}</p>}
           </>
         )}
+        <ProfessionalReportMetrics title={copy.profit} items={metricValues([...profitAfterProductCosts, ...profit.slice(1)])} />
+        <p className="text-[8pt] text-muted-foreground">
+          <strong>{dictionary.totalExpenses} {money(totalProfitExpenses)}</strong>
+          {profitExpenses.map(({ label, value }) => ` · ${label} ${money(value)}`)}
+        </p>
+        {profitNote && <p className="text-[8pt] text-muted-foreground">{profitNote}</p>}
+        {report.warnings.missingCostLines > 0 && <p className="text-[8pt] text-muted-foreground">{copy.costWarning}</p>}
       </section>
 
       {isTotal && view.available && shiftSummaries && (

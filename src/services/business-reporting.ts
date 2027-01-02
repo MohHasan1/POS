@@ -19,6 +19,7 @@ import type {
   ProductBusinessMetric,
 } from '@/lib/business-report-types'
 import { toMarketDateInput } from '@/lib/calendar'
+import type { CashProfitWindow } from '@/lib/cash-shifts'
 import { marketLocale, type MarketProfile } from '@/lib/market'
 import { summarizeMoneyLedger } from '@/services/money'
 import type {
@@ -47,6 +48,7 @@ type ReportInvoice = Pick<Invoice, 'id' | 'invoiceNumber' | 'issuedAt' | 'employ
 }
 
 type ReportData = {
+  cashShift?: CashProfitWindow
   commissionOverrides: EmployeeCommissionOverride[]
   costOverrides: InvoiceCostOverride[]
   employees: Employee[]
@@ -168,6 +170,16 @@ function trendGranularity(
   return 'year'
 }
 
+function shiftEntryTime(
+  shift: CashProfitWindow | undefined, source: string, date: string, createdAt: string, market: MarketProfile,
+) {
+  if (!shift) return date
+  const posting = shift.postingTimes.get(source)
+  if (posting) return posting
+  // Unpaid bills have no posting. Use their entry time only on the original bill day.
+  return createdAt && toMarketDateInput(createdAt, market) === toMarketDateInput(date, market) ? createdAt : date
+}
+
 function calculatePeriod(
   data: ReportData,
   range: BusinessReportRange,
@@ -179,6 +191,8 @@ function calculatePeriod(
 ): CalculatedPeriod {
   const summary = emptySummary()
   const profitBySource = { cashMinor: 0, bankMinor: 0, otherMinor: 0 }
+  const activityRange = data.cashShift?.range ?? range
+  // Both shifts use the day's final payment split, including later receipts for a morning invoice.
   const cutoff = range.end && range.end < now.toISOString() ? range.end : now.toISOString()
   const funding = saleFunding(data.invoices, data.moneyAccounts ?? [], data.moneyPayments ?? [],
     data.creditNotes ?? [], data.receipts ?? new Map(), cutoff)
@@ -250,7 +264,7 @@ function calculatePeriod(
   for (const invoice of data.invoices) {
     const employeeId = relationshipId(invoice.employee)
     if (employeeFilter && employeeId !== employeeFilter) continue
-    if (!dateInBusinessRange(invoice.issuedAt, range)) continue
+    if (!dateInBusinessRange(invoice.issuedAt, activityRange)) continue
     if (!range.start) firstInvoiceTime = Math.min(firstInvoiceTime, Date.parse(invoice.issuedAt))
     if (invoice.originalInvoiceId) summary.creditsMinor = (summary.creditsMinor ?? 0) - invoice.totalMinor
     else summary.invoiceCount += 1
@@ -320,7 +334,8 @@ function calculatePeriod(
     addProfit(profitBySource, contribution, funding.get(invoice.originalInvoiceId ?? invoice.id))
   }
 
-  for (const entry of data.payrollEntries) {
+  // A shift includes commissions from its own sales. Monthly salaries belong to the full period.
+  for (const entry of data.cashShift ? [] : data.payrollEntries) {
     const employeeId = relationshipId(entry.employee)
     if (!employeeId || (employeeFilter && employeeId !== employeeFilter)) continue
     if (!dateInBusinessRange(entry.entryDate, range)) continue
@@ -340,6 +355,10 @@ function calculatePeriod(
   for (const expense of data.expenses) {
     if (expense.status !== 'confirmed' || !dateInBusinessRange(expense.billDate, range)) continue
     if (expense.stockPurchase || (expense.recordType !== 'capital' && !affectsOperatingProfit(expense))) continue
+    const paymentId = relationshipId(expense.cashPayment)
+    const source = paymentId ? 'payment:' + paymentId : 'expense:' + expense.id
+    const entryTime = shiftEntryTime(data.cashShift, source, expense.billDate, expense.createdAt, market)
+    if (!dateInBusinessRange(entryTime, activityRange)) continue
     const categoryName = expense.categorySnapshot.name
     const metric = expenseMetrics.get(categoryName) || {
       capitalMinor: 0,
@@ -366,7 +385,7 @@ function calculatePeriod(
         summary.variableExpenseMinor += expense.netMinor
         metric.variableMinor += expense.netMinor
       }
-      ensureTrend(expense.billDate).expenseMinor += expense.netMinor
+      ensureTrend(entryTime).expenseMinor += expense.netMinor
     }
     if (expense.paymentStatus === 'paid') metric.paidTotalMinor += expense.totalMinor
     else metric.unpaidTotalMinor += expense.totalMinor
@@ -377,11 +396,13 @@ function calculatePeriod(
     if (payment.direction !== 'weOwe' || payment.status !== 'confirmed' || payment.excludeFromCash ||
         !payment.affectsProfit || !payment.profitExpenseMinor || linkedPayments.has(payment.id) ||
         !dateInBusinessRange(payment.paymentDate, range) || payment.paymentDate >= cutoff) continue
+    const entryTime = shiftEntryTime(data.cashShift, 'payment:' + payment.id, payment.paymentDate, payment.createdAt, market)
+    if (!dateInBusinessRange(entryTime, activityRange)) continue
     const amount = payment.profitExpenseMinor
     summary.recordExpenseMinor += amount
     summary.expenseMinor += amount
     summary.variableExpenseMinor += amount
-    ensureTrend(payment.paymentDate).expenseMinor += amount
+    ensureTrend(entryTime).expenseMinor += amount
     const source = paymentFunding(payment.amountMinor, payment.paymentMethod, payment.registerMinor)
     addProfit(profitBySource, -amount, { cashMinor: source.register, bankMinor: source.bank, totalMinor: payment.amountMinor })
   }
@@ -592,10 +613,10 @@ export function buildBusinessReport(
     (total, product) => total + product.knownCostRevenueMinor,
     0,
   )
-  const comparison = ranges.comparison
+  const comparison = !data.cashShift && ranges.comparison
     ? calculatePeriod(data, ranges.comparison, market, granularity, now, undefined, displayLocale)
     : undefined
-  const isDaily = filter.period === 'today' || filter.period === 'yesterday'
+  const isDaily = !!data.cashShift || filter.period === 'today' || filter.period === 'yesterday'
   const employeeMetrics = isDaily
     ? detail.employeeMetrics.filter(
         ({ commissionMinor, invoiceCount, salesMinor }) =>
@@ -629,7 +650,7 @@ export function buildBusinessReport(
     },
     productMetrics: detail.productMetrics,
     range: ranges.selected,
-    sales: includeSales ? salesInRange(data, ranges.selected) : [],
+    sales: includeSales ? salesInRange(data, data.cashShift?.range ?? ranges.selected) : [],
     secondaryLanguage,
     summary: selected.summary,
     trend,
@@ -639,7 +660,7 @@ export function buildBusinessReport(
         ? Math.min(10_000, Math.round((knownRevenue * 10_000) / Math.max(selected.summary.netSalesMinor, knownRevenue)))
         : 10_000,
       missingCostLines: selected.missingCostLines,
-      unconfirmedSalaryCount: unconfirmedSalaryCount(data, ranges.selected, market, now),
+      unconfirmedSalaryCount: data.cashShift ? 0 : unconfirmedSalaryCount(data, ranges.selected, market, now),
     },
   }
 }
@@ -682,6 +703,7 @@ export async function getBusinessReport(
   interfaceLocale: 'bn' | 'en' = 'en',
   includeSales = false,
   asOf?: Date,
+  cashShift?: CashProfitWindow,
 ): Promise<BusinessReport> {
   const now = asOf ?? new Date()
   const payload = await getPayload({ config })
@@ -720,6 +742,7 @@ export async function getBusinessReport(
   ]))
   return buildBusinessReport(
     {
+      cashShift,
       commissionOverrides: commissionOverrides.docs,
       creditNotes,
       refunds: await getRefundsForNotes(payload, creditNotes.filter(({ refundDueMinor }) => refundDueMinor > 0).map(({ id }) => id)),

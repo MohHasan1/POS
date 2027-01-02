@@ -8,12 +8,10 @@ import { cashReportFilter, cashSummaryPath } from '@/lib/cash-summary-view'
 import { cashShiftFilter } from '@/lib/cash-shifts'
 import { getDictionary } from '@/lib/localization'
 import { requirePosAccess } from '@/lib/require-pos-access'
-import { getBusinessReport } from '@/services/business-reporting'
 import { getCashClosingForReport } from '@/services/cash-closing'
-import { getCashReport } from '@/services/cash-report'
+import { getCashSummary } from '@/services/cash-summary'
 import { getCashSaleReview } from '@/services/cash-sale-review'
 import { getFundingReview } from '@/services/funding-review'
-import { getMarketContext } from '@/services/settings'
 
 export const metadata: Metadata = { title: 'Cash Summary' }
 
@@ -24,13 +22,13 @@ export default async function CashSummaryPage({ searchParams }: {
   await requirePosAccess(cashSummaryPath, params)
   const filter = cashReportFilter(params)
   const page = Number(params.page)
-  const [{ dictionary, locale }, { profile: market }] = await Promise.all([getDictionary(), getMarketContext()])
+  const { dictionary, locale } = await getDictionary()
   const now = new Date()
+  const { cash, business } = await getCashSummary(filter, locale, Number.isSafeInteger(page) ? page : 1, cashShiftFilter(params.shift), now)
+  const { market } = business
   const today = todayDateInput(market, now)
-  const cash = await getCashReport(filter, market, Number.isSafeInteger(page) ? page : 1, now, undefined, cashShiftFilter(params.shift))
   const isTotal = cash.view.shift === 'total'
-  const [business, review, fundingReview, closing] = await Promise.all([
-    isTotal ? getBusinessReport(filter, locale, false, now) : null,
+  const [review, fundingReview, closing] = await Promise.all([
     isTotal ? getCashSaleReview(market) : null,
     isTotal ? getFundingReview(filter, market, now) : [],
     cash.singleDay ? getCashClosingForReport(filter, market, now, cash.dayClosing, cash.physicalDayClosing) : null,
@@ -41,7 +39,8 @@ export default async function CashSummaryPage({ searchParams }: {
       <ReportNavigation active="cash" dictionary={dictionary} />
       <CashSummaryClient key={JSON.stringify(filter)} dictionary={dictionary} locale={locale}
         today={today} filter={filter} market={market} closing={closing}
-        profitBySource={business?.profitBySource} summary={business?.summary} warnings={business?.warnings} cash={cash} review={review} fundingReview={fundingReview} />
+        profitBySource={business.profitBySource} summary={business.summary} warnings={business.warnings}
+        cash={cash} review={review} fundingReview={fundingReview} />
     </div>
   )
 }

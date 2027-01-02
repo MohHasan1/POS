@@ -2,14 +2,15 @@ import { MetricCards } from '@/components/cash/CashSummaryCards'
 import type { BusinessReport } from '@/lib/business-report-types'
 import type { Dictionary } from '@/lib/localization'
 
-export function ProfitBySource({ report, dictionary, money }: {
+export function ProfitBySource({ report, dictionary, money, beforeSalary }: {
   report: Pick<BusinessReport, 'profitBySource' | 'filter' | 'summary'>
   dictionary: Dictionary
   money: (amount: number) => string
+  beforeSalary?: boolean
 }) {
   const copy = dictionary.funding
   const { cashMinor, bankMinor, otherMinor } = report.profitBySource
-  const daily = report.filter.period === 'today' || report.filter.period === 'yesterday'
+  const daily = beforeSalary || report.filter.period === 'today' || report.filter.period === 'yesterday'
   const total = daily ? report.summary.salesContributionMinor - report.summary.expenseMinor : report.summary.operatingProfitMinor
   const values = [
     { label: copy.cashProfit, value: cashMinor },

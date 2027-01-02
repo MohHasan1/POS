@@ -52,6 +52,11 @@ export function MoneyOutBreakdown({ out, dictionary, money, print, children }: {
 }) {
   const copy = dictionary.funding
   const cash = dictionary.cashSummary
+  const sources = [
+    { label: copy.registerAmount, value: out.registerMinor },
+    { label: copy.bank, value: out.bankMinor },
+    { label: copy.outside, value: out.outsideMinor },
+  ].filter(({ value }) => value !== 0)
   const categories = [
     { label: copy.profitExpenses, value: out.profitExpensesMinor },
     { label: copy.otherExpenses, value: out.otherExpensesMinor },
@@ -61,27 +66,20 @@ export function MoneyOutBreakdown({ out, dictionary, money, print, children }: {
     { label: cash.refundsPaid, value: out.refundsMinor },
     { label: copy.withdrawals, value: out.withdrawalsMinor },
     { label: cash.otherOut, value: out.otherMinor },
-  ]
+  ].filter(({ value }) => value !== 0)
   const transfers = [
     { label: copy.cashToBank, value: out.cashToBankMinor },
     { label: copy.bankToCash, value: out.bankToCashMinor },
     { label: copy.held, value: out.heldByOwnerMinor },
   ].filter(({ value }) => value !== 0)
+  if (!sources.length && !categories.length && !transfers.length && !children) return null
   const details = (
-    <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">{copy.breakdown}</p>
-      <div className="grid gap-5 sm:grid-cols-2 print:grid-cols-2">
-        <FinancialRows title={copy.bySource} money={money} rows={[
-          { label: copy.registerAmount, value: out.registerMinor },
-          { label: copy.otherFunds, value: out.otherFundsMinor },
-          { label: copy.bank, value: out.bankMinor },
-          { label: copy.outside, value: out.outsideMinor },
-        ]} />
-        <FinancialRows title={copy.byCategory} money={money} rows={categories.filter(({ value }) => value !== 0)} />
-        {transfers.length > 0 && <FinancialRows title={copy.transfers} money={money} rows={transfers} />}
-        {children}
-      </div>
+    <div className="grid gap-5 sm:grid-cols-2 print:grid-cols-2">
+      {sources.length > 0 && <FinancialRows title={copy.bySource} money={money} rows={sources} />}
+      {categories.length > 0 && <FinancialRows title={copy.byCategory} money={money} rows={categories} />}
+      {transfers.length > 0 && <FinancialRows title={copy.transfers} money={money} rows={transfers} />}
+      {children}
     </div>
   )
-  return print ? details : <SettingsSection title={copy.details}>{details}</SettingsSection>
+  return print ? details : <SettingsSection title={children ? copy.details : copy.moneyOutDetails}>{details}</SettingsSection>
 }

@@ -318,7 +318,7 @@ export function openingBalanceRows(cash: CashReport, dictionary: Dictionary, all
 
 export function cashSummaryFigures(cash: CashReport, summary: BusinessReportSummary, period: BusinessReportPeriod, dictionary: Dictionary, market: MarketProfile) {
   const copy = dictionary.cashSummary
-  const daily = period === 'today' || period === 'yesterday'
+  const daily = cash.view.shift !== 'total' || period === 'today' || period === 'yesterday'
   const { activity } = cash
   const withVat = market.taxMode === 'saudiVat'
   const paid = cashPaymentTotals(activity.breakdown)

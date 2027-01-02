@@ -12,6 +12,7 @@ import { CashOwnerWithdrawals } from '@/components/cash/CashOwnerWithdrawals'
 import { CashEveningCarryover } from '@/components/cash/CashEveningCarryover'
 import { CashShiftSummaries } from '@/components/cash/CashShiftSummaries'
 import { CashSummaryDocument } from '@/components/cash/CashSummaryDocument'
+import { FinancialOverview } from '@/components/cash/FinancialOverview'
 import { resolveBusinessReportPeriod } from '@/lib/business-report-periods'
 import { dateInputToISOString, getPeriodBounds, shiftCalendarDate, todayDateInput, toMarketDateInput } from '@/lib/calendar'
 import { cashMovementDeltas, cashMovementExceedsBalance, cashMovementSchema, projectCashMovement } from '@/lib/cash'
@@ -25,6 +26,7 @@ import { getBusinessReport } from '@/services/business-reporting'
 import { closeCashDay, confirmCashClosingReview, getCashClosingForReport, getPreviousClosingCash } from '@/services/cash-closing'
 import { changeCashMovementShift, getCashMovementBalances, getCashReport, getCurrentCashBalances, getExpenseCashLinks, recordCashMovement, saveDailyCashOpening, startCashTracking, startEveningShift, summarizeCash } from '@/services/cash-report'
 import { cashPaymentTime } from '@/services/cash-postings'
+import { getCashSummary } from '@/services/cash-summary'
 import { classifyCashSales, confirmBankReceipt, correctSalePaymentMethod, getCashSaleReview, getInvoiceSaleReceipt } from '@/services/cash-sale-review'
 import { createEmployee } from '@/services/employees'
 import { createExpenseCategory, createVariableExpense, updateExpense, voidExpense } from '@/services/expenses'
@@ -114,7 +116,81 @@ describe('cash tracking with real source records', () => {
     }
   })
 
+  it('shows the bank balance as a fourth card and hides empty spending details', async () => {
+    const date = todayDateInput(market)
+    await saveDailyCashOpening({ date, cashMinor: 239_500, bankMinor: 8_000 })
+    const cash = await getCashReport({ period: 'today' }, market, 1)
+    const dictionary = dictionaryForLocale('en')
+    for (const print of [false, true]) {
+      const html = renderToStaticMarkup(createElement(FinancialOverview, {
+        cash, dictionary, print, withVat: true, profit: 0, money: (value: number) => (value / 100).toFixed(2),
+      }))
+      assert.equal(html.match(/data-slot="card"/g)?.length, 4)
+      assert.match(html, /data-slot="card-title"[^>]*>Bank balance \(excl\. VAT\)<\/h3>.*>80\.00<\/p>/)
+      assert.doesNotMatch(html, /By funding source|By payment type|Register cash|Money out details/)
+    }
+  })
+
   for (const profile of [MARKET_PROFILES.SA, MARKET_PROFILES.BD]) {
+    it(`calculates profit separately for each ${profile.countryCode} shift and prints the selected shift`, async () => {
+      await updateShopSettings({
+        countryCode: profile.countryCode, businessAddress: 'Fixture address', sellerNameEnglish: 'Shift profit',
+        sellerNameArabic: 'متجر الاختبار', vatNumber: '310000000000003',
+      })
+      const date = '2026-11-28'
+      const start = Date.parse(dateInputToISOString(date, profile))
+      const at = (hour: number) => new Date(start + hour * 3_600_000)
+      const filter = { period: 'custom', startDate: date, endDate: date } as const
+      const summary = (shift: 'morning' | 'evening' | 'total') => getCashSummary(filter, 'en', 1, shift)
+      await saveDailyCashOpening({ date, cashMinor: 4_000, bankMinor: 1_000 })
+      keep('cash-handovers', await startEveningShift(date, at(12)))
+      const product = keep('products', await createProduct({
+        nameEnglish: 'Shift sales', priceMinor: 10_000, unitCostMinor: 2_000, priceIncludesVat: false, vatCategory: 'standard',
+      }))
+      for (const [hour, cashAccount] of [[8, 'cash'], [12, 'bank']] as const) {
+        const { invoice } = await finalizeInvoiceWithSettlement({
+          idempotencyKey: randomUUID(), invoiceType: 'sales',
+          items: [{ productId: product.id, quantityMilliunits: 1_000, unitPriceMinor: 10_000 }],
+        }, { issuedAt: at(hour), cashAccount, entrySource: 'paperBackfill' })
+        keep('invoices', invoice)
+      }
+      const category = keep('expense-categories', await createExpenseCategory('Shift bills'))
+      const expense = keep('expenses', await createVariableExpense({
+        idempotencyKey: randomUUID(), billDate: date, paidAt: date, name: 'Utilities', categoryId: category.id,
+        totalMinor: 1_500, vatMinor: 0, paymentStatus: 'paid', paymentMethod: 'bank', affectsProfit: true,
+      }))
+      const supplier = keep('money-people', await createMoneyPerson({ name: 'Service provider' }))
+      const record = keep('money-accounts', await createMoneyAccount({
+        idempotencyKey: randomUUID(), direction: 'weOwe', kind: 'other',
+        recordDate: date, personId: supplier.id, originalAmountMinor: 500,
+      }))
+      keep('money-payments', await createMoneyPayment({
+        idempotencyKey: randomUUID(), paymentDate: date, paymentMethod: 'cash', accountId: record.id,
+        amountMinor: 500, affectsProfit: true,
+      }))
+      const expensePosting = (await summary('morning')).cash.activity.history.find(({ activeSource }) => activeSource === 'expense:' + expense.id)
+      assert(expensePosting)
+      await changeCashMovementShift({ movementId: expensePosting.id, shift: 'evening' })
+      const [morning, evening, total] = await Promise.all([summary('morning'), summary('evening'), summary('total')])
+      assert.deepEqual(morning.business.profitBySource, { cashMinor: 7_500, bankMinor: 0, otherMinor: 0 })
+      assert.deepEqual(evening.business.profitBySource, { cashMinor: 0, bankMinor: 6_500, otherMinor: 0 })
+      assert.equal(total.business.summary.operatingProfitMinor, 14_000)
+      for (const [shift, profit] of [[morning, 7_500], [evening, 6_500]] as const) {
+        const { cash, business } = shift
+        assert.equal(business.summary.invoiceCount, 1)
+        assert.equal(business.summary.netSalesMinor, 10_000)
+        assert.equal(business.summary.vatMinor, profile.countryCode === 'SA' ? 1_500 : 0)
+        assert.equal(business.summary.directCostMinor, 2_000)
+        assert.equal(business.summary.operatingProfitMinor, profit)
+        const html = renderToStaticMarkup(createElement(CashSummaryDocument, {
+          cash, report: business, closing: null, dictionary: dictionaryForLocale('en'), locale: 'en',
+        }))
+        assert.match(html, /Cash profit[\s\S]*Bank profit[\s\S]*Profit after expenses/)
+        assert(html.includes((profit / 100).toFixed(2)))
+        assert(!html.includes('140.00'))
+      }
+    })
+
     it(`splits one ${profile.timeZone} business day at the saved handover`, async () => {
       await updateShopSettings({
         businessAddress: 'Fixture address',
@@ -495,6 +571,8 @@ describe('cash tracking with real source records', () => {
       cash, closing: null, dictionary: dictionaryForLocale('en'), locale: 'en', report,
     }))
     for (const value of ['5,115.00', '1,115.00', '4,000.00', 'Cash in hand (excl. VAT)', 'Cash profit']) assert(html.includes(value))
+    assert.match(html, /By funding source[\s\S]*From register[\s\S]*Outside funds[\s\S]*By payment type/)
+    assert.doesNotMatch(html, /Register cash|Other funds|Source and payment types show the same spending/)
     assert(!html.includes('Physical cash incl. VAT'))
     assert.equal(report.profitBySource.cashMinor, report.summary.operatingProfitMinor)
     const netCash = 168_500 - sale.invoice.vatMinor
