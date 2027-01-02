@@ -65,5 +65,5 @@ export async function getTodayCashActivity(payload: Payload, market: MarketProfi
     rows = (await cashLedgerExcludingSalesVat(payload, [...history, ...docs], paymentSources, () => null, req))
       .filter(({ effectiveAt }) => effectiveAt >= start)
   }
-  return { ...summarizeCashActivity(rows, paymentSources).breakdown, moneyOut: summarizeMoneyOut(docs, paymentSources) }
+  return { ...summarizeCashActivity(rows, paymentSources).breakdown, moneyOut: summarizeMoneyOut(rows, paymentSources) }
 }

@@ -253,6 +253,7 @@ export const syncCashInvoiceTracking: CollectionAfterChangeHook<MoneyAccount> = 
 }
 
 export const postCashPayment: CollectionAfterChangeHook<MoneyPayment> = async ({ doc, previousDoc, operation, req, context }) => {
+  if (context.refreshingProfit) return doc
   const amountChanged = operation === 'update' && previousDoc.amountMinor !== doc.amountMinor
   const fundingChanged = operation === 'update' && previousDoc.registerMinor !== doc.registerMinor
   if (doc.status === 'voided' || amountChanged || doc.excludeFromCash || fundingChanged) {

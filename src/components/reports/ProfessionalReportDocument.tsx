@@ -6,6 +6,7 @@ import { formatMoney, formatQuantity } from '@/lib/money'
 import type { SalesPaymentsByAccount } from '@/lib/cash'
 
 import { ProfessionalReportLayout, ProfessionalReportMetrics } from './ProfessionalReportLayout'
+import { ProfitBySource } from './ProfitBySource'
 import { ReportSalesPayments } from './ReportSalesPayments'
 
 export function ProfessionalReportDocument({
@@ -158,6 +159,7 @@ export function ProfessionalReportDocument({
         <p>{dictionary.invoiceCredit.credits} · {money(report.summary.creditsMinor)}</p>
       </div> : null}
 
+      <ProfitBySource report={report} dictionary={dictionary} money={money} />
       <ReportSalesPayments print dictionary={dictionary} payments={salesPayments} money={money}
         excludesVat={report.market.taxMode === 'saudiVat'} />
 
@@ -346,6 +348,13 @@ export function ProfessionalReportDocument({
               </tr>
             </thead>
             <tbody>
+              {report.summary.recordExpenseMinor > 0 && <tr className="border-b border-black/20">
+                <td className="p-1.5 font-medium">{dictionary.funding.recordExpense}</td>
+                <td className="p-1.5 text-right">—</td>
+                <td className="p-1.5 text-right tabular-nums">{money(report.summary.recordExpenseMinor)}</td>
+                <td className="p-1.5 text-right">—</td>
+                <td className="p-1.5 text-right font-semibold tabular-nums">{money(report.summary.recordExpenseMinor)}</td>
+              </tr>}
               {report.expenseMetrics.map((metric) => (
                 <tr key={metric.categoryName} className="border-b border-black/20">
                   <td className="p-1.5 font-medium">{metric.categoryName}</td>

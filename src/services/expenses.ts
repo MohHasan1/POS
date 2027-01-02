@@ -278,7 +278,7 @@ export async function getDueExpenseOccurrences(): Promise<DueExpenseOccurrence[]
             categoryName,
             dueDate,
             market: profile,
-            affectsProfit: template.affectsProfit ?? true,
+            affectsProfit: template.affectsProfit ?? undefined,
             name: template.name,
             note: normalizeOptional(template.note),
             templateId: template.id,

@@ -15,7 +15,7 @@ import {
   voidExpenseAction,
 } from '@/actions/expenses'
 import { Badge } from '@/components/ui/badge'
-import { Checkbox } from '@/components/ui/checkbox'
+import { ProfitChoice } from '@/components/cash/ProfitChoice'
 import { affectsOperatingProfit } from '@/lib/payment-funding'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -82,7 +82,7 @@ function TemplateDialog({
   today: string
 }) {
   const router = useRouter()
-  const [affectsProfit, setAffectsProfit] = useState(template?.affectsProfit ?? true)
+  const [affectsProfit, setAffectsProfit] = useState<boolean | null>(template ? template.affectsProfit ?? true : null)
   const [name, setName] = useState(template?.name || '')
   const [categoryId, setCategoryId] = useState(
     relationId(template?.category) || categories.find(({ active }) => active)?.id || '',
@@ -110,6 +110,7 @@ function TemplateDialog({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (affectsProfit === null) return setError(dictionary.funding.chooseProfit)
     const defaultTotalMinor = decimalToMinor(amount, market)
     const defaultVatMinor = market.taxMode === 'none' ? 0 : decimalToMinor(vat, market)
     if (
@@ -331,10 +332,7 @@ function TemplateDialog({
             />
           </div>
           {error && <p className="text-sm text-destructive sm:col-span-2">{error}</p>}
-          <Label className="flex items-center gap-2 sm:col-span-2">
-            <Checkbox checked={affectsProfit} onCheckedChange={(checked) => setAffectsProfit(checked === true)} />
-            {dictionary.funding.affectsProfit}
-          </Label>
+          <ProfitChoice dictionary={dictionary} value={affectsProfit} onChange={setAffectsProfit} disabled={pending} />
           <DialogFooter className="sm:col-span-2">
             <Button type="button" variant="cancel" onClick={onClose}>
               {dictionary.cancel}

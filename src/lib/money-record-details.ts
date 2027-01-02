@@ -11,6 +11,7 @@ export type MoneyRecordDetails = z.input<typeof moneyRecordDetailsSchema>
 
 export const moneyEntryEditSchema = z.strictObject({
   registerMinor: z.int().nonnegative().optional(),
+  affectsProfit: z.boolean().optional(),
   countInMoneyOut: z.boolean().optional(),
   kind: z.enum(['opening', 'addition', 'payment']),
   accountId: z.uuid(),

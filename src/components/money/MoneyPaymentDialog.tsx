@@ -5,6 +5,10 @@ import { useRouter } from 'next/navigation'
 import { type FormEvent, useState, useTransition } from 'react'
 
 import { createMoneyPaymentAction, createSplitPaymentAction } from '@/actions/money'
+import { ProfitChoice } from '@/components/cash/ProfitChoice'
+import { dateInputToISOString } from '@/lib/calendar'
+import { previewPaymentExpense } from '@/lib/payment-profit'
+import { isLoan } from '@/lib/money-accounts'
 import { PaymentFundingFields, registerAmount } from '@/components/cash/PaymentFundingFields'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -46,6 +50,7 @@ export function MoneyPaymentDialog({
   const [note, setNote] = useState('')
   const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [funding, setFunding] = useState('register')
+  const [affectsProfit, setAffectsProfit] = useState<boolean | null>(null)
   const [createVoucher, setCreateVoucher] = useState(false)
   const [error, setError] = useState('')
   const [pending, startTransition] = useTransition()
@@ -62,6 +67,16 @@ export function MoneyPaymentDialog({
   const selected = allocations.filter(({ amountMinor }) => amountMinor > 0)
   const cashAndBankOnly = ordered.some(({ account, hasStockPurchases }) => (account.stockPurchase || hasStockPurchases) && draft[account.id] !== null)
 
+  const eligible = direction === 'weOwe' && paymentDate
+    ? ordered.reduce<number | null>((total, record, index) => {
+        const share = previewPaymentExpense(record, allocations[index].amountMinor, dateInputToISOString(paymentDate, market))
+        return share == null || total == null ? null : total + share
+      }, 0)
+    : null
+  const fixed = amountMinor > 0 && eligible === 0
+    ? ordered.every(({ account }) => isLoan(account.kind)) ? dictionary.funding.loan : dictionary.funding.stockCost
+    : undefined
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const registerMinor = registerAmount(funding, payment.paymentMethod, amountMinor, market)
@@ -69,10 +84,14 @@ export function MoneyPaymentDialog({
     if (!amountMinor || amountMinor > totalRemaining) return setError(dictionary.moneyAmountError)
     if (split && (selected.length < 2 || allocations.some(({ valid }) => !valid) ||
       selected.reduce((sum, row) => sum + row.amountMinor, 0) !== amountMinor)) return setError(copy.splitError)
+    if (direction === 'weOwe' && eligible === null) return setError(dictionary.moneyAmountError)
+    if (direction === 'weOwe' && !fixed && affectsProfit === null) return setError(dictionary.funding.chooseProfit)
     setError('')
     startTransition(async () => {
       const details = {
         amountMinor,
+        affectsProfit: direction === 'weOwe' ? !fixed && affectsProfit === true : undefined,
+        expectedEligibleMinor: direction === 'weOwe' ? eligible ?? undefined : undefined,
         bankName: payment.bankName || undefined,
         chequeDate: payment.paymentMethod === 'cheque' ? payment.chequeDate : undefined,
         chequeNumber: payment.chequeNumber || undefined,
@@ -129,6 +148,11 @@ export function MoneyPaymentDialog({
             <p className="text-sm sm:col-span-2" aria-live="polite">
               {copy.newBalance} <strong className="tabular-nums">{amountMinor <= totalRemaining ? formatMoney(totalRemaining - amountMinor, market) : '—'}</strong>
             </p>}
+          {direction === 'weOwe' && <ProfitChoice dictionary={dictionary} value={affectsProfit}
+            onChange={setAffectsProfit} fixed={fixed} disabled={pending}
+            help={eligible != null && eligible > 0 && eligible < amountMinor
+              ? dictionary.funding.eligible + ' ' + formatMoney(eligible, market) + ' · ' + dictionary.funding.paymentProfitHelp
+              : dictionary.funding.paymentProfitHelp} />}
           <PaymentMethodFields dictionary={dictionary} idPrefix="payment" today={today} value={payment} onChange={setPayment}
             cashAndBankOnly={cashAndBankOnly} />
           {direction === 'weOwe' && <PaymentFundingFields dictionary={dictionary} market={market}

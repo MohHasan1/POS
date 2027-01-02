@@ -7,6 +7,7 @@ import { dateInputToISOString, getPeriodBounds, todayDateInput, toMarketDateInpu
 import { invoicePaymentMethods } from '@/lib/invoice-payment-methods'
 import { getDocumentMarket } from '@/lib/market'
 import { invoiceCollectionAmount, isLoan, moneyKinds, moneyRelationId as relationshipId, summarizeInvoicePayment, summarizeMoneyAccounts, supportsPayableProducts } from '@/lib/money-accounts'
+import { eligibleExpense } from '@/lib/payment-profit'
 import { allocateSupplierPayments } from '@/lib/supplier-payments'
 import { addedAmount, documentPaymentLimit, documentPayments, maxMoneyMinor, moneyBalance, validateMoneyTimeline } from '@/lib/money-ledger'
 import { moneyRecordDetailsSchema, type MoneyRecordDetails } from '@/lib/money-record-details'
@@ -542,6 +543,7 @@ export async function createMoneyPaymentInTransaction(
   invoiceReceiptVatMinor?: number,
   paymentGroupId?: string,
   stockPurchaseId?: string,
+  requireProfitChoice = false,
 ): Promise<MoneyPayment> {
   const duplicate = await existingPayment(input.idempotencyKey, req)
   if (duplicate) return duplicate
@@ -579,6 +581,22 @@ export async function createMoneyPaymentInTransaction(
       paymentDate, amountMinor: input.amountMinor,
     }])
   }
+  if (account.direction === 'weOwe' && requireProfitChoice && input.affectsProfit == null) {
+    throw new Error('Choose whether the payment affects profit.')
+  }
+  if (account.direction !== 'weOwe' && input.affectsProfit != null) {
+    throw new Error('Only outgoing payments can be expenses.')
+  }
+  const eligible = eligibleExpense(account, additions, payments, {
+    id: 'new-payment', paymentDate, amountMinor: input.amountMinor, status: 'confirmed',
+    createdAt: '9999-12-31T23:59:59.999Z', stockPurchase: stockPurchaseId,
+  })
+  if (input.expectedEligibleMinor != null && input.expectedEligibleMinor !== eligible) {
+    throw new Error('The amount eligible for profit has changed. Refresh and review the payment.')
+  }
+  if (input.affectsProfit && !eligible && !paymentGroupId) {
+    throw new Error('This payment is already accounted for or cannot be treated as an expense.')
+  }
   if (input.createReceiptVoucher && account.direction !== 'owedToUs') {
     throw new Error('Receipt vouchers are only available for money received.')
   }
@@ -601,6 +619,8 @@ export async function createMoneyPaymentInTransaction(
       paymentDetails: paymentDetails(input, profile),
       paymentGroupId,
       stockPurchase: stockPurchaseId,
+      affectsProfit: account.direction === 'weOwe' ? !!input.affectsProfit && eligible > 0 : undefined,
+      profitExpenseMinor: account.direction === 'weOwe' ? input.affectsProfit ? eligible : 0 : undefined,
       registerMinor: input.registerMinor ?? (account.direction === 'weOwe' && input.countInMoneyOut !== false
         ? input.paymentMethod === 'cash' ? input.amountMinor : 0
         : undefined),
@@ -616,14 +636,14 @@ export async function createMoneyPaymentInTransaction(
   })
 }
 
-export async function createMoneyPayment(input: MoneyPaymentInput): Promise<MoneyPayment> {
+export async function createMoneyPayment(input: MoneyPaymentInput, requireProfitChoice = false): Promise<MoneyPayment> {
   const duplicate = await existingPayment(input.idempotencyKey)
   if (duplicate) return duplicate
   const payload = await getPayload({ config })
   const transactionID = await payload.db.beginTransaction()
   const req = transactionID === null ? { payload } : { payload, transactionID }
   try {
-    const payment = await createMoneyPaymentInTransaction(input, req)
+    const payment = await createMoneyPaymentInTransaction(input, req, undefined, undefined, undefined, requireProfitChoice)
     if (transactionID !== null) await payload.db.commitTransaction(transactionID)
     return payment
   } catch (error) {
@@ -667,6 +687,7 @@ export async function updateReceivedMoneyPaymentAmount({ paymentId, expectedAmou
 
 export async function saveMoneyPaymentCorrection(
   req: CashRequest, account: MoneyAccount, payment: MoneyPayment, amountMinor: number, note: string | null, countInMoneyOut?: boolean, registerMinor?: number,
+  profitExpenseMinor?: number,
 ) {
   const voucherId = relationshipId(payment.receiptVoucher)
   const replacement = voucherId
@@ -676,6 +697,7 @@ export async function saveMoneyPaymentCorrection(
   if (registerMinor == null && countInMoneyOut == null && wasFullyCash) registerMinor = amountMinor
   return req.payload.update({ collection: 'money-payments', id: payment.id, req, depth: 0, data: {
     amountMinor, note,
+    ...(profitExpenseMinor != null && { affectsProfit: profitExpenseMinor > 0, profitExpenseMinor }),
     ...(registerMinor != null ? { registerMinor, excludeFromCash: false }
       : countInMoneyOut !== undefined ? { excludeFromCash: !countInMoneyOut, registerMinor: null } : {}),
     ...(replacement && { receiptVoucher: replacement.id }),
@@ -777,6 +799,7 @@ export function buildMoneyAccountViews(
       remainingMinor > 0 && account.dueDate
         ? new Date(account.dueDate) < getPeriodBounds(profile, now).todayStart
         : false
+    const hasStockPurchases = !!account.stockPurchase || accountAdditions.some((entry) => !!entry.stockPurchase)
     return {
       account,
       credit: balances.get(relationshipId(account.invoice) ?? ''),
@@ -789,7 +812,13 @@ export function buildMoneyAccountViews(
               ? 'overdue'
               : 'open',
       additions: accountAdditions,
-      hasStockPurchases: !!account.stockPurchase || accountAdditions.some((entry) => !!entry.stockPurchase),
+      hasStockPurchases,
+      ...(hasStockPurchases && { supplierTimeline: {
+        additions: accountAdditions.map(({ id, stockPurchase, status, entryDate, amountMinor, createdAt }) =>
+          ({ id, stockPurchase: relationshipId(stockPurchase), status, entryDate, amountMinor, createdAt })),
+        payments: accountPayments.map(({ id, stockPurchase, status, paymentDate, amountMinor, createdAt }) =>
+          ({ id, stockPurchase: relationshipId(stockPurchase), status, paymentDate, amountMinor, createdAt })),
+      } }),
       totalAddedMinor,
       paidMinor,
       payments: accountPayments,
@@ -837,8 +866,8 @@ export async function getMoneyOverview(direction: MoneyDirection, personId?: str
   const dashboard = await getMoneyDashboard(direction, personId)
   return {
     ...dashboard,
-    accounts: dashboard.accounts.map(({ account, credit, derivedStatus, paidMinor, remainingMinor, totalAddedMinor, hasStockPurchases }) => ({
-      account, credit, derivedStatus, paidMinor, remainingMinor, totalAddedMinor, hasStockPurchases,
+    accounts: dashboard.accounts.map(({ account, credit, derivedStatus, paidMinor, remainingMinor, totalAddedMinor, hasStockPurchases, supplierTimeline }) => ({
+      account, credit, derivedStatus, paidMinor, remainingMinor, totalAddedMinor, hasStockPurchases, supplierTimeline,
     })),
   }
 }

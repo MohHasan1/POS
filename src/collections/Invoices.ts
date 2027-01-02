@@ -1,4 +1,5 @@
 import type { CollectionConfig } from 'payload'
+import { invoiceHistoryOrder } from '@/lib/invoice-number'
 import { postCashInvoice } from '@/services/cash-postings'
 import { randomUUID } from 'node:crypto'
 
@@ -6,7 +7,14 @@ const authenticated = ({ req }: { req: { user: unknown } }) => Boolean(req.user)
 
 export const Invoices: CollectionConfig = {
   slug: 'invoices',
-  hooks: { afterChange: [postCashInvoice] },
+  hooks: {
+    beforeChange: [({ data, originalDoc }) => {
+      const invoice = { ...originalDoc, ...data }
+      if (invoice.issuedAt && invoice.invoiceNumber) data.historyOrder = invoiceHistoryOrder(invoice)
+      return data
+    }],
+    afterChange: [postCashInvoice],
+  },
   admin: {
     defaultColumns: ['invoiceNumber', 'entrySource', 'invoiceType', 'issuedAt', 'totalMinor'],
     useAsTitle: 'invoiceNumber',
@@ -19,6 +27,7 @@ export const Invoices: CollectionConfig = {
   },
   fields: [
     { name: 'id', type: 'text', required: true, defaultValue: () => randomUUID() },
+    { name: 'historyOrder', type: 'text', index: true, admin: { hidden: true } },
     { name: 'invoiceNumber', type: 'text', required: true, unique: true, index: true },
     {
       name: 'previousNumbers',

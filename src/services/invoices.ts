@@ -2,7 +2,7 @@ import { saleBuyingCost } from '@/lib/checkout-cost'
 import config from '@payload-config'
 import { getPayload, type PayloadRequest, type Where } from 'payload'
 
-import { invoiceNumberPrefix, invoiceSequence, nextInvoiceNumber, type InvoiceSeries } from '@/lib/invoice-number'
+import { invoiceHistoryOrder, invoiceNumberPrefix, invoiceSequence, nextInvoiceNumber, type InvoiceSeries } from '@/lib/invoice-number'
 import type { InvoiceDateBounds, InvoiceHistorySort } from '@/lib/invoice-history'
 import type { CashAccount } from '@/lib/cash'
 import {
@@ -82,16 +82,22 @@ async function allocateInvoiceNumber(
   const payload = await getPayload({ config })
   const prefix = invoiceNumberPrefix(issuedAt, profile, series)
   const current = await payload.find({
-    collection: 'invoices', depth: 0, limit: 1, req, select: { invoiceNumber: true },
-    sort: '-invoiceNumber', where: { invoiceNumber: { like: prefix } },
+    collection: 'invoices', depth: 0, pagination: false, req, select: { invoiceNumber: true },
+    where: { invoiceNumber: { like: prefix } },
   })
-  if (series === 'PAST') return nextInvoiceNumber(issuedAt, current.docs[0]?.invoiceNumber, profile, series)
+  const numbers = current.docs.map(({ invoiceNumber }) => invoiceNumber)
+  if (series === 'PAST') {
+    const last = numbers.reduce((max, number) => Math.max(max, invoiceSequence(prefix, number)), 0)
+    return nextInvoiceNumber(issuedAt, `${prefix}${last}`, profile, series)
+  }
 
   const previous = await payload.find({
-    collection: 'invoices', depth: 0, limit: 1, req, select: { previousNumbers: true },
-    sort: '-previousNumbers.number', where: { 'previousNumbers.number': { like: prefix } },
+    collection: 'invoices', depth: 0, pagination: false, req, select: { previousNumbers: true },
+    where: { 'previousNumbers.number': { like: prefix } },
   })
-  const numbers = [current.docs[0]?.invoiceNumber, ...(previous.docs[0]?.previousNumbers ?? []).map(({ number }) => number)]
+  for (const invoice of previous.docs) {
+    numbers.push(...(invoice.previousNumbers ?? []).map(({ number }) => number))
+  }
   const last = numbers.reduce((max, number) => Math.max(max, invoiceSequence(prefix, number)), 0)
   return nextInvoiceNumber(issuedAt, `${prefix}${last}`, profile, series)
 }
@@ -356,10 +362,10 @@ export async function finalizeInvoice(
   throw new Error('Unable to allocate a unique invoice number.')
 }
 
-type InvoiceOrder = Pick<Invoice, 'invoiceNumber' | 'issuedAt' | 'createdAt' | 'id'>
+type InvoiceOrder = Pick<Invoice, 'invoiceNumber' | 'issuedAt' | 'historyOrder' | 'timeZone' | 'countryCode'>
 const invoiceOrder: Record<InvoiceHistorySort, (keyof InvoiceOrder)[]> = {
   number: ['invoiceNumber'],
-  date: ['issuedAt', 'createdAt', 'id'],
+  date: ['historyOrder'],
 }
 
 function descendingInvoiceOrder(sort: InvoiceHistorySort) {
@@ -389,7 +395,7 @@ export async function getInvoices(search?: string, limit = 100): Promise<Invoice
   return result.docs
 }
 
-export async function getInvoiceHistory(search: string, page: number, dates?: InvoiceDateBounds, sort: InvoiceHistorySort = 'number') {
+export async function getInvoiceHistory(search: string, page: number, dates?: InvoiceDateBounds, sort: InvoiceHistorySort = 'date') {
   const payload = await getPayload({ config })
   const where = invoiceSearchFilter(search, dates)
   const limit = 30
@@ -401,7 +407,7 @@ export async function getInvoiceHistory(search: string, page: number, dates?: In
     sort: descendingInvoiceOrder(sort),
     where,
     select: {
-      invoiceNumber: true, externalReference: true, issuedAt: true, issuedAtPrecision: true, createdAt: true,
+      historyOrder: true, invoiceNumber: true, externalReference: true, issuedAt: true, issuedAtPrecision: true, createdAt: true,
       invoiceType: true, entrySource: true, employeeSnapshot: true, totalMinor: true,
       vatMinor: true, bankPending: true, countryCode: true, currencyCode: true,
       currencyMinorUnitDigits: true, timeZone: true, taxMode: true,
@@ -415,20 +421,16 @@ export async function getInvoiceHistory(search: string, page: number, dates?: In
 }
 
 export async function getAdjacentInvoiceIds(
-  invoice: InvoiceOrder, search?: string, dates?: InvoiceDateBounds, sort: InvoiceHistorySort = 'number',
+  invoice: InvoiceOrder, search?: string, dates?: InvoiceDateBounds, sort: InvoiceHistorySort = 'date',
 ) {
   const payload = await getPayload({ config })
   const searchFilter = invoiceSearchFilter(search, dates)
-  const { issuedAt, createdAt, id } = invoice
+  const historyOrder = invoice.historyOrder ?? invoiceHistoryOrder(invoice)
 
   async function findAdjacent(operator: 'less_than' | 'greater_than', order: string[]) {
-    const adjacent: Where = sort === 'number' ? { invoiceNumber: { [operator]: invoice.invoiceNumber } } : {
-      or: [
-        { issuedAt: { [operator]: issuedAt } },
-        { and: [{ issuedAt: { equals: issuedAt } }, { createdAt: { [operator]: createdAt } }] },
-        { and: [{ issuedAt: { equals: issuedAt } }, { createdAt: { equals: createdAt } }, { id: { [operator]: id } }] },
-      ],
-    }
+    const adjacent: Where = sort === 'number'
+      ? { invoiceNumber: { [operator]: invoice.invoiceNumber } }
+      : { historyOrder: { [operator]: historyOrder } }
     const result = await payload.find({
       collection: 'invoices',
       depth: 0,

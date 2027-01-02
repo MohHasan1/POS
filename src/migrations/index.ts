@@ -48,6 +48,7 @@ import * as migration_20261230_220640_purchase_corrections from './20261230_2206
 import * as migration_20261231_074927_product_charges from './20261231_074927_product_charges';
 import * as migration_20261231_110452_unit_price_ranges from './20261231_110452_unit_price_ranges';
 import * as migration_20270101_104708_financial_outflows from './20270101_104708_financial_outflows';
+import * as migration_20270101_201234_payment_profit_and_invoice_order from './20270101_201234_payment_profit_and_invoice_order';
 
 export const migrations = [
   {
@@ -298,6 +299,11 @@ export const migrations = [
   {
     up: migration_20270101_104708_financial_outflows.up,
     down: migration_20270101_104708_financial_outflows.down,
-    name: '20270101_104708_financial_outflows'
+    name: '20270101_104708_financial_outflows',
+  },
+  {
+    up: migration_20270101_201234_payment_profit_and_invoice_order.up,
+    down: migration_20270101_201234_payment_profit_and_invoice_order.down,
+    name: '20270101_201234_payment_profit_and_invoice_order'
   },
 ];

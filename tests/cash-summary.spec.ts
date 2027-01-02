@@ -494,16 +494,19 @@ describe('cash tracking with real source records', () => {
     const html = renderToStaticMarkup(createElement(CashSummaryDocument, {
       cash, closing: null, dictionary: dictionaryForLocale('en'), locale: 'en', report,
     }))
-    for (const value of ['5,115.00', '1,115.00', '4,000.00', '1,685.00']) assert(html.includes(value))
+    for (const value of ['5,115.00', '1,115.00', '4,000.00', 'Cash in hand (excl. VAT)', 'Cash profit']) assert(html.includes(value))
+    assert(!html.includes('Physical cash incl. VAT'))
+    assert.equal(report.profitBySource.cashMinor, report.summary.operatingProfitMinor)
+    const netCash = 168_500 - sale.invoice.vatMinor
     const saved = await closeCashDay({
-      businessDate: today, requestId: randomUUID(), physicalCount: true, personalWithdrawal: true,
-      expectedCashMinor: 168_500, actualCashMinor: 168_500, ownerPickupMinor: 5_000, note: '',
+      businessDate: today, requestId: randomUUID(), personalWithdrawal: true,
+      expectedCashMinor: netCash, actualCashMinor: netCash, ownerPickupMinor: 5_000, note: '',
     })
     assert.equal(saved.status, 'saved')
     keep('cash-closings', { id: 'SA:' + today + ':net' })
     const closed = await getCashReport(filter, market, 1)
     assert.equal(closed.moneyOut.withdrawalsMinor, 5_000)
-    assert.equal(closed.physicalDayClosing?.cashMinor, 163_500)
+    assert.equal(closed.dayClosing?.cashMinor, netCash - 5_000)
     await updateMoneyEntry({
       kind: 'payment', accountId: supplier.id, id: paid.id, expectedUpdatedAt: paid.updatedAt,
       amountMinor: 500_000, registerMinor: 80_000, description: 'Corrected source',
@@ -511,9 +514,9 @@ describe('cash tracking with real source records', () => {
     const corrected = await getCashReport(filter, market, 1)
     assert.equal(corrected.moneyOut.totalMinor, 516_500)
     assert.equal(corrected.moneyOut.registerMinor, 96_500)
-    assert.equal(corrected.physicalDayClosing?.cashMinor, 163_500)
+    assert.equal(corrected.dayClosing?.cashMinor, netCash - 5_000)
     const closing = await getCashClosingForReport(filter, market, new Date())
-    assert.equal(closing?.closing?.expectedCashMinor, 188_500)
+    assert.equal(closing?.closing?.expectedCashMinor, netCash + 20_000)
     assert.equal(closing?.needsReview, null)
     await voidMoneyPayment(paid.id, 'Duplicate')
     assert.equal((await getCashReport(filter, market, 1)).moneyOut.totalMinor, 16_500)
@@ -535,13 +538,14 @@ describe('cash tracking with real source records', () => {
       personId: person.id, amountMinor: 300, registerMinor: 101,
       allocations: records.map((row, index) => ({ accountId: row.id, amountMinor: index ? 200 : 100 })),
     }
-    const payments = await createSplitPayment(split)
+    const payments = await createSplitPayment({ ...split, affectsProfit: true, expectedEligibleMinor: 300 })
     for (const payment of payments) keep('money-payments', payment)
     assert.equal(payments.reduce((total, row) => total + (row.registerMinor ?? 0), 0), 101)
-    assert.equal((await createSplitPayment(split)).length, 2)
+    assert.equal((await createSplitPayment({ ...split, affectsProfit: true, expectedEligibleMinor: 300 })).length, 2)
     const filter = { period: 'today' as const }
     const total = async () => (await getCashReport(filter, market, 1)).moneyOut
     assert.equal((await total()).totalMinor, 300)
+    assert.equal((await getBusinessReport(filter)).summary.recordExpenseMinor, 300)
     const category = keep('expense-categories', await createExpenseCategory('Linked fixture'))
     const expense = keep('expenses', await createVariableExpense({
       idempotencyKey: randomUUID(), name: 'Linked', categoryId: category.id, totalMinor: 100, vatMinor: 0,
@@ -551,9 +555,15 @@ describe('cash tracking with real source records', () => {
     assert.equal((await total()).totalMinor, 300)
     assert.equal((await total()).profitExpensesMinor, 100)
     assert.equal((await total()).recordPaymentsMinor, 200)
+    const business = await getBusinessReport(filter)
+    assert.equal(business.summary.recordExpenseMinor, 200)
+    assert.equal(business.summary.expenseMinor, 300)
+    assert.equal(business.profitBySource.cashMinor, -101)
+    assert.equal(business.profitBySource.otherMinor, -199)
     await voidExpense(expense.id, 'Unlink')
     await voidMoneyPayment(payments[0].id, 'Incorrect allocation')
     assert.equal((await total()).totalMinor, 0)
+    assert.equal((await getBusinessReport(filter)).summary.recordExpenseMinor, 0)
     const old = keep('money-payments', await createMoneyPayment({
       accountId: records[0].id, paymentDate: today, paymentMethod: 'cash', amountMinor: 100,
       countInMoneyOut: false, idempotencyKey: randomUUID(),
@@ -1555,6 +1565,42 @@ describe('cash tracking with real source records', () => {
     assert.equal(await getPreviousClosingCash(nextDate, market), 8_000)
     assert.deepEqual((await getCashReport({ period: 'today' }, market, 1, nextDayStart)).openingEditor.balances,
       { cashMinor: 9_000, bankMinor: 1_200 })
+  })
+
+  it('preserves a saved VAT-inclusive count when editing the withdrawal and displays net balances', async () => {
+    const today = todayDateInput(market)
+    await saveDailyCashOpening({ date: today, cashMinor: 0, bankMinor: 0 })
+    const product = keep('products', await createProduct({
+      nameEnglish: 'Recorded gross count', priceMinor: 11_500, priceIncludesVat: true, vatCategory: 'standard',
+    }))
+    keep('invoices', (await finalizeInvoiceWithSettlement({
+      idempotencyKey: randomUUID(), invoiceType: 'simplified',
+      items: [{ productId: product.id, quantityMilliunits: 1_000, unitPriceMinor: 11_500 }],
+    }, { cashAccount: 'cash' })).invoice)
+    const payload = await getPayload({ config })
+    const original = keep('cash-closings', await payload.create({ collection: 'cash-closings', data: {
+      id: `SA:${today}:net`, businessDate: today, closedAt: new Date().toISOString(), requestId: randomUUID(),
+      countryCode: 'SA', currencyCode: 'SAR', timeZone: market.timeZone, physicalCount: true,
+      expectedCashMinor: 11_500, actualCashMinor: 11_500, ownerPickupMinor: 0, expectedBankMinor: 0,
+    } }))
+    const input = {
+      businessDate: today, requestId: randomUUID(), revision: cashClosingReviewRevision(original),
+      expectedCashMinor: 11_500, actualCashMinor: 11_500, ownerPickupMinor: 11_500, note: '',
+    }
+    assert.deepEqual(await closeCashDay(input), { status: 'saved' })
+    const filter = { period: 'today' } as const
+    const cash = await getCashReport(filter, market, 'all')
+    const saved = await getCashClosingForReport(filter, market, new Date(), cash.dayClosing, cash.physicalDayClosing)
+    assert.equal(saved?.closing?.physicalCount, true)
+    assert.equal(saved?.closing?.actualCashMinor, 11_500)
+    assert.equal(saved?.needsReview, null)
+    assert.equal(cash.physicalDayClosing?.cashMinor, 0)
+    assert.equal(cash.dayClosing?.cashMinor, 0)
+    const html = renderToStaticMarkup(createElement(CashSummaryDocument, {
+      cash, closing: saved?.closing ?? null, dictionary: dictionaryForLocale('en'), locale: 'en',
+      report: await getBusinessReport(filter),
+    }))
+    assert.match(html, /This saved closing includes sales VAT/)
   })
 
   it('shows a legacy full withdrawal and closing at zero without a VAT adjustment row', async () => {

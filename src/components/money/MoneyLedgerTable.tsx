@@ -59,6 +59,11 @@ function RowDescription({ row, account, dictionary, money }: {
           payment.registerMinor < payment.amountMinor && <span>
             {dictionary.funding.registerAmount} {money(payment.registerMinor)} · {dictionary.funding.outside} {money(payment.amountMinor - payment.registerMinor)}
           </span>}
+        {account.direction === 'weOwe' && <span>
+          {row.amountLock === 'expense' ? dictionary.funding.linked : payment.affectsProfit
+            ? dictionary.funding.affectsProfit + ' · ' + money(payment.profitExpenseMinor ?? 0)
+            : dictionary.funding.noProfit}
+        </span>}
         {payment.paymentGroupId && <span>{copy.splitPayment}</span>}
         {receipt && <Link className="text-primary underline-offset-4 hover:underline" href={`/receipt-vouchers/${receipt}`}>
           {dictionary.receiptVouchers}

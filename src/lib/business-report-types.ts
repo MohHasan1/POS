@@ -1,3 +1,4 @@
+import type { ProfitBySource } from './profit-by-source'
 import type { MarketProfile, SecondaryLanguage } from './market'
 
 export type BusinessReportPeriod =
@@ -24,6 +25,7 @@ export type BusinessReportSummary = {
   commissionEarnedMinor: number
   directCostMinor: number
   expenseMinor: number
+  recordExpenseMinor: number
   fixedExpenseMinor: number
   grossProfitMinor: number
   grossSalesMinor: number
@@ -132,6 +134,7 @@ export type BusinessReportSale = {
 }
 
 export type BusinessReport = {
+  profitBySource: ProfitBySource
   businessName: string
   capitalRecovery?: {
     profitAboveBreakEvenMinor: number

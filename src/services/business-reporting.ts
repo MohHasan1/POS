@@ -1,4 +1,6 @@
-import { affectsOperatingProfit } from '@/lib/payment-funding'
+import { addProfit, expenseFunding, saleFunding, type ProfitBySource } from '@/lib/profit-by-source'
+import type { CashBalances } from '@/lib/cash'
+import { affectsOperatingProfit, paymentFunding } from '@/lib/payment-funding'
 import config from '@payload-config'
 import { salesWithCredits, type CreditSale } from '@/lib/credit-sales'
 import { soldStockQuantity } from '@/lib/stock'
@@ -35,10 +37,11 @@ import type {
 } from '@/payload-types'
 
 import { findInvoiceCredits, findCreditsForInvoices, getRefundsForNotes } from './invoice-credit-balances'
+import { findInvoiceReceiptPostings, totalInvoiceReceipts } from './invoice-receipt-postings'
 import { getShopSettings, marketContextFromSettings } from './settings'
 
 type ReportInvoice = Pick<Invoice, 'id' | 'invoiceNumber' | 'issuedAt' | 'employee' | 'employeeSnapshot' |
-  'entrySource' | 'salesChannel' | 'totalMinor' | 'vatMinor'> & {
+  'entrySource' | 'salesChannel' | 'totalMinor' | 'vatMinor' | 'cashAccount' | 'bankPending'> & {
   items: Array<Pick<Invoice['items'][number], 'id' | 'product' | 'descriptionEnglish' | 'descriptionArabic' |
     'descriptionBangla' | 'quantityMilliunits' | 'netMinor' | 'totalMinor' | 'cost' | 'commission' | 'stock'>>
 }
@@ -51,6 +54,7 @@ type ReportData = {
   invoices: CreditSale<ReportInvoice>[]
   creditNotes?: InvoiceCreditNote[]
   refunds?: InvoiceRefund[]
+  receipts?: Map<string, CashBalances>
   moneyAccounts?: MoneyAccount[]
   moneyAdditions?: MoneyAddition[]
   moneyPayments?: MoneyPayment[]
@@ -59,6 +63,7 @@ type ReportData = {
 }
 
 type CalculatedPeriod = {
+  profitBySource: ProfitBySource
   employeeMetrics: EmployeeBusinessMetric[]
   expenseMetrics: ExpenseBusinessMetric[]
   missingCostLines: number
@@ -87,6 +92,7 @@ function emptySummary(): BusinessReportSummary {
     commissionEarnedMinor: 0,
     directCostMinor: 0,
     expenseMinor: 0,
+    recordExpenseMinor: 0,
     fixedExpenseMinor: 0,
     grossProfitMinor: 0,
     grossSalesMinor: 0,
@@ -172,6 +178,12 @@ function calculatePeriod(
   displayLocale = market.locale,
 ): CalculatedPeriod {
   const summary = emptySummary()
+  const profitBySource = { cashMinor: 0, bankMinor: 0, otherMinor: 0 }
+  const cutoff = range.end && range.end < now.toISOString() ? range.end : now.toISOString()
+  const funding = saleFunding(data.invoices, data.moneyAccounts ?? [], data.moneyPayments ?? [],
+    data.creditNotes ?? [], data.receipts ?? new Map(), cutoff)
+  const linkedPayments = new Set(data.expenses.filter(({ status }) => status === 'confirmed')
+    .map(({ cashPayment }) => relationshipId(cashPayment)))
   const commissionByItem = new Map(
     data.commissionOverrides.map((override) => [
       override.invoiceItemId,
@@ -248,6 +260,7 @@ function calculatePeriod(
     if (!invoice.originalInvoiceId) employee.invoiceCount += 1
     const invoiceTrend = ensureTrend(invoice.issuedAt)
     invoiceTrend.grossSalesMinor += invoice.totalMinor
+    let contribution = 0
 
     for (const item of invoice.items) {
       summary.netSalesMinor += item.netMinor
@@ -275,6 +288,7 @@ function calculatePeriod(
       }
       const commission =
         (itemId ? commissionByItem.get(itemId) : undefined) ?? item.commission?.amountMinor ?? 0
+      contribution += item.netMinor - (totalCost ?? 0) - commission
       summary.commissionEarnedMinor += commission
       employee.commissionMinor += commission
       invoiceTrend.payrollMinor += commission
@@ -303,6 +317,7 @@ function calculatePeriod(
       product.missingCostLines += knownCost ? 0 : 1
       productMetrics.set(productKey, product)
     }
+    addProfit(profitBySource, contribution, funding.get(invoice.originalInvoiceId ?? invoice.id))
   }
 
   for (const entry of data.payrollEntries) {
@@ -343,6 +358,7 @@ function calculatePeriod(
       if (expense.paymentStatus === 'paid') summary.billPaidMinor += expense.totalMinor
       else summary.billUnpaidMinor += expense.totalMinor
       summary.expenseMinor += expense.netMinor
+      addProfit(profitBySource, -expense.netMinor, expenseFunding(expense, cutoff))
       if (expense.recordType === 'fixed') {
         summary.fixedExpenseMinor += expense.netMinor
         metric.fixedMinor += expense.netMinor
@@ -357,6 +373,18 @@ function calculatePeriod(
     expenseMetrics.set(categoryName, metric)
   }
 
+  for (const payment of data.moneyPayments ?? []) {
+    if (payment.direction !== 'weOwe' || payment.status !== 'confirmed' || payment.excludeFromCash ||
+        !payment.affectsProfit || !payment.profitExpenseMinor || linkedPayments.has(payment.id) ||
+        !dateInBusinessRange(payment.paymentDate, range) || payment.paymentDate >= cutoff) continue
+    const amount = payment.profitExpenseMinor
+    summary.recordExpenseMinor += amount
+    summary.expenseMinor += amount
+    summary.variableExpenseMinor += amount
+    ensureTrend(payment.paymentDate).expenseMinor += amount
+    const source = paymentFunding(payment.amountMinor, payment.paymentMethod, payment.registerMinor)
+    addProfit(profitBySource, -amount, { cashMinor: source.register, bankMinor: source.bank, totalMinor: payment.amountMinor })
+  }
   const allTimeOutstanding = new Map<string, number>()
   for (const entry of data.payrollEntries) {
     const employeeId = relationshipId(entry.employee)
@@ -427,6 +455,7 @@ function calculatePeriod(
     : 0
 
   return {
+    profitBySource,
     employeeMetrics: [...employeeMetrics.values()].sort(
       (a, b) => b.salesMinor - a.salesMinor || a.employeeName.localeCompare(b.employeeName),
     ),
@@ -594,6 +623,10 @@ export function buildBusinessReport(
     filter,
     generatedAt: now.toISOString(),
     market,
+    profitBySource: {
+      ...selected.profitBySource,
+      otherMinor: selected.profitBySource.otherMinor - (isDaily ? 0 : selected.summary.salaryEarnedMinor),
+    },
     productMetrics: detail.productMetrics,
     range: ranges.selected,
     sales: includeSales ? salesInRange(data, ranges.selected) : [],
@@ -630,7 +663,7 @@ async function allInvoices(now = new Date()): Promise<ReportInvoice[]> {
       },
       select: {
         invoiceNumber: true, issuedAt: true, employee: true, employeeSnapshot: true, entrySource: true,
-        salesChannel: true, totalMinor: true, vatMinor: true,
+        salesChannel: true, totalMinor: true, vatMinor: true, cashAccount: true, bankPending: true,
         items: {
           product: true, descriptionEnglish: true, descriptionArabic: true, descriptionBangla: true,
           quantityMilliunits: true, netMinor: true, totalMinor: true,
@@ -680,6 +713,11 @@ export async function getBusinessReport(
     getShopSettings(),
   ])
   const market = marketContextFromSettings(settings)
+  const receiptRows = await findInvoiceReceiptPostings(payload, invoices.map(({ id }) => id))
+  const cutoff = resolveBusinessReportPeriod(filter, market.profile, now).selected.end ?? now.toISOString()
+  const receipts = new Map([...receiptRows].map(([id, rows]) => [
+    id, totalInvoiceReceipts(rows.filter((row) => row.effectiveAt < cutoff && row.effectiveAt <= now.toISOString())),
+  ]))
   return buildBusinessReport(
     {
       commissionOverrides: commissionOverrides.docs,
@@ -689,6 +727,7 @@ export async function getBusinessReport(
       employees: employees.docs,
       expenses: expenses.docs,
       invoices,
+      receipts,
       moneyAccounts: moneyAccounts.docs,
       moneyAdditions: moneyAdditions.docs,
       moneyPayments: moneyPayments.docs,

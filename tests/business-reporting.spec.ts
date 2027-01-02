@@ -9,6 +9,41 @@ import { MARKET_PROFILES } from '@/lib/market'
 import { buildBusinessReport } from '@/services/business-reporting'
 
 describe('business reporting', () => {
+  it('splits net sales, product costs and commission by receipts, keeping unpaid profit and salary separate', () => {
+    const issuedAt = '2026-11-19T07:00:00.000Z'
+    const now = new Date('2026-11-19T12:00:00.000Z')
+    const receipt = { account: 'sale', direction: 'owedToUs', status: 'confirmed', paymentDate: issuedAt, createdAt: issuedAt }
+    const data = {
+      commissionOverrides: [], costOverrides: [], employees: [],
+      invoices: [{
+        id: 'invoice', issuedAt, totalMinor: 11_500, vatMinor: 1_500,
+        items: [{ descriptionEnglish: 'Item', quantityMilliunits: 1_000, netMinor: 10_000, totalMinor: 11_500,
+          cost: { totalCostMinor: 2_000 }, commission: { amountMinor: 1_000 } }],
+      }],
+      moneyAccounts: [{
+        ...receipt, id: 'sale', invoice: 'invoice', recordDate: issuedAt, originalAmountMinor: 11_500,
+      }],
+      moneyPayments: [
+        { ...receipt, id: 'cash', amountMinor: 5_750, paymentMethod: 'cash' },
+        { ...receipt, id: 'bank', amountMinor: 2_875, paymentMethod: 'bank_transfer' },
+        { ...receipt, id: 'later', amountMinor: 2_875, paymentMethod: 'cash', paymentDate: '2026-11-20T07:00:00.000Z' },
+      ],
+      expenses: [{
+        billDate: issuedAt, paidAt: issuedAt, status: 'confirmed', recordType: 'variable', paymentStatus: 'paid',
+        categorySnapshot: { name: 'Utilities' }, paymentMethod: 'cash', totalMinor: 1_150, netMinor: 1_000,
+      }],
+      payrollEntries: [{
+        employee: 'worker', employeeSnapshot: { name: 'Worker' }, entryDate: issuedAt,
+        entryType: 'monthlySalary', amountMinor: 2_000,
+      }],
+    }
+    const report = (period: 'today' | 'month') =>
+      buildBusinessReport(data as never, { period }, MARKET_PROFILES.SA, 'ar', now)
+    assert.deepEqual(report('today').profitBySource, { cashMinor: 2_500, bankMinor: 1_750, otherMinor: 1_750 })
+    assert.deepEqual(report('month').profitBySource, { cashMinor: 2_500, bankMinor: 1_750, otherMinor: -250 })
+    assert.equal(report('month').summary.operatingProfitMinor, 4_000)
+  })
+
   it('averages invoices over local calendar days, including days without sales', () => {
     const invoices = [
       '2026-12-03T17:59:00.000Z',
@@ -173,6 +208,7 @@ describe('business reporting', () => {
       commissionEarnedMinor: 2_000,
       directCostMinor: 4_000,
       expenseMinor: 1_000,
+      recordExpenseMinor: 0,
       fixedExpenseMinor: 1_000,
       grossProfitMinor: 6_000,
       grossSalesMinor: 11_500,

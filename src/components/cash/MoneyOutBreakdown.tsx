@@ -38,8 +38,8 @@ export function RegisterBreakdown({ register, withVat, dictionary, money }: {
     { label: copy.cashOpening, value: register.opening.cashMinor },
     { label: withVat ? copy.cashReceived : dictionary.cashSummary.income, value: register.moneyIn.cashMinor },
     { label: withVat ? copy.cashSpent : dictionary.cashSummary.outflow, value: register.moneyOut.cashMinor },
-    { label: withVat ? copy.physical : copy.cashHeading, value: register.closing.cashMinor },
-    { label: copy.bankBalance, value: register.closing.bankMinor },
+    { label: withVat ? copy.netCash : copy.cashHeading, value: register.closing.cashMinor },
+    { label: withVat ? copy.netBank : copy.bankBalance, value: register.closing.bankMinor },
   ]} />
 }
 

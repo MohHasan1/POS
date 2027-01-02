@@ -51,8 +51,8 @@ export function CashMovementDialog({ canReconcile, dictionary, market, money, to
     .filter((value) => value !== 'reconcile' || canReconcile)
     .map((value) => ({ value, label: copy[value] }))
   const accounts = [
-    { value: 'cash', label: copy.hand, balanceKey: 'cashMinor' },
-    { value: 'bank', label: dictionary.payrollBank, balanceKey: 'bankMinor' },
+    { value: 'cash', label: market.taxMode === 'saudiVat' ? dictionary.funding.netCash : copy.hand, balanceKey: 'cashMinor' },
+    { value: 'bank', label: market.taxMode === 'saudiVat' ? dictionary.funding.netBank : dictionary.payrollBank, balanceKey: 'bankMinor' },
   ] as const
 
   useEffect(() => {

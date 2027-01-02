@@ -59,6 +59,8 @@ const paymentDetailsSchema = z
     bankName: optionalText(200),
     chequeDate: z.iso.date().optional(),
     chequeNumber: optionalText(200),
+    affectsProfit: z.boolean().optional(),
+    expectedEligibleMinor: z.int().nonnegative().optional(),
     registerMinor: z.int().nonnegative().optional(),
     countInMoneyOut: z.boolean().optional(),
     createReceiptVoucher: z.boolean().optional(),
@@ -269,6 +271,9 @@ export async function createSplitPaymentAction(input: SplitPaymentInput): Promis
   const parsed = splitSchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
   try {
+    if (parsed.data.direction === 'weOwe' && parsed.data.affectsProfit == null) {
+      throw new Error('Choose whether the payment affects profit.')
+    }
     await createSplitPayment(parsed.data)
     revalidateMoney()
     return { ok: true }
@@ -284,7 +289,7 @@ export async function createMoneyPaymentAction(
   const parsed = paymentSchema.safeParse(input)
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message }
   try {
-    const payment = await createMoneyPayment(parsed.data)
+    const payment = await createMoneyPayment(parsed.data, true)
     revalidateMoney()
     return { ok: true, data: { id: payment.id } }
   } catch (error) {

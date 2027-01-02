@@ -430,6 +430,7 @@ export interface EmployeeCommissionRate {
  */
 export interface Invoice {
   id: string;
+  historyOrder?: string | null;
   invoiceNumber: string;
   previousNumbers?:
     | {
@@ -745,6 +746,8 @@ export interface MoneyPayment {
   idempotencyKey: string;
   paymentGroupId?: string | null;
   stockPurchase?: (string | null) | StockPurchase;
+  affectsProfit?: boolean | null;
+  profitExpenseMinor?: number | null;
   registerMinor?: number | null;
   correctionHistory?:
     | {
@@ -1601,6 +1604,7 @@ export interface EmployeeCommissionRatesSelect<T extends boolean = true> {
  */
 export interface InvoicesSelect<T extends boolean = true> {
   id?: T;
+  historyOrder?: T;
   invoiceNumber?: T;
   previousNumbers?:
     | T
@@ -1992,6 +1996,8 @@ export interface MoneyPaymentsSelect<T extends boolean = true> {
   idempotencyKey?: T;
   paymentGroupId?: T;
   stockPurchase?: T;
+  affectsProfit?: T;
+  profitExpenseMinor?: T;
   registerMinor?: T;
   correctionHistory?: T;
   excludeFromCash?: T;

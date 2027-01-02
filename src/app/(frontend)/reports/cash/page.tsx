@@ -41,7 +41,7 @@ export default async function CashSummaryPage({ searchParams }: {
       <ReportNavigation active="cash" dictionary={dictionary} />
       <CashSummaryClient key={JSON.stringify(filter)} dictionary={dictionary} locale={locale}
         today={today} filter={filter} market={market} closing={closing}
-        summary={business?.summary} warnings={business?.warnings} cash={cash} review={review} fundingReview={fundingReview} />
+        profitBySource={business?.profitBySource} summary={business?.summary} warnings={business?.warnings} cash={cash} review={review} fundingReview={fundingReview} />
     </div>
   )
 }

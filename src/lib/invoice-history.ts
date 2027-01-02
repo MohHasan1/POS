@@ -22,7 +22,7 @@ export function invoiceHistoryQuery(params: InvoiceHistoryParams): InvoiceHistor
   const search = first(params.q)?.trim() ?? ''
   const requested = Number(first(params.page))
   const page = Number.isSafeInteger(requested) && requested > 0 && requested <= 100_000 ? requested : 1
-  const sort = first(params.sort) === 'date' ? 'date' : 'number'
+  const sort = first(params.sort) === 'number' ? 'number' : 'date'
   const start = calendarDate(params.from)
   const end = calendarDate(params.to)
   const from = start ?? end
@@ -44,7 +44,7 @@ export function invoiceHistoryHref({ search, page, from, to, sort }: InvoiceHist
   if (search) query.set('q', search)
   if (from) query.set('from', from)
   if (to && to !== from) query.set('to', to)
-  if (sort === 'date') query.set('sort', sort)
+  if (sort === 'number') query.set('sort', sort)
   if (page > 1) query.set('page', String(page))
   return query.size ? `${path}?${query}` : path
 }

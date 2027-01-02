@@ -34,7 +34,7 @@ async function readCashClosing(payload: CashRequest['payload'], id: string, req?
 }
 
 async function closingForDisplay(closing: CashClosing, market: MarketProfile, req?: CashRequest) {
-  const legacyVat = market.taxMode === 'saudiVat' && !closing.id.endsWith(':net') && !closing.lastEditRequestId
+  const legacyVat = market.taxMode === 'saudiVat' && !closing.physicalCount && !closing.id.endsWith(':net') && !closing.lastEditRequestId
   if (!legacyVat && closing.expectedBankMinor != null) return closing
 
   const { businessDate, closedAt, id } = closing
@@ -42,7 +42,7 @@ async function closingForDisplay(closing: CashClosing, market: MarketProfile, re
     recordedThrough: closing.lastEditRequestId ? closing.updatedAt : closing.createdAt,
     closingSources: cashClosingMovementSources(closingId(market, businessDate)),
   })
-  const end = report.balances?.closing ?? report.activity.net
+  const end = (closing.physicalCount ? report.physicalDayClosing : report.balances?.closing) ?? report.activity.net
   if (!legacyVat) return { ...closing, expectedBankMinor: end.bankMinor }
 
   const reconcile = report.activity.history.find(({ source }) => source === `reconcile:close:${id}`)
@@ -61,9 +61,20 @@ async function closingForDisplay(closing: CashClosing, market: MarketProfile, re
 async function balancesBeforeClosing(req: CashRequest, market: MarketProfile, closing: CashClosing) {
   const { businessDate, closedAt } = closing
   const dayId = closingId(market, businessDate)
-  const sources = new Set(cashClosingMovementSources(dayId))
   const report = await getCashReport(closingFilter(businessDate), market, 'all', new Date(closedAt), req)
   const balances = { ...(closing.physicalCount ? report.physicalDayClosing : report.dayClosing) ?? report.activity.net }
+  const sources = new Set(cashClosingMovementSources(dayId))
+  if (closing.physicalCount) {
+    // The report history excludes VAT, so reverse the original postings for a legacy count.
+    const { docs } = await req.payload.find({
+      collection: 'cash-ledger', req, depth: 0, pagination: false, where: { source: { in: [...sources] } },
+    })
+    for (const row of docs) {
+      balances.cashMinor -= row.cashMinor
+      balances.bankMinor -= row.bankMinor
+    }
+    return balances
+  }
   for (const row of report.activity.history) {
     if (!row.source || !sources.has(row.source)) continue
     balances.cashMinor -= row.cashMinor
@@ -96,7 +107,7 @@ export async function reconcileClosingAfterReceiptChange<T>(
     { kind: 'reconcile', cashMinor: actualCashMinor - expectedCashMinor,
       bankMinor: actualBankMinor == null ? 0 : actualBankMinor - expectedBankMinor, note: note ?? undefined },
     { kind: 'ownerPickup', personalWithdrawal: previous?.personalWithdrawal, cashMinor: -ownerPickupMinor, bankMinor: -(bankPickupMinor ?? 0) },
-  ], true)
+  ], true, !!closing.physicalCount)
   return result
 }
 
@@ -174,7 +185,7 @@ export async function confirmCashClosingReview(input: CashClosingReviewInput, no
       const effectiveAt = closingTimeForDay(profile, closedAt, now).toISOString()
       await req.payload.create({ collection: 'cash-ledger', req, depth: 0, data: {
         id: requestId, kind: 'reconcile', effectiveAt, cashMinor, bankMinor, note,
-        source: `reconcile:net:review:${dayId}:${requestId}`,
+        source: `reconcile:${closing.physicalCount ? 'review' : 'net:review'}:${dayId}:${requestId}`,
         countryCode: profile.countryCode, currencyCode: profile.currencyCode,
       } })
     }
@@ -189,7 +200,7 @@ export async function confirmCashClosingReview(input: CashClosingReviewInput, no
 export async function closeCashDay(input: CashClosingInput, nowOverride?: Date) {
   const {
     businessDate, requestId, revision, expectedCashMinor, actualCashMinor, ownerPickupMinor, nextDayCashMinor,
-    expectedBankMinor, actualBankMinor, bankPickupMinor, note, physicalCount, personalWithdrawal,
+    expectedBankMinor, actualBankMinor, bankPickupMinor, note, personalWithdrawal,
   } = cashClosingSchema.parse(input)
 
   return cashTransaction(async (req) => {
@@ -214,7 +225,7 @@ export async function closeCashDay(input: CashClosingInput, nowOverride?: Date) 
     const previous = existing && await closingForDisplay(existing, profile, req)
     const balances = previous
       ? { cashMinor: previous.expectedCashMinor, bankMinor: previous.expectedBankMinor ?? 0 }
-      : await closingBalances(profile, businessDate, closedAt, physicalCount, req)
+      : await closingBalances(profile, businessDate, closedAt, false, req)
     if (!balances) return { status: 'notTracking' as const }
     if (balances.cashMinor !== expectedCashMinor || (expectedBankMinor !== undefined && balances.bankMinor !== expectedBankMinor)) {
       return { status: 'drawerChanged' as const, balances }
@@ -232,7 +243,7 @@ export async function closeCashDay(input: CashClosingInput, nowOverride?: Date) 
     if (!openingSaved && businessDate === today) return { status: 'openingAlreadySet' as const }
 
     const data = {
-      physicalCount: existing ? existing.physicalCount : physicalCount,
+      physicalCount: existing?.physicalCount ?? false,
       personalWithdrawal: personalWithdrawal ?? existing?.personalWithdrawal,
       note, expectedCashMinor, actualCashMinor, ownerPickupMinor,
       expectedBankMinor: balances.bankMinor, actualBankMinor: actualBankMinor ?? null, bankPickupMinor: bankPickupMinor ?? null,
@@ -254,7 +265,7 @@ export async function closeCashDay(input: CashClosingInput, nowOverride?: Date) 
     await saveClosingMovements(req, profile, dayId, closedAt.toISOString(), [
       { kind: 'reconcile', cashMinor: cashDifference, bankMinor: bankDifference, note },
       { kind: 'ownerPickup', personalWithdrawal: data.personalWithdrawal, cashMinor: -ownerPickupMinor, bankMinor: -(bankPickupMinor ?? 0) },
-    ], Boolean(existing))
+    ], Boolean(existing), data.physicalCount)
     return { status: 'saved' as const }
   })
 }

@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import type { CollectionConfig } from 'payload'
+import { refreshPaymentProfit } from '@/services/payment-profit'
 
 const deny = () => false
 
 export const MoneyAdditions: CollectionConfig = {
   slug: 'money-additions',
+  hooks: { afterChange: [refreshPaymentProfit] },
   admin: { hidden: true },
   access: { create: deny, read: deny, update: deny, delete: deny },
   fields: [

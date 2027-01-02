@@ -105,7 +105,7 @@ export function MoneyPageClient({
   const overviewHref = overview ? overviewPath + '?' + new URLSearchParams(overview) : overviewPath
   const createButton = !profile || profile.active ? (
     <Button variant="add" size="lg" onClick={() => setAccountDialog(true)}>
-      {direction === 'owedToUs' ? dictionary.addOwedToUs : dictionary.addWeOwe}
+      {dictionary.funding.addRecord}
     </Button>
   ) : undefined
 

@@ -38,7 +38,7 @@ export async function getPaymentSources(payload: CashRequest['payload'], rows: C
     const ids = keys.slice(i, i + 200)
     const [{ docs: payments }, { docs: expenses }] = await Promise.all([
       payload.find({
-        collection: 'money-payments', req, depth: 1, pagination: false, select: { account: true, direction: true, amountMinor: true, paymentMethod: true, note: true, stockPurchase: true },
+        collection: 'money-payments', req, depth: 1, pagination: false, select: { account: true, direction: true, amountMinor: true, paymentMethod: true, note: true, stockPurchase: true, affectsProfit: true, profitExpenseMinor: true },
         populate: { 'money-accounts': { invoice: true, originalAmountMinor: true, stockPurchase: true, kind: true, recordDate: true, recordNumber: true } },
         where: { id: { in: ids } },
       }),
@@ -59,6 +59,8 @@ export async function getPaymentSources(payload: CashRequest['payload'], rows: C
           kind: isStockPurchase && !fullyExtra ? 'stockPurchasesPaid' : 'moneyPaidToPeople',
           extraMinor: isStockPurchase && !fullyExtra ? extraMinor : undefined,
           method,
+          affectsProfit: !!payment.affectsProfit,
+          profitExpenseMinor: payment.profitExpenseMinor ?? 0,
           recordId: moneyRelationId(payment.account),
           recordNumber: typeof payment.account === 'object' ? payment.account.recordNumber : undefined,
           purchaseId: moneyRelationId(payment.stockPurchase),
@@ -72,7 +74,7 @@ export async function getPaymentSources(payload: CashRequest['payload'], rows: C
     for (const expense of expenses) {
       const key = 'payment:' + moneyRelationId(expense.cashPayment)
       sources.set(key, {
-        ...sources.get(key), kind: 'expensesPaid', affectsProfit: affectsOperatingProfit(expense),
+        ...sources.get(key), kind: 'expensesPaid', profitExpenseMinor: undefined, affectsProfit: affectsOperatingProfit(expense),
         category: expense.categorySnapshot.name, expenseName: expense.name, note: expense.note ?? undefined,
       })
     }

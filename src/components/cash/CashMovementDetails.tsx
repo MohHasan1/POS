@@ -17,13 +17,21 @@ export function cashMovementTitle(row: Movement, dictionary: Dictionary) {
   return cashMovementLabels(copy)[row.kind]
 }
 
-export function CashMovementDetails({ row, dictionary }: { row: Movement; dictionary: Dictionary }) {
+export function CashMovementDetails({ row, dictionary, money }: {
+  row: Movement
+  dictionary: Dictionary
+  money: (amount: number) => string
+}) {
   const { payment } = row
   const purchaseId = payment?.purchaseId ?? (row.source?.startsWith('stockPurchase:') ? row.source.slice('stockPurchase:'.length) : undefined)
   const category = payment?.kind === 'expensesPaid'
     ? [payment.expenseName, payment.category, payment.affectsProfit ? dictionary.funding.affectsProfit : dictionary.funding.noProfit]
       .filter(Boolean).join(' · ')
-    : undefined
+    : payment?.kind === 'moneyPaidToPeople' || payment?.kind === 'stockPurchasesPaid'
+      ? payment.affectsProfit && payment.profitExpenseMinor
+        ? dictionary.funding.affectsProfit + ' · ' + money(payment.profitExpenseMinor)
+        : dictionary.funding.noProfit
+      : undefined
   if (!category && !payment?.recordId && !purchaseId && !payment?.note) return null
   return (
     <div className="max-w-sm space-y-0.5 text-xs text-muted-foreground print:text-[8pt] whitespace-normal wrap-anywhere">

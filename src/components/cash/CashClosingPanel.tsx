@@ -65,7 +65,7 @@ export function CashClosingPanel({ report, balances, allocation, dictionary, mar
           </div>
         </CardHeader>
         {closing && market.taxMode === 'saudiVat' && <p className="px-4 text-sm text-muted-foreground">
-          {closing.physicalCount ? dictionary.funding.cashHelp : dictionary.funding.legacyHelp}
+          {closing.physicalCount ? dictionary.funding.legacyHelp : dictionary.funding.cashHelp}
         </p>}
         {closing && (showReview ? (
           <CardContent><CashClosingReviewDetails closing={closing} pending={needsReview} dictionary={dictionary} date={date} money={money} /></CardContent>

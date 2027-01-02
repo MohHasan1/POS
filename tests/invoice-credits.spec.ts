@@ -153,6 +153,8 @@ describe('Saudi invoice credits and refunds', () => {
     assert.deepEqual(noteDayCash.activity.breakdown.refundsPaid, { cashMinor: 0, bankMinor: 0 })
     const report = await getBusinessReport(noteRange, 'en', true, new Date(now.getTime() + 1))
     assert.equal(report.summary.creditsMinor, 11_500)
+    assert.equal(report.profitBySource.cashMinor + report.profitBySource.bankMinor + report.profitBySource.otherMinor,
+      report.summary.operatingProfitMinor)
     assert.ok(report.sales.some((event) => event.invoiceId === note.id && event.originalInvoiceId === invoice.id && event.totalMinor === -11_500))
     const markup = renderToStaticMarkup(createElement(CreditNoteDocument, { note, original: invoice }))
     assert.match(markup, /Simplified Tax Credit Note/)
@@ -166,6 +168,7 @@ describe('Saudi invoice credits and refunds', () => {
     const laterDay = todayDateInput(market, later)
     const laterCash = await getCashReport({ period: 'custom', startDate: laterDay, endDate: laterDay }, market, 'all', new Date(later.getTime() + 1))
     assert.equal(laterCash.activity.breakdown.refundsPaid.bankMinor, -(2_000 - refund.vatMinor))
+    assert.equal(laterCash.moneyOut.refundsMinor, 2_000 - refund.vatMinor)
     assert.ok(laterCash.activity.history.some(({ creditNoteId, invoiceId }) => creditNoteId === note.id && invoiceId === invoice.id))
     assert.equal((await getMoneyLedgerSummary('weOwe', {}, new Date(later.getTime() + 1))).remainingMinor -
       (await getMoneyLedgerSummary('weOwe', {}, before)).remainingMinor, 3_000)

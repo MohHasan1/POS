@@ -13,6 +13,7 @@ export type PaymentSource = (
 ) & {
   extraMinor?: number
   affectsProfit?: boolean
+  profitExpenseMinor?: number
   method?: 'cash' | 'bank' | 'other'
   recordId?: string
   recordNumber?: string

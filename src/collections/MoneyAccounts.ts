@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { CollectionConfig } from 'payload'
+import { refreshPaymentProfit } from '@/services/payment-profit'
 import { syncCashInvoiceTracking } from '@/services/cash-postings'
 
 const authenticated = ({ req }: { req: { user: unknown } }) => Boolean(req.user)
 
 export const MoneyAccounts: CollectionConfig = {
   slug: 'money-accounts',
-  hooks: { afterChange: [syncCashInvoiceTracking] },
+  hooks: { afterChange: [syncCashInvoiceTracking, refreshPaymentProfit] },
   admin: {
     defaultColumns: ['recordNumber', 'direction', 'person', 'recordDate', 'originalAmountMinor'],
     useAsTitle: 'recordNumber',

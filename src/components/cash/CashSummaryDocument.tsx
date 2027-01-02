@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { ProfessionalReportLayout, ProfessionalReportMetrics } from '@/components/reports/ProfessionalReportLayout'
+import { ProfitBySource } from '@/components/reports/ProfitBySource'
 import { ReportSalesPayments } from '@/components/reports/ReportSalesPayments'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { BusinessReport } from '@/lib/business-report-types'
@@ -59,6 +60,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
         <h2 className="text-base font-bold">{dictionary.reportSummary}</h2>
         <FinancialOverview cash={cash} dictionary={dictionary} money={money} withVat={excludesVat}
           profit={isTotal ? profit.at(-1)?.value : undefined} print />
+        {isTotal && <ProfitBySource report={report} dictionary={dictionary} money={money} />}
         {drawer ? (
           <>
             {drawer.cashOpening && <ProfessionalReportMetrics title={copy.cashCarryover} columns={2} items={metricValues(drawer.cashOpening)} />}
@@ -148,7 +150,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
       {closing && isTotal && (
         <section className="professional-report-section report-avoid-break">
           <h2 className="mb-2 text-base font-bold">{copy.dailyClosing}</h2>
-          {excludesVat && <p className="text-xs">{closing.physicalCount ? dictionary.funding.cashHelp : dictionary.funding.legacyHelp}</p>}
+          {excludesVat && <p className="text-xs">{closing.physicalCount ? dictionary.funding.legacyHelp : dictionary.funding.cashHelp}</p>}
           {closingReview || closing.review?.confirmedAt ? (
             <>
               <p className="mb-2 text-xs text-muted-foreground">{copy.closingSavedAt.replace('{date}', date(closing.createdAt))}</p>
@@ -195,7 +197,7 @@ export function CashSummaryDocument({ cash, closing, closingReview = null, dicti
                   <TableCell className="p-1.5 font-medium">{cashMovementTitle(movement, dictionary)}</TableCell>
                   {movement.shift && <TableCell className="p-1.5">{movement.shift === 'morning' ? copy.shiftMorning : copy.shiftEvening}</TableCell>}
                   <TableCell className="p-1.5 wrap-anywhere whitespace-normal">
-                    <CashMovementDetails row={movement} dictionary={dictionary} />
+                    <CashMovementDetails row={movement} dictionary={dictionary} money={money} />
                     {movement.creditNoteId ? <Link href={`/credit-notes/${movement.creditNoteId}`}>{movement.note}</Link> : movement.note}
                   </TableCell>
                   <TableCell className="p-1.5 text-right tabular-nums">{money(movement.cashMinor || null)}</TableCell>

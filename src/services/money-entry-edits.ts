@@ -1,6 +1,7 @@
 import {
   addedAmount, documentPaymentLimit, isVoidedMoneyRow, maxMoneyMinor, moneyEntryDetails, validateMoneyTimeline,
 } from '@/lib/money-ledger'
+import { eligibleExpense } from '@/lib/payment-profit'
 import { allocateSupplierPayments } from '@/lib/supplier-payments'
 import { moneyEntryEditSchema } from '@/lib/money-record-details'
 import type { EditableMoneyRow, MoneyAccountView, MoneyEntryEdit } from '@/lib/money-types'
@@ -37,23 +38,25 @@ export async function updateMoneyEntry(input: MoneyEntryEdit) {
       throw new Error('A voided entry cannot be edited.')
     }
     const current = moneyEntryDetails(row, account)
-    if (input.registerMinor != null && (row.kind !== 'payment' || account.direction !== 'weOwe')) {
+    if ((input.registerMinor != null || input.affectsProfit != null) && (row.kind !== 'payment' || account.direction !== 'weOwe')) {
       throw new Error('Choose an outgoing payment.')
     }
     const cashChanged = row.kind === 'payment' && (input.registerMinor != null
       ? input.registerMinor !== row.payment.registerMinor || !!row.payment.excludeFromCash
       : input.countInMoneyOut !== undefined && input.countInMoneyOut === Boolean(row.payment.excludeFromCash))
     const amountChanged = amountMinor !== current.amountMinor
+    const profitChanged = row.kind === 'payment' && input.affectsProfit != null &&
+      input.affectsProfit !== Boolean(row.payment.affectsProfit)
     if (row.kind === 'addition' && !row.addition.stockPurchase && !description) throw new Error('Enter a description.')
     if (amountChanged && ((row.kind === 'opening' && account.stockPurchase) || (row.kind === 'addition' && row.addition.stockPurchase))) {
       throw new Error('Edit the amount on the purchase page.')
     }
-    if (!amountChanged && !cashChanged && description === current.description) return
+    if (!amountChanged && !cashChanged && !profitChanged && description === current.description) return
     if (current.updatedAt !== expectedUpdatedAt) throw new Error('This entry changed. Refresh and open it again.')
     if (amountChanged) validateAmount(record.view, row, amountMinor)
 
     if (row.kind === 'payment') {
-      if (cashChanged && (account.direction !== 'weOwe' || row.amountLock === 'expense')) {
+      if ((cashChanged || profitChanged) && (account.direction !== 'weOwe' || row.amountLock === 'expense')) {
         throw new Error('Only unlinked outgoing payments can change money out.')
       }
       if (cashChanged && row.payment.paymentGroupId && input.registerMinor == null) {
@@ -67,7 +70,12 @@ export async function updateMoneyEntry(input: MoneyEntryEdit) {
           })
         }
       }
-      await saveMoneyPaymentCorrection(req, account, row.payment, amountMinor, description || null, input.countInMoneyOut, input.registerMinor)
+      const affectsProfit = row.amountLock !== 'expense' && (input.affectsProfit ?? row.payment.affectsProfit)
+      const eligible = affectsProfit ? eligibleExpense(account, record.view.additions, record.view.payments,
+        { ...row.payment, amountMinor }) : 0
+      if (affectsProfit && !eligible) throw new Error('This payment cannot be treated as an expense.')
+      await saveMoneyPaymentCorrection(req, account, row.payment, amountMinor, description || null,
+        input.countInMoneyOut, input.registerMinor, account.direction === 'weOwe' && row.amountLock !== 'expense' ? eligible : undefined)
       return
     }
     if (row.kind === 'addition') {

@@ -196,7 +196,7 @@ export async function postStockPurchaseInTransaction(
     const account = await linkSupplierPurchase(req, record, purchase.supplierRecordId, purchase.dueDate)
     if (paid) {
       await createMoneyPaymentInTransaction({
-        accountId: account.id, amountMinor: paid, registerMinor: purchase.registerMinor, countInMoneyOut: purchase.countInMoneyOut, idempotencyKey: 'stock-payment:' + record.id,
+        accountId: account.id, amountMinor: paid, affectsProfit: false, registerMinor: purchase.registerMinor, countInMoneyOut: purchase.countInMoneyOut, idempotencyKey: 'stock-payment:' + record.id,
         paymentDate: today, paymentMethod: purchase.paymentAccount === 'bank' ? 'bank_transfer' : 'cash',
         bankName: purchase.bankName, transactionReference: purchase.transactionReference, transferDate: today,
       }, req, undefined, undefined, record.id)

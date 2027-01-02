@@ -79,6 +79,9 @@ export function CashClosingReviewDialog({ closing, balances, dictionary, market,
         </DialogHeader>
         <form onSubmit={submit} className="space-y-4" aria-busy={loading}>
           <fieldset disabled={loading} className="space-y-4">
+            {market.taxMode === 'saudiVat' && <p className="text-sm text-muted-foreground">
+              {closing.physicalCount ? dictionary.funding.legacyHelp : dictionary.funding.cashHelp}
+            </p>}
             <div className="grid gap-3 sm:grid-cols-2">
               {([
                 { account: 'cash', title: copy.cashLeftInDrawer, amount: expected.cashMinor, value: cash, onChange: setCash },

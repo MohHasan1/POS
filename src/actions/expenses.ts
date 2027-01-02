@@ -30,7 +30,7 @@ import {
 const optionalText = (maxLength: number) => z.string().trim().max(maxLength).optional()
 
 const templateSchema = z.object({
-  affectsProfit: z.boolean().optional(),
+  affectsProfit: z.boolean(),
   active: z.boolean(),
   categoryId: z.uuid(),
   defaultTotalMinor: z.number().int().positive(),
@@ -48,7 +48,7 @@ const templateSchema = z.object({
 })
 
 const recordSchema = z.object({
-  affectsProfit: z.boolean().optional(),
+  affectsProfit: z.boolean(),
   registerMinor: z.int().nonnegative().optional(),
   billDate: z.iso.date(),
   cashPaymentId: z.uuid().nullable().optional(),

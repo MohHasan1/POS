@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 import { InvoiceBody } from '@/components/invoices/InvoiceBody'
 import { dateInputToISOString } from '@/lib/calendar'
+import { invoiceHistoryOrder } from '@/lib/invoice-number'
 import { MARKET_PROFILES, marketSupports } from '@/lib/market'
 import type { ProductSummary } from '@/lib/pos-types'
 import { finalizeInvoice, getInvoice, getInvoiceHistory } from '@/services/invoices'
@@ -103,6 +104,7 @@ describe('historical paper sales', () => {
       assert.ok(updated)
       assert.deepEqual(updated, {
         ...original, updatedAt: updated.updatedAt, issuedAt: dateInputToISOString(change.saleDate, market),
+        historyOrder: invoiceHistoryOrder({ ...original, issuedAt: dateInputToISOString(change.saleDate, market) }),
       })
       assert.deepEqual(await activity(date), before)
       assert.deepEqual(await activity(change.saleDate), {
@@ -137,7 +139,8 @@ describe('historical paper sales', () => {
     assert.equal(await correctHistoricalSaleNumber(change), 'changed')
     const updated = await getInvoice(invoice.id)
     assert.ok(updated)
-    assert.deepEqual(updated, { ...invoice, invoiceNumber: change.invoiceNumber, updatedAt: updated.updatedAt })
+    const renamed = { ...invoice, invoiceNumber: change.invoiceNumber, updatedAt: updated.updatedAt }
+    assert.deepEqual(updated, { ...renamed, historyOrder: invoiceHistoryOrder(renamed) })
     assert.equal((await getInvoiceHistory(originalNumber, 1)).totalDocs, 0)
     const next = await create()
     assert.equal(next.invoiceNumber, originalNumber)

@@ -7,6 +7,8 @@ import type { Dictionary } from '@/lib/localization'
 import type { MarketProfile } from '@/lib/market'
 import { decimalToMinor, formatMoney, minorToDecimal } from '@/lib/money'
 
+import { FundingChoice } from './FundingChoice'
+
 export function fundingDraft(market: MarketProfile, total: number, registerMinor?: number | null, excluded?: boolean | null) {
   if (excluded) return 'pending'
   if (registerMinor === 0) return 'outside'
@@ -42,17 +44,14 @@ export function PaymentFundingFields({ dictionary, market, method, total, draft,
   }
   return (
     <div className="space-y-3 rounded-lg bg-muted/50 p-3 sm:col-span-2">
-      <div className="flex flex-wrap gap-x-5 gap-y-3">
+      <FundingChoice dictionary={dictionary} label={copy.register} value={cash && draft !== 'outside'}
+        disabled={disabled || !cash} onChange={(value) => onChange(value ? 'register' : 'outside')} />
+      {cash && draft !== 'outside' && (
         <Label className="flex items-center gap-2">
-          <Checkbox checked={cash && draft !== 'outside'} disabled={disabled || !cash}
-            onCheckedChange={(value) => onChange(value ? 'register' : 'outside')} />
-          {copy.register}
-        </Label>
-        {cash && draft !== 'outside' && <Label className="flex items-center gap-2">
           <Checkbox checked={split} disabled={disabled} onCheckedChange={(value) => onChange(value ? '' : 'register')} />
           {copy.split}
-        </Label>}
-      </div>
+        </Label>
+      )}
       {cash && split && <div className="space-y-1.5">
         <Label htmlFor={id}>{copy.registerAmount}</Label>
         <Input id={id} inputMode="decimal" required disabled={disabled} value={draft}

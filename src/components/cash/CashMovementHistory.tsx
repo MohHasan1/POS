@@ -55,7 +55,7 @@ export function CashMovementHistory({ cash, filter, dictionary, moneyLocale, dat
                     <TableCell>{date(row.effectiveAt)}</TableCell>
                     <TableCell>
                       <div>{cashMovementTitle(row, dictionary)}</div>
-                      <CashMovementDetails row={row} dictionary={dictionary} />
+                      <CashMovementDetails row={row} dictionary={dictionary} money={money} />
                       {(row.note || row.invoiceId) && (
                         <p className="flex max-w-sm flex-wrap gap-x-2 text-xs text-muted-foreground wrap-anywhere whitespace-normal">
                           {row.creditNoteId

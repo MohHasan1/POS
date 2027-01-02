@@ -40,6 +40,7 @@ export async function saveNextDayOpening(
 
 export async function saveClosingMovements(
   req: CashRequest, market: MarketProfile, dayId: string, closedAt: string, movements: ClosingMovement[], editing: boolean,
+  physicalCount = false,
 ) {
   const sources = editing
     ? (await req.payload.find({
@@ -51,7 +52,8 @@ export async function saveClosingMovements(
   for (const movement of movements) {
     const existing = sources.find(({ kind }) => kind === movement.kind)
     const { countryCode, currencyCode } = market
-    const data = { ...movement, effectiveAt: closedAt, source: `${movement.kind}:net:close:${dayId}`, countryCode, currencyCode }
+    const basis = physicalCount ? 'close' : 'net:close'
+    const data = { ...movement, effectiveAt: closedAt, source: `${movement.kind}:${basis}:${dayId}`, countryCode, currencyCode }
 
     if (!movement.cashMinor && !movement.bankMinor) {
       if (existing) await req.payload.delete({ collection: 'cash-ledger', req, id: existing.id })

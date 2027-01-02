@@ -14,6 +14,7 @@ import { type FormEvent, useState } from 'react'
 
 import { BusinessTrendChart } from '@/components/reports/BusinessTrendChart'
 import { ReportFigureHelp, ReportFiguresGuide } from '@/components/reports/ReportFiguresGuide'
+import { ProfitBySource } from './ProfitBySource'
 import { ReportSalesPayments } from '@/components/reports/ReportSalesPayments'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -577,6 +578,7 @@ export function ReportsClient({
         <p>{dictionary.invoiceCredit.credits} · {money(report.summary.creditsMinor)}</p>
       </Card> : null}
 
+      <ProfitBySource report={report} dictionary={dictionary} money={money} />
       <ReportSalesPayments dictionary={dictionary} payments={salesPayments} money={money}
         excludesVat={report.market.taxMode === 'saudiVat'} />
 
@@ -754,6 +756,13 @@ export function ReportsClient({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
+                  {report.summary.recordExpenseMinor > 0 && <TableRow>
+                    <TableCell className="font-medium">{dictionary.funding.recordExpense}</TableCell>
+                    <TableCell className="text-right">—</TableCell>
+                    <TableCell className="text-right tabular-nums">{money(report.summary.recordExpenseMinor)}</TableCell>
+                    <TableCell className="text-right">—</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">{money(report.summary.recordExpenseMinor)}</TableCell>
+                  </TableRow>}
                   {report.expenseMetrics.map((metric) => (
                     <TableRow key={metric.categoryName}>
                       <TableCell className="font-medium">{metric.categoryName}</TableCell>
@@ -773,7 +782,7 @@ export function ReportsClient({
                   ))}
                 </TableBody>
               </Table>
-              {!report.expenseMetrics.length && (
+              {!report.expenseMetrics.length && !report.summary.recordExpenseMinor && (
                 <p className="p-8 text-center text-sm text-muted-foreground">
                   {dictionary.noExpensesForPeriod}
                 </p>

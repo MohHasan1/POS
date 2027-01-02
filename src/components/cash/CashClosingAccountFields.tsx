@@ -7,9 +7,10 @@ import { minorToDecimal } from '@/lib/money'
 
 export type ClosingAccountInput = { counted: string; withdrawal: string }
 
-export function CashClosingAccountFields({ id, account, expected, actual, withdrawal, reserved = 0, values, onChange, market, money, dictionary }: {
+export function CashClosingAccountFields({ id, account, expected, actual, withdrawal, reserved = 0, values, onChange, market, money, dictionary, physicalCount }: {
   id: string
   account: 'cash' | 'bank'
+  physicalCount?: boolean | null
   expected: number
   actual: number | null
   withdrawal: number | null
@@ -22,12 +23,15 @@ export function CashClosingAccountFields({ id, account, expected, actual, withdr
 }) {
   const copy = dictionary.cashSummary
   const isCash = account === 'cash'
+  const label = market.taxMode === 'saudiVat' && !physicalCount
+    ? isCash ? dictionary.funding.netCash : dictionary.funding.netBank
+    : isCash ? copy.hand : dictionary.payrollBank
   const limit = Math.max(0, (actual ?? 0) - reserved)
   const balanceLeft = actual === null || withdrawal === null || withdrawal > limit ? null : actual - withdrawal
 
   return (
     <fieldset className="min-w-0 space-y-3 rounded-lg bg-muted/40 p-3">
-      <legend className="px-1 text-sm font-semibold">{isCash ? copy.hand : dictionary.payrollBank}</legend>
+      <legend className="px-1 text-sm font-semibold">{label}</legend>
       <div className="flex justify-between gap-2 text-sm">
         <span>{isCash ? copy.expectedCash : copy.expectedBank}</span>
         <strong className="tabular-nums">{money(expected)}</strong>

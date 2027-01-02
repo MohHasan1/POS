@@ -28,15 +28,14 @@ export default async function StockPage({ searchParams }: {
 }) {
   const params = await searchParams
   await requirePosAccess('/stock', params)
-  const [{ dictionary, locale }, { profile }, products, categories] = await Promise.all([
-    getDictionary(), getMarketContext(), getProducts(true), getProductCategories(),
-  ])
   const filter = stockQuery(params)
+  const [{ dictionary, locale }, { profile }, products, categories] = await Promise.all([
+    getDictionary(), getMarketContext(), getProducts(filter.showInactive), getProductCategories(),
+  ])
   const copy = dictionary.stock
   const query = filter.search.toLocaleLowerCase()
   const tracked = products.filter(({ trackStock }) => trackStock)
   const matching = tracked.filter((product) =>
-    (filter.showInactive || product.active) &&
     (filter.category === allCategories || (productCategoryId(product.category) ?? uncategorized) === filter.category) &&
     (filter.level === 'allStock' || stockLevel(product) === filter.level) &&
     (!query || [product.nameEnglish, product.nameBangla, product.nameArabic, product.sku,
@@ -59,7 +58,7 @@ export default async function StockPage({ searchParams }: {
         }
       />
       <StockNavigation dictionary={dictionary} active="stock" />
-      <StockFilter key={filter.search + ':' + filter.level + ':' + filter.category} path="/stock" dictionary={dictionary}
+      <StockFilter key={filter.search + ':' + filter.level + ':' + filter.category + ':' + filter.showInactive} path="/stock" dictionary={dictionary}
         search={filter.search} level={filter.level} categories={categories} category={filter.category}
         showInactive={filter.showInactive} />
       {rows.length ? (

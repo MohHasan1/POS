@@ -195,7 +195,7 @@ export function MoneyAccountDialog({
     <Dialog open={view !== undefined} onOpenChange={(open) => !open && onClose()}>
       <DialogContent size="wide">
         <DialogHeader>
-          <DialogTitle>{existing ? dictionary.editMoneyRecord : direction === 'owedToUs' ? dictionary.addOwedToUs : dictionary.addWeOwe}</DialogTitle>
+          <DialogTitle>{existing ? dictionary.editMoneyRecord : dictionary.funding.addRecord + ' · ' + dictionary[direction]}</DialogTitle>
           <DialogDescription>{existing ? dictionary.moneyLedger.openingHelp : dictionary.moneyLedger.recordHelp}</DialogDescription>
         </DialogHeader>
         <form className="grid gap-4 sm:grid-cols-2" onSubmit={submit}>

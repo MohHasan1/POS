@@ -2,6 +2,9 @@ import type { MoneyAccount, MoneyAddition, MoneyPayment } from '@/payload-types'
 
 import { moneyRelationId } from './money-accounts'
 
+export type SupplierPayment = Pick<MoneyPayment, 'id' | 'stockPurchase' | 'status' | 'amountMinor' | 'paymentDate' | 'createdAt'>
+export type SupplierAddition = Pick<MoneyAddition, 'id' | 'stockPurchase' | 'status' | 'amountMinor' | 'entryDate' | 'createdAt'>
+
 type SupplierEntry = {
   purchaseId?: string
   date: string
@@ -12,7 +15,7 @@ export type SupplierAllocation = { purchaseId: string; paymentId: string; amount
 
 // A payment made while purchasing belongs to that delivery. Other payments
 // settle the oldest outstanding entries, including manual amounts.
-export function allocateSupplierPayments(account: MoneyAccount, additions: MoneyAddition[], payments: MoneyPayment[]) {
+export function allocateSupplierPayments(account: MoneyAccount, additions: SupplierAddition[], payments: SupplierPayment[]) {
   const entries: SupplierEntry[] = [{
     purchaseId: moneyRelationId(account.stockPurchase),
     date: account.recordDate,

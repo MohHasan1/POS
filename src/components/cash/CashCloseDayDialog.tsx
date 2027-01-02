@@ -63,7 +63,7 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const parsed = cashClosingSchema.safeParse({
-      physicalCount: closing ? !!closing.physicalCount : true, personalWithdrawal: personal,
+      physicalCount: !!closing?.physicalCount, personalWithdrawal: personal,
       businessDate, requestId, expectedCashMinor: expected.cashMinor, actualCashMinor, ownerPickupMinor, nextDayCashMinor,
       revision: closing ? cashClosingReviewRevision(closing) : undefined,
       expectedBankMinor: countsBank ? expected.bankMinor : undefined,
@@ -100,13 +100,13 @@ export function CashCloseDayDialog({ businessDate, balances, closing, dictionary
         <form onSubmit={submit} className="space-y-4" aria-busy={loading}>
           <fieldset disabled={loading} className="space-y-4">
             {market.taxMode === 'saudiVat' && <p className="text-sm text-muted-foreground">
-              {closing && !closing.physicalCount ? dictionary.funding.legacyHelp : dictionary.funding.cashHelp}
+              {closing?.physicalCount ? dictionary.funding.legacyHelp : dictionary.funding.cashHelp}
             </p>}
             <div className="grid gap-3 sm:grid-cols-2">
-              <CashClosingAccountFields account="cash" id={id + 'cash'} expected={expected.cashMinor}
+              <CashClosingAccountFields account="cash" physicalCount={closing?.physicalCount} id={id + 'cash'} expected={expected.cashMinor}
                 actual={actualCashMinor} withdrawal={ownerPickupMinor} reserved={nextDayCashMinor ?? 0} values={cash}
                 onChange={setCash} market={market} money={money} dictionary={dictionary} />
-              <CashClosingAccountFields account="bank" id={id + 'bank'} expected={expected.bankMinor}
+              <CashClosingAccountFields account="bank" physicalCount={closing?.physicalCount} id={id + 'bank'} expected={expected.bankMinor}
                 actual={actualBankMinor} withdrawal={bankPickupMinor} values={bank}
                 onChange={setBank} market={market} money={money} dictionary={dictionary} />
             </div>

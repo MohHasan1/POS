@@ -75,12 +75,12 @@ export function CashOpeningDialog({ date, today, balances, dictionary, market, o
         <form onSubmit={submit} className="space-y-4">
           <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label htmlFor={id + 'cash'}>{copy.hand} · {market.currencyCode}</Label>
+              <Label htmlFor={id + 'cash'}>{market.taxMode === 'saudiVat' ? dictionary.funding.netCash : copy.hand} · {market.currencyCode}</Label>
               <Input id={id + 'cash'} name="cash" inputMode="decimal" required value={cash}
                 onChange={(event) => { setCash(event.target.value); setSynced(false) }} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor={id + 'bank'}>{dictionary.payrollBank} · {market.currencyCode}</Label>
+              <Label htmlFor={id + 'bank'}>{market.taxMode === 'saudiVat' ? dictionary.funding.netBank : dictionary.payrollBank} · {market.currencyCode}</Label>
               <Input id={id + 'bank'} name="bank" inputMode="decimal" required defaultValue={minorToDecimal(balances.bankMinor, market)} />
             </div>
             <Button type="button" variant="outline" size="sm" className="w-fit" onClick={syncCash}>

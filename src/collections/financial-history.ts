@@ -9,6 +9,12 @@ export const retainFinancialHistory: CollectionBeforeChangeHook<Expense | MoneyP
   const current = { ...originalDoc, ...data } as Expense | MoneyPayment
   const expense = 'billDate' in current
   if (expense && (current.recordType === 'capital' || current.stockPurchase)) Object.assign(data, { affectsProfit: false })
+  if (!expense && (current.affectsProfit || current.profitExpenseMinor)) {
+    if (current.direction !== 'weOwe' || !current.affectsProfit || !Number.isSafeInteger(current.profitExpenseMinor) ||
+        !current.profitExpenseMinor || current.profitExpenseMinor > current.amountMinor || current.stockPurchase) {
+      throw new Error('Choose a valid expense amount for this payment.')
+    }
+  }
   if (current.registerMinor != null) {
     if (current.excludeFromCash || (expense && current.paymentStatus !== 'paid') ||
       (!expense && current.direction !== 'weOwe')) {
@@ -21,7 +27,7 @@ export const retainFinancialHistory: CollectionBeforeChangeHook<Expense | MoneyP
   if (operation !== 'update' || !originalDoc) return data
   const fields = [
     'status', 'billDate', 'paymentDate', 'paidAt', 'amountMinor', 'totalMinor', 'vatMinor',
-    'paymentMethod', 'paymentStatus', 'registerMinor', 'excludeFromCash', 'affectsProfit',
+    'paymentMethod', 'paymentStatus', 'registerMinor', 'excludeFromCash', 'affectsProfit', 'profitExpenseMinor',
     'cashPayment', 'recordType', 'categorySnapshot', 'name', 'reference', 'note',
   ]
   const previous = Object.fromEntries(fields.filter((key) => key in originalDoc).map((key) => [key, Reflect.get(originalDoc, key)]))

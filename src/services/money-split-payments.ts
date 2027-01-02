@@ -9,7 +9,7 @@ import { cashTransaction } from './cash-report'
 import { createMoneyPaymentInTransaction } from './money'
 
 export async function createSplitPayment(input: SplitPaymentInput) {
-  const { allocations, personId, direction, idempotencyKey, ...details } = input
+  const { allocations, personId, direction, idempotencyKey, expectedEligibleMinor, ...details } = input
   const ids = allocations.map(({ accountId }) => accountId)
   if (ids.length < 2 || new Set(ids).size !== ids.length) throw new Error('Choose at least two different records.')
   const total = allocations.reduce((sum, row) => sum + row.amountMinor, 0)
@@ -24,10 +24,14 @@ export async function createSplitPayment(input: SplitPaymentInput) {
     })
     if (previous.length) {
       if (previous.length !== ids.length || previous.some((item) =>
-        item.direction !== direction || Boolean(item.excludeFromCash) !== (details.countInMoneyOut === false) || !allocations.some((row) =>
+        item.direction !== direction || (details.affectsProfit === false && item.affectsProfit) ||
+        Boolean(item.excludeFromCash) !== (details.countInMoneyOut === false) || !allocations.some((row) =>
           row.accountId === moneyRelationId(item.account) && row.amountMinor === item.amountMinor &&
           (shares == null || shares[allocations.indexOf(row)] === item.registerMinor)))) {
         throw new Error('This payment was already saved with different amounts.')
+      }
+      if (details.affectsProfit && !previous.some((item) => item.affectsProfit)) {
+        throw new Error('This payment was already saved with a different profit choice.')
       }
       return previous
     }
@@ -42,6 +46,10 @@ export async function createSplitPayment(input: SplitPaymentInput) {
       }, req, undefined, idempotencyKey)
       if (payment.paymentGroupId !== idempotencyKey) throw new Error('This payment key is already in use.')
       payments.push(payment)
+    }
+    const eligible = payments.reduce((total, payment) => total + (payment.profitExpenseMinor ?? 0), 0)
+    if (input.affectsProfit && (!eligible || (expectedEligibleMinor != null && eligible !== expectedEligibleMinor))) {
+      throw new Error('The eligible expense changed. Refresh and review the split payment.')
     }
     return payments
   })

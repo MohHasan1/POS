@@ -5,10 +5,9 @@ import { type FormEvent, useState, useTransition } from 'react'
 
 import { confirmExpenseOccurrenceAction, createManualExpenseAction, updateExpenseAction } from '@/actions/expenses'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
-import { fundingDraft, PaymentFundingFields, registerAmount } from '@/components/cash/PaymentFundingFields'
-import { Checkbox } from '@/components/ui/checkbox'
+import { fundingDraft, registerAmount } from '@/components/cash/PaymentFundingFields'
+import { ProfitChoice } from '@/components/cash/ProfitChoice'
 import { Button } from '@/components/ui/button'
-import { ChoiceGroup } from '@/components/ui/choice-group'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -23,7 +22,8 @@ import { decimalToMinor, minorToDecimal } from '@/lib/money'
 import type { Expense, ExpenseCategory } from '@/payload-types'
 import type { ExpenseCashLink } from '@/services/cash-report'
 
-import { ExpensePaymentLink, useQuickExpensePayments } from './ExpensePaymentLink'
+import { ExpensePaymentFields } from './ExpensePaymentFields'
+import { useQuickExpensePayments } from './ExpensePaymentLink'
 
 export const paymentMethodLabels = { cash: 'payrollCash', bank: 'payrollBank', other: 'payrollOther' } as const
 
@@ -37,12 +37,10 @@ export function relationId(value: { id: string } | null | string | undefined) {
   return typeof value === 'string' ? value : value?.id
 }
 
-function ExpenseDetails({ quick, dictionary, children }: {
-  quick: boolean
+function ExpenseDetails({ dictionary, children }: {
   dictionary: Dictionary
   children: React.ReactNode
 }) {
-  if (!quick) return <>{children}</>
   return (
     <Accordion className="sm:col-span-2">
       <AccordionItem value="details">
@@ -103,7 +101,7 @@ export function ExpenseRecordDialog({
   const [paymentMethod, setPaymentMethod] = useState<'bank' | 'cash' | 'other'>(
     existing?.paymentMethod || 'cash',
   )
-  const [affectsProfit, setAffectsProfit] = useState(existing?.affectsProfit ?? occurrence?.affectsProfit ?? true)
+  const [affectsProfit, setAffectsProfit] = useState<boolean | null>(existing ? existing.affectsProfit ?? true : null)
   const [funding, setFunding] = useState(() =>
     fundingDraft(market, existing?.totalMinor ?? 0, existing?.registerMinor, existing?.excludeFromCash))
   const [cashPaymentId, setCashPaymentId] = useState(relationId(existing?.cashPayment) ?? '')
@@ -135,6 +133,7 @@ export function ExpenseRecordDialog({
       setError(dictionary.noActiveExpenseCategory)
       return
     }
+    if (recordType !== 'capital' && affectsProfit === null) return setError(dictionary.funding.chooseProfit)
     if (quick && matchingPayments.length && !cashPaymentId) {
       setError(dictionary.chooseExpensePayment)
       return
@@ -148,7 +147,7 @@ export function ExpenseRecordDialog({
     setError('')
     const common = {
       idempotencyKey,
-      affectsProfit: recordType !== 'capital' && affectsProfit,
+      affectsProfit: recordType !== 'capital' && affectsProfit === true,
       registerMinor: paymentStatus === 'paid' && !existing?.excludeFromCash ? registerMinor ?? undefined : undefined,
       cashPaymentId: paymentStatus === 'paid' && cashPaymentId !== 'separate' ? cashPaymentId || null : null,
       note: note || undefined,
@@ -194,7 +193,7 @@ export function ExpenseRecordDialog({
 
   return (
     <Dialog open={Boolean(mode)} onOpenChange={(open) => !open && !pending && onClose()}>
-      <DialogContent size={quick ? 'xl' : 'wide'} showCloseButton={!pending}>
+      <DialogContent size="xl" showCloseButton={!pending}>
         <DialogHeader>
           <DialogTitle>
             {mode?.kind === 'edit'
@@ -205,251 +204,94 @@ export function ExpenseRecordDialog({
           </DialogTitle>
           <DialogDescription>{quick ? dictionary.quickExpenseDescription : dictionary.expenseFormDescription}</DialogDescription>
         </DialogHeader>
-        <form className="grid gap-3 sm:grid-cols-2" onSubmit={submit} aria-busy={pending}>
-          <div className="space-y-1.5 sm:col-span-2">
-            <Label htmlFor="expense-name">{dictionary.expenseName} *</Label>
-            <Input
-              id="expense-name"
-              required
-              maxLength={160}
-              disabled={mode?.kind === 'occurrence'}
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-total">{dictionary.billTotal} ({market.currencyCode}) *</Label>
-            <Input
-              id="expense-total"
-              inputMode="decimal"
-              required
-              value={total}
-              onChange={(event) => {
-                if (quick) setCashPaymentId('')
-                setTotal(event.target.value)
-              }}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-category">{dictionary.category} *</Label>
-            <Select
-              disabled={mode?.kind === 'occurrence'}
-              value={categoryId}
-              onValueChange={(value) => setCategoryId(value || '')}
-            >
-              <SelectTrigger id="expense-category" className="w-full">
-                <SelectValue>{selectedCategoryName}</SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {categories
-                  .filter(({ active, id }) => active || id === categoryId)
-                  .map((category) => (
-                    <SelectItem key={category.id} value={category.id}>
-                      {category.name}
-                    </SelectItem>
+        <form className="space-y-4" onSubmit={submit} aria-busy={pending}>
+          <section className="grid gap-3 sm:grid-cols-2">
+            <h3 className="text-sm font-medium sm:col-span-2">{dictionary.funding.expenseDetails}</h3>
+            <div className="space-y-1.5">
+              <Label htmlFor="expense-name">{dictionary.expenseName} *</Label>
+              <Input id="expense-name" required maxLength={160} disabled={!!occurrence || pending}
+                value={name} onChange={(event) => setName(event.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="expense-total">{dictionary.billTotal} ({market.currencyCode}) *</Label>
+              <Input id="expense-total" inputMode="decimal" required value={total} disabled={pending}
+                onChange={(event) => { setCashPaymentId(''); setTotal(event.target.value) }} />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="expense-category">{dictionary.category} *</Label>
+              <Select disabled={!!occurrence || pending} value={categoryId} onValueChange={(value) => setCategoryId(value || '')}>
+                <SelectTrigger id="expense-category" className="w-full">
+                  <SelectValue>{selectedCategoryName}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {categories.filter(({ active, id }) => active || id === categoryId).map((category) => (
+                    <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>
                   ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="expense-date">{dictionary.billDate} *</Label>
-            <Input
-              id="expense-date"
-              type="date"
-              max={quick ? today : undefined}
-              required
-              disabled={mode?.kind === 'occurrence'}
-              value={billDate}
-              onChange={(event) => {
-                if (quick) setCashPaymentId('')
-                setBillDate(event.target.value)
-                if (quick || paymentStatus === 'paid') setPaidAt(event.target.value)
-              }}
-            />
-          </div>
-          {quick ? (
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label>{dictionary.paymentMethod}</Label>
-              <ChoiceGroup label={dictionary.paymentMethod} disabled={pending} className="grid grid-cols-2 sm:grid-cols-4"
-                value={paymentStatus === 'unpaid' ? 'unpaid' : paymentMethod}
-                options={[
-                  { value: 'cash', label: dictionary.payrollCash },
-                  { value: 'bank', label: dictionary.payrollBank },
-                  { value: 'unpaid', label: dictionary.unpaid },
-                  { value: 'other', label: dictionary.payrollOther },
-                ]}
-                onChange={(value) => {
-                  setCashPaymentId('')
-                  setPaymentStatus(value === 'unpaid' ? 'unpaid' : 'paid')
-                  if (value !== 'unpaid') setPaymentMethod(value)
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="expense-date">{dictionary.billDate} *</Label>
+              <Input id="expense-date" type="date" max={quick ? today : undefined}
+                required disabled={!!occurrence || pending} value={billDate} onChange={(event) => {
+                  if (paidAt === billDate) {
+                    setPaidAt(event.target.value)
+                    setCashPaymentId('')
+                  }
+                  setBillDate(event.target.value)
                 }} />
             </div>
-          ) : (
-            <>
-              <div className="space-y-1.5">
-                <Label htmlFor="expense-payment-status">{dictionary.paymentStatus}</Label>
-                <Select
-                  value={paymentStatus}
-                  onValueChange={(value) => setPaymentStatus(value as ExpensePaymentStatus)}
-                >
-                  <SelectTrigger id="expense-payment-status" className="w-full">
-                    <SelectValue>{paymentStatus === 'paid' ? dictionary.paid : dictionary.unpaid}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unpaid">{dictionary.unpaid}</SelectItem>
-                    <SelectItem value="paid">{dictionary.paid}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {paymentStatus === 'paid' && (
-                <>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="expense-paid-at">{dictionary.paymentDate}</Label>
-                    <Input
-                      id="expense-paid-at"
-                      type="date"
-                      required
-                      value={paidAt}
-                      max={today}
-                  onChange={(event) => {
-                    setCashPaymentId('')
-                    setPaidAt(event.target.value)
-                  }}
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="expense-payment-method">{dictionary.paymentMethod}</Label>
-                    <Select
-                      value={paymentMethod}
-                      onValueChange={(value) => setPaymentMethod(value as typeof paymentMethod)}
-                    >
-                      <SelectTrigger id="expense-payment-method" className="w-full">
-                        <SelectValue>{dictionary[paymentMethodLabels[paymentMethod]]}</SelectValue>
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="cash">{dictionary.payrollCash}</SelectItem>
-                        <SelectItem value="bank">{dictionary.payrollBank}</SelectItem>
-                        <SelectItem value="other">{dictionary.payrollOther}</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </>
-              )}
-            </>
-          )}
-          {matching.pending && <p className="text-sm text-muted-foreground sm:col-span-2" role="status">{dictionary.loading}</p>}
-          {matching.error && (
-            <div className="flex items-center gap-2 sm:col-span-2" role="alert">
-              <p className="text-sm text-destructive">{matching.error}</p>
-              <Button type="button" variant="outline" onClick={matching.retry}>{dictionary.retryExpensePayments}</Button>
-            </div>
-          )}
-          {paymentStatus === 'paid' && matchingPayments.length > 0 && (
-            <ExpensePaymentLink dictionary={dictionary} payments={matchingPayments} value={cashPaymentId}
-              onChange={(id) => { setCashPaymentId(id); setError('') }} required={quick} />
-          )}
-          {paymentStatus === 'paid' && <PaymentFundingFields dictionary={dictionary} market={market}
-            method={paymentMethod} total={amountMinor ?? 0} disabled={pending || !!linked}
-            draft={linked ? fundingDraft(market, linked.amountMinor, linked.registerMinor) : funding} onChange={setFunding} />}
-          <Label className="flex items-start gap-2 sm:col-span-2">
-            <Checkbox checked={recordType !== 'capital' && affectsProfit} disabled={pending || recordType === 'capital'}
-              onCheckedChange={(checked) => setAffectsProfit(checked === true)} />
-            <span>{dictionary.funding.affectsProfit}
-              <span className="mt-1 block text-xs font-normal text-muted-foreground">
-                {recordType === 'capital' ? dictionary.capitalExpenseDescription : dictionary.funding.profitHelp}
-              </span>
-            </span>
-          </Label>
-          <ExpenseDetails quick={quick} dictionary={dictionary}>
-            {market.taxMode === 'saudiVat' && (
-              <div className="space-y-1.5">
-                <Label htmlFor="expense-vat">{dictionary.vatAmount}</Label>
-                <Input
-                  id="expense-vat"
-                  inputMode="decimal"
-                  value={vat}
-                  onChange={(event) => setVat(event.target.value)}
-                />
-              </div>
-            )}
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-vendor">{dictionary.vendor}</Label>
-              <Input
-                id="expense-vendor"
-                maxLength={160}
-                value={vendor}
-                onChange={(event) => setVendor(event.target.value)}
-              />
-            </div>
-            {(mode?.kind === 'create' || quick ||
-              (mode?.kind === 'edit' && mode.expense.recordType !== 'fixed')) && (
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="expense-record-type">{dictionary.type} *</Label>
-                <Select
-                  value={recordType}
-                  onValueChange={(value) => setRecordType(value as ManualExpenseRecordType)}
-                >
+            <ExpenseDetails dictionary={dictionary}>
+              {!occurrence && existing?.recordType !== 'fixed' && <div className="space-y-1.5">
+                <Label htmlFor="expense-record-type">{dictionary.type}</Label>
+                <Select value={recordType} onValueChange={(value) => {
+                  if (value) setRecordType(value as ManualExpenseRecordType)
+                }}>
                   <SelectTrigger id="expense-record-type" className="w-full">
-                    <SelectValue>
-                      {recordType === 'capital'
-                        ? dictionary.capitalExpenses
-                        : dictionary.variableExpenses}
-                    </SelectValue>
+                    <SelectValue>{recordType === 'capital' ? dictionary.capitalExpenses : dictionary.variableExpenses}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="variable">{dictionary.variableExpenses}</SelectItem>
                     <SelectItem value="capital">{dictionary.capitalExpenses}</SelectItem>
                   </SelectContent>
                 </Select>
-                {recordType === 'capital' && (
-                  <p className="text-xs text-muted-foreground">
-                    {dictionary.capitalExpenseDescription}
-                  </p>
-                )}
-              </div>
-            )}
-            {quick && paymentStatus === 'paid' && (
+              </div>}
+              {market.taxMode === 'saudiVat' && <div className="space-y-1.5">
+                <Label htmlFor="expense-vat">{dictionary.vatAmount}</Label>
+                <Input id="expense-vat" inputMode="decimal" value={vat} onChange={(event) => setVat(event.target.value)} />
+              </div>}
               <div className="space-y-1.5">
-                <Label htmlFor="expense-paid-at">{dictionary.paymentDate}</Label>
-                <Input
-                  id="expense-paid-at"
-                  type="date"
-                  required
-                  value={paidAt}
-                  max={today}
-                  onChange={(event) => {
-                    setCashPaymentId('')
-                    setPaidAt(event.target.value)
-                  }}
-                />
+                <Label htmlFor="expense-vendor">{dictionary.vendor}</Label>
+                <Input id="expense-vendor" maxLength={160} value={vendor} onChange={(event) => setVendor(event.target.value)} />
               </div>
-            )}
-            <div className="space-y-1.5">
-              <Label htmlFor="expense-reference">{dictionary.reference}</Label>
-              <Input
-                id="expense-reference"
-                maxLength={120}
-                value={reference}
-                onChange={(event) => setReference(event.target.value)}
-              />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="expense-note">{dictionary.note}</Label>
-              <Textarea
-                id="expense-note"
-                maxLength={500}
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-              />
-            </div>
-          </ExpenseDetails>
+              <div className="space-y-1.5">
+                <Label htmlFor="expense-reference">{dictionary.reference}</Label>
+                <Input id="expense-reference" maxLength={120} value={reference} onChange={(event) => setReference(event.target.value)} />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label htmlFor="expense-note">{dictionary.note}</Label>
+                <Textarea id="expense-note" rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+              </div>
+            </ExpenseDetails>
+          </section>
+          <section className="border-t pt-4">
+            <ProfitChoice dictionary={dictionary} value={affectsProfit} onChange={setAffectsProfit}
+              disabled={pending} fixed={recordType === 'capital' ? dictionary.capitalExpenseDescription : undefined} />
+          </section>
+          <ExpensePaymentFields dictionary={dictionary} market={market} today={today} status={paymentStatus}
+            method={paymentMethod} paidAt={paidAt} total={amountMinor ?? 0} pending={pending}
+            funding={funding} linked={linked} linkId={cashPaymentId} matches={matchingPayments}
+            lookup={matching} quick={quick} onFundingChange={setFunding} onLinkChange={setCashPaymentId}
+            onStatusChange={(status) => { setPaymentStatus(status); setCashPaymentId('') }}
+            onDateChange={(date) => { setPaidAt(date); setCashPaymentId('') }}
+            onMethodChange={(method) => { setPaymentMethod(method); setCashPaymentId('') }} />
           {!categoryId && <p className="text-sm text-destructive sm:col-span-2" role="alert">{dictionary.noActiveExpenseCategory}</p>}
           {error && (
             <p className="text-sm text-destructive sm:col-span-2" role="alert">
               {error}
             </p>
           )}
-          <DialogFooter className="sm:col-span-2">
+          <DialogFooter>
             <Button type="button" variant="cancel" disabled={pending} onClick={onClose}>
               {dictionary.cancel}
             </Button>

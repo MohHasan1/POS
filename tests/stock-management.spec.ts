@@ -196,6 +196,40 @@ describe('retail stock and supplier purchases', () => {
     assert.equal(estimates[second.id].piece.amountMinor, 2_120)
   })
 
+  it('deducts only the eligible part of a mixed supplier payment and rechecks it on void', async () => {
+    const market = await configure('SA')
+    const product = await enable((await newProduct('Mixed profit')).id)
+    const supplier = await createMoneyPerson({ name: 'Mixed supplier' })
+    people.push(supplier.id)
+    const today = todayDateInput(market)
+    const purchase = await postStockPurchase({
+      id: randomUUID(), supplierId: supplier.id, paymentMode: 'later',
+      items: [{ productId: product.id, unitKey: 'piece', quantity: 1, unitPriceMinor: 10_000 }],
+    })
+    const { account } = (await getStockPurchase(purchase.id))!
+    assert(account)
+    await addMoneyAmount({
+      accountId: account.id, idempotencyKey: randomUUID(), amountMinor: 5_000, entryDate: today, description: 'Delivery service',
+    })
+    const payment = { accountId: account.id, paymentDate: today, paymentMethod: 'cash' as const }
+    const first = await createMoneyPayment({ ...payment, idempotencyKey: randomUUID(), amountMinor: 5_000, affectsProfit: false })
+    const mixed = {
+      ...payment, idempotencyKey: randomUUID(), amountMinor: 10_000, registerMinor: 4_000, affectsProfit: true,
+    }
+    await assert.rejects(createMoneyPayment({ ...mixed, expectedEligibleMinor: 10_000 }), /eligible for profit/)
+    const before = await getBusinessReport({ period: 'today' })
+    const paid = await createMoneyPayment({ ...mixed, expectedEligibleMinor: 5_000 })
+    assert.equal(paid.profitExpenseMinor, 5_000)
+    const report = await getBusinessReport({ period: 'today' })
+    assert.equal(report.summary.recordExpenseMinor - before.summary.recordExpenseMinor, 5_000)
+    assert.equal(report.profitBySource.cashMinor - before.profitBySource.cashMinor, -2_000)
+    assert.equal(report.profitBySource.otherMinor - before.profitBySource.otherMinor, -3_000)
+    await voidMoneyPayment(first.id, 'Duplicate')
+    const revised = await getMoneyRecord(account.id)
+    assert.equal(revised?.view.payments.find(({ id }) => id === paid.id)?.profitExpenseMinor, 0)
+    assert.equal((await getBusinessReport({ period: 'today' })).summary.recordExpenseMinor, before.summary.recordExpenseMinor)
+  })
+
   it('reopens a paid supplier record, preserves delivery payments and excludes selected money out', async () => {
     const market = await configure('BD')
     const today = todayDateInput(market)

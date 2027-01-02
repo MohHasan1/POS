@@ -371,8 +371,7 @@ export async function getCashReport(
   const reportOpening = opening && openingForFullDay(opening, through, dayStart, date, market)
   const balancesFor = (period: BusinessReportRange) =>
     reportOpening && summarizeCash(reportOpening, through, period, now, paymentSources, rangeTime)
-  const physicalRows = rowsInRange(storedRows, range, rangeTime)
-  const moneyOut = summarizeMoneyOut(physicalRows, paymentSources)
+  const moneyOut = summarizeMoneyOut(rows, paymentSources)
   const physicalOpening = opening && openingForFullDay(opening, storedRows, dayStart, date, market)
   const physicalFor = (period: BusinessReportRange) =>
     physicalOpening && summarizeCash(physicalOpening, storedRows, period, now, paymentSources, rangeTime)
@@ -439,7 +438,6 @@ export async function getCashReport(
     startedAt: initial?.effectiveAt ?? null,
     singleDay,
     openingEditor: { date, balances: dayBalances?.carried ?? emptyOpening },
-    physicalOpening: physicalDay?.carried ?? emptyOpening,
     balances: balances ? { carried: balances.carried, closing: balances.closing,
       moneyIn: balances.moneyIn, moneyOut: balances.moneyOut, breakdown: balances.breakdown,
       current: !(view.shift === 'morning' && handoverAt) && (!range.end || range.end >= now.toISOString()) } : null,

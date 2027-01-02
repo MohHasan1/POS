@@ -70,6 +70,8 @@ export type MoneyAccountUpdateInput = Omit<
 >
 
 export type MoneyPaymentInput = {
+  affectsProfit?: boolean
+  expectedEligibleMinor?: number
   registerMinor?: number
   countInMoneyOut?: boolean
   accountId: string
@@ -96,6 +98,7 @@ export type MoneyPaymentAmountInput = {
 }
 
 export type MoneyEntryEdit = {
+  affectsProfit?: boolean
   registerMinor?: number
   countInMoneyOut?: boolean
   kind: EditableMoneyRow['kind']
@@ -125,6 +128,10 @@ export type MoneyCredit = { reductionMinor: number; carriedMinor: number; setAsi
 
 export type MoneyRecordSummary = {
   hasStockPurchases?: boolean
+  supplierTimeline?: {
+    additions: import('./supplier-payments').SupplierAddition[]
+    payments: import('./supplier-payments').SupplierPayment[]
+  }
   credit?: MoneyCredit
   account: MoneyAccount
   totalAddedMinor: number
